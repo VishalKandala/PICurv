@@ -475,7 +475,7 @@ Behavior:
   prints the last rows of one as aligned columns (the last 20 unless `--last <n>`; with
   `--columns a,b` only those columns and the first; `--format json` gives the rows). Per-block
   records take `:<block>`, such as `poisson:1`. The names are `continuity`, `convergence`,
-  `memory`, `picard`, `newton`, `newton-history`, `newton-linear`, `poisson`, `profiling`,
+  `memory`, `picard`, `newton`, `newton-history`, `newton-linear`, `poisson`, `poisson-summary`, `profiling`,
   `profiling-post`, `profiling-steps`, `search`, `scatter`, `interpolation-error`, `les`,
   `wall-model`, `driven-flow`, `inlet-flow`, `boundary-pressure`, `particle-initial-fields` and
   `particle-injection`,

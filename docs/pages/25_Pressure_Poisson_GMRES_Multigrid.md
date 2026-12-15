@@ -149,12 +149,16 @@ side, so it moves with the grid, `dt` and the reference scales, and no single va
 case: raise `absolute_tolerance` until a settled run stops well short of `max_iterations`, and
 confirm in `Continuity_Metrics.csv` that `max_divergence` stays acceptable.
 
-**A pressure solve that cannot be completed stops the run.** If PETSc reports a
-non-finite residual (`DIVERGED_NANORINF`) or a preconditioner it could not build
-(`DIVERGED_PC_FAILED`), the solver aborts at that step with the KSP reason, because the
-projection would otherwise proceed on an unsolved `Phi`. Stopping at `max_iterations` is
-this solve's normal mode and is not reported; any other divergence prints a warning and
-continues. One confirmed cause of `DIVERGED_PC_FAILED` is a hierarchy coarsened too far: a
+**A pressure solve that cannot be completed stops the run.** Any negative KSP reason
+other than `DIVERGED_ITS` - a non-finite residual (`DIVERGED_NANORINF`), a preconditioner it
+could not build (`DIVERGED_PC_FAILED`), a residual grown past `divtol` (`DIVERGED_DTOL`), a
+Krylov breakdown or an indefinite preconditioner - aborts the run at that step with the KSP
+reason, because the projection would otherwise proceed on an unsolved `Phi`. Stopping at
+`max_iterations` (`DIVERGED_ITS`) is this solve's normal mode: the projection uses the last
+iterate. Every solve appends one row to `Poisson_Solver_Summary_Block_<b>.csv` with its
+reason, reason code, iteration count, final residual norm and `state` (`projected` or
+`stopped`); the row is written before the run stops, so a failed run records its reason
+there (`picurv summarize --table poisson-summary`). One confirmed cause of `DIVERGED_PC_FAILED` is a hierarchy coarsened too far: a
 duct 9 nodes across with `levels: 3` fails at step 1, while the same grid with
 `levels: 2` runs cleanly. The node count at the coarsest level does not predict it on its
 own - a 5-node grid coarsened to 3 nodes with `levels: 2` also runs - so reduce the level

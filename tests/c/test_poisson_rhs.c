@@ -860,6 +860,25 @@ static PetscErrorCode CountFileOccurrences(const char *path, const char *needle,
 }
 
 /**
+ * @brief Asserts that block 0's Poisson summary CSV holds exactly one row with this reason and state.
+ */
+static PetscErrorCode AssertPoissonSummaryRow(SimCtx *simCtx, const char *reason, const char *state)
+{
+    char     path[PETSC_MAX_PATH_LEN + 64], needle[128];
+    PetscInt count = 0;
+
+    PetscFunctionBeginUser;
+    PetscCall(PetscSNPrintf(path, sizeof(path), "%s/Poisson_Solver_Summary_Block_0.csv", simCtx->log_dir));
+    PetscCall(PetscSNPrintf(needle, sizeof(needle), ",%s,", reason));
+    PetscCall(CountFileOccurrences(path, needle, &count));
+    PetscCall(PicurvAssertIntEqual(1, count, "the summary CSV should record the solve's KSP reason once"));
+    PetscCall(PetscSNPrintf(needle, sizeof(needle), ",%s", state));
+    PetscCall(CountFileOccurrences(path, needle, &count));
+    PetscCall(PicurvAssertIntEqual(1, count, "the summary CSV should record whether the projection proceeded"));
+    PetscFunctionReturn(0);
+}
+
+/**
  * @brief Tests that the multigrid solver is built once and reused on later steps.
  * @details Two consecutive solves must use the same Krylov solver and operator, both must
  *          converge, and the convergence log must hold one header per step.
@@ -903,6 +922,11 @@ static PetscErrorCode TestPoissonSolverMultigridReusesItsSolver(void)
     PetscCall(PicurvAssertIntEqual(1, headers, "the convergence CSV should carry its header once"));
     PetscCall(CountFileOccurrences(log_path, ",0,0,", &headers));
     PetscCall(PicurvAssertIntEqual(2, headers, "the convergence CSV should hold an iteration-0 row per solve"));
+    PetscCall(PetscSNPrintf(log_path, sizeof(log_path), "%s/Poisson_Solver_Summary_Block_0.csv", simCtx->log_dir));
+    PetscCall(CountFileOccurrences(log_path, "step,block,reason,reason_code,", &headers));
+    PetscCall(PicurvAssertIntEqual(1, headers, "the summary CSV should carry its header once"));
+    PetscCall(CountFileOccurrences(log_path, ",projected", &headers));
+    PetscCall(PicurvAssertIntEqual(2, headers, "the summary CSV should hold one projected row per converged solve"));
 
     PetscCall(PicurvDestroyRuntimeContext(&simCtx));
     PetscCall(PicurvRemoveTempDir(tmpdir));
@@ -1050,11 +1074,79 @@ static PetscErrorCode TestPoissonSolverMultigridRefusesAnOvercoarsenedHierarchy(
     PetscCall(PetscPopErrorHandler());
     PetscCall(PicurvAssertIntEqual(PETSC_ERR_NOT_CONVERGED, (PetscInt)solve_error,
                                    "an unfactorable coarse level should stop the solve, not reach the projection"));
+    PetscCall(AssertPoissonSummaryRow(simCtx, "DIVERGED_PC_FAILED", "stopped"));
 
     PetscCall(PicurvDestroyRuntimeContext(&simCtx));
     PetscCall(PicurvRemoveTempDir(tmpdir));
     PetscFunctionReturn(0);
 }
+/**
+ * @brief Tests that a residual growing past divtol stops the run at the Poisson solve.
+ * @details A divergence tolerance below one makes the first residual check report
+ *          KSP_DIVERGED_DTOL. Every negative reason other than DIVERGED_ITS leaves Phi
+ *          untrustworthy, so the solve must return PETSC_ERR_NOT_CONVERGED and record the
+ *          reason as a stopped row in the summary CSV.
+ */
+static PetscErrorCode TestPoissonSolverMultigridStopsOnDivergedDtol(void)
+{
+    SimCtx        *simCtx = NULL;
+    UserCtx       *user = NULL;
+    char           tmpdir[PETSC_MAX_PATH_LEN];
+    PetscErrorCode solve_error;
+
+    PetscFunctionBeginUser;
+    PetscCall(PicurvBuildTinyRuntimeContextWithOptions(
+        NULL, PETSC_FALSE,
+        "-im 17\n-jm 17\n-km 17\n-mg_level 3\n"
+        "-ps_ksp_rtol 1.0e-14\n-ps_ksp_atol 1.0e-30\n-ps_ksp_divtol 1.0e-6\n-ps_ksp_max_it 50\n",
+        &simCtx, &user, tmpdir, sizeof(tmpdir)));
+    simCtx->step = simCtx->StartStep + 1;
+    PetscCall(PerturbInteriorFaceFluxes(user, 0.2));
+
+    PetscCall(PetscPushErrorHandler(PetscReturnErrorHandler, NULL));
+    solve_error = PoissonSolver_Multigrid(&simCtx->usermg);
+    PetscCall(PetscPopErrorHandler());
+    PetscCall(PicurvAssertIntEqual(PETSC_ERR_NOT_CONVERGED, (PetscInt)solve_error,
+                                   "a residual beyond divtol should stop the solve, not reach the projection"));
+    PetscCall(AssertPoissonSummaryRow(simCtx, "DIVERGED_DTOL", "stopped"));
+
+    PetscCall(PicurvDestroyRuntimeContext(&simCtx));
+    PetscCall(PicurvRemoveTempDir(tmpdir));
+    PetscFunctionReturn(0);
+}
+
+/**
+ * @brief Tests that stopping at max_it is accepted and recorded (control for the stop rule).
+ * @details One Krylov iteration cannot meet a 1e-14 tolerance, so the reason is
+ *          KSP_DIVERGED_ITS. That is this solve's normal mode: the call must succeed and the
+ *          summary row must say the projection proceeded.
+ */
+static PetscErrorCode TestPoissonSolverMultigridAcceptsMaxIterations(void)
+{
+    SimCtx            *simCtx = NULL;
+    UserCtx           *user = NULL;
+    char               tmpdir[PETSC_MAX_PATH_LEN];
+    KSPConvergedReason reason;
+
+    PetscFunctionBeginUser;
+    PetscCall(PicurvBuildTinyRuntimeContextWithOptions(
+        NULL, PETSC_FALSE,
+        "-im 17\n-jm 17\n-km 17\n-mg_level 3\n"
+        "-ps_ksp_rtol 1.0e-14\n-ps_ksp_atol 1.0e-30\n-ps_ksp_max_it 1\n",
+        &simCtx, &user, tmpdir, sizeof(tmpdir)));
+    simCtx->step = simCtx->StartStep + 1;
+    PetscCall(PerturbInteriorFaceFluxes(user, 0.2));
+
+    PetscCall(PoissonSolver_Multigrid(&simCtx->usermg));
+    PetscCall(KSPGetConvergedReason(user->ksp, &reason));
+    PetscCall(PicurvAssertIntEqual((PetscInt)KSP_DIVERGED_ITS, (PetscInt)reason, "one iteration should stop at max_it"));
+    PetscCall(AssertPoissonSummaryRow(simCtx, "DIVERGED_ITS", "projected"));
+
+    PetscCall(PicurvDestroyRuntimeContext(&simCtx));
+    PetscCall(PicurvRemoveTempDir(tmpdir));
+    PetscFunctionReturn(0);
+}
+
 /**
  * @brief Runs the unit-poisson-rhs PETSc test binary.
  */
@@ -1085,6 +1177,8 @@ int main(int argc, char **argv)
         {"poisson-solver-multigrid-honours-distinct-sweeps", TestPoissonSolverMultigridHonoursDistinctSweeps},
         {"poisson-null-space-removes-the-interior-mean", TestPoissonNullSpaceRemovesTheInteriorMean},
         {"poisson-solver-multigrid-refuses-an-overcoarsened-hierarchy", TestPoissonSolverMultigridRefusesAnOvercoarsenedHierarchy},
+        {"poisson-solver-multigrid-stops-on-diverged-dtol", TestPoissonSolverMultigridStopsOnDivergedDtol},
+        {"poisson-solver-multigrid-accepts-max-iterations", TestPoissonSolverMultigridAcceptsMaxIterations},
     };
 
     ierr = PetscInitialize(&argc, &argv, NULL, "PICurv Poisson/RHS tests");

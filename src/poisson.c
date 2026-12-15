@@ -897,6 +897,41 @@ static PetscErrorCode PoissonMultigrid_OpenConvergenceLog(KSP ksp, SimCtx *simCt
     PetscFunctionReturn(0);
 }
 
+/**
+ * @brief Appends one solve's outcome to the block's Poisson summary record on rank 0.
+ * @details One row per pressure solve: the KSP reason (name and code), the iteration count, the
+ *          last residual norm KSP recorded, and whether the projection proceeded. The file is
+ *          `Poisson_Solver_Summary_Block_<b>.csv` in the log directory; PicurvOpenRunCsv() owns its
+ *          lifecycle. Opening it is not required: a failure only warns, so the record cannot
+ *          change the solve's error behaviour.
+ */
+static PetscErrorCode PoissonMultigrid_WriteSummary(KSP ksp, SimCtx *simCtx, PetscInt bi,
+                                                    KSPConvergedReason reason, PetscBool usable)
+{
+    FILE     *file = NULL;
+    char      filename[128];
+    PetscInt  iterations;
+    PetscReal norm;
+
+    PetscFunctionBeginUser;
+    PROFILE_HELPER_BEGIN;
+    if (simCtx->rank != 0) { PROFILE_HELPER_END; PetscFunctionReturn(0); }
+    PetscCall(KSPGetIterationNumber(ksp, &iterations));
+    PetscCall(KSPGetResidualNorm(ksp, &norm));
+    PetscCall(PetscSNPrintf(filename, sizeof(filename), "Poisson_Solver_Summary_Block_%" PetscInt_FMT ".csv", bi));
+    PetscCall(PicurvOpenRunCsv(simCtx, simCtx->log_dir, filename,
+                               "step,block,reason,reason_code,iterations,final_norm,state",
+                               PICURV_CSV_TRUNCATE_ON_FRESH, PETSC_FALSE, &file));
+    if (file) {
+        (void)fprintf(file, "%d,%d,%s,%d,%d,%.16e,%s\n", (int)simCtx->step, (int)bi,
+                      KSPConvergedReasons[reason], (int)reason, (int)iterations, (double)norm,
+                      usable ? "projected" : "stopped");
+        (void)fclose(file);
+    }
+    PROFILE_HELPER_END;
+    PetscFunctionReturn(0);
+}
+
 /** @brief Closes the log file opened by PoissonMultigrid_OpenConvergenceLog(). */
 static PetscErrorCode PoissonMultigrid_CloseConvergenceLog(KSP ksp)
 {
@@ -945,24 +980,24 @@ PetscErrorCode PoissonSolver_Multigrid(UserMG *usermg)
            up step after step. Projecting the solution the same way fixes the pressure gauge. */
         PetscCall(MatNullSpaceRemove(user->nullsp, user->Phi));
 
-        /* A non-finite residual or a preconditioner that could not be built leaves Phi
-           meaningless, and the projection would carry it into the next momentum step,
-           where it surfaces as a failure of the wrong solver. Stopping at max_it is this
-           solve's normal mode and stays silent; any other divergence is reported, because
-           the projection proceeds on that Phi. */
+        /* Every negative reason except DIVERGED_ITS leaves Phi untrustworthy (a non-finite
+           residual, a preconditioner that could not be built, a breakdown or a growing
+           residual), and the projection would carry it into the next momentum step, where it
+           surfaces as a failure of the wrong solver. Stopping at max_it is this solve's normal
+           mode: the projection uses the last iterate. The summary row is written first, so a
+           stopped run records the reason that stopped it. */
         PetscCall(KSPGetConvergedReason(user->ksp, &reason));
-        PetscCheck(reason != KSP_DIVERGED_NANORINF && reason != KSP_DIVERGED_PC_FAILED,
-                   PETSC_COMM_WORLD, PETSC_ERR_NOT_CONVERGED,
-                   "Pressure Poisson solve on block %" PetscInt_FMT " failed at step %" PetscInt_FMT
-                   " (KSP reason %s). Known causes: a multigrid hierarchy coarsened too far "
-                   "(reduce poisson_solver.multigrid.levels or refine the grid), or a momentum "
-                   "field that has already diverged, such as an explicit time step beyond its "
-                   "stability limit.",
-                   bi, simCtx->step, KSPConvergedReasons[reason]);
-        if (reason < 0 && reason != KSP_DIVERGED_ITS) {
-            LOG(GLOBAL, LOG_WARNING, "Pressure Poisson solve on block %" PetscInt_FMT
-                " diverged at step %" PetscInt_FMT " (KSP reason %s); the projection uses the last iterate.\n",
-                bi, simCtx->step, KSPConvergedReasons[reason]);
+        {
+            const PetscBool usable = (PetscBool)(reason > 0 || reason == KSP_DIVERGED_ITS);
+
+            PetscCall(PoissonMultigrid_WriteSummary(user->ksp, simCtx, bi, reason, usable));
+            PetscCheck(usable, PETSC_COMM_WORLD, PETSC_ERR_NOT_CONVERGED,
+                       "Pressure Poisson solve on block %" PetscInt_FMT " failed at step %" PetscInt_FMT
+                       " (KSP reason %s). Known causes: a multigrid hierarchy coarsened too far "
+                       "(reduce poisson_solver.multigrid.levels or refine the grid), or a momentum "
+                       "field that has already diverged, such as an explicit time step beyond its "
+                       "stability limit.",
+                       bi, simCtx->step, KSPConvergedReasons[reason]);
         }
     }
 

@@ -272,7 +272,8 @@ logging:
   `Momentum_Solver_Newton_Krylov_{History,Linear_History,Summary}_Block_<b>.csv`),
   `Poisson_Solver_Convergence_History_Block_<b>.csv` (`true_norm` and `relative_norm` are filled
   only when `pic_true_residual` asks for the true residual, which costs a residual evaluation per
-  iteration), the runtime memory record below, and the final `ProfilingSummary_<Solver|PostProcessor>.csv`.
+  iteration), `Poisson_Solver_Summary_Block_<b>.csv` (one row per pressure solve: KSP reason,
+  iterations, final norm, and whether the projection proceeded), the runtime memory record below, and the final `ProfilingSummary_<Solver|PostProcessor>.csv`.
   Each starts with one header line; `#` lines are comments. `picurv summarize --list-tables`
   names the ones a run has and `--table <name>` prints them as aligned columns.
 - Every one of these runtime files carries its column header only once and is opened for

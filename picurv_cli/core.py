@@ -25281,6 +25281,7 @@ SUMMARY_TABLES = {
     "newton-history": ("log_dir", "Momentum_Solver_Newton_Krylov_History_Block_{block}.csv"),
     "newton-linear": ("log_dir", "Momentum_Solver_Newton_Krylov_Linear_History_Block_{block}.csv"),
     "poisson": ("log_dir", "Poisson_Solver_Convergence_History_Block_{block}.csv"),
+    "poisson-summary": ("log_dir", "Poisson_Solver_Summary_Block_{block}.csv"),
     "search": ("metrics_dir", "search_metrics.csv"),
     "scatter": ("metrics_dir", "scatter_metrics.csv"),
     "interpolation-error": ("metrics_dir", "interpolation_error.csv"),
