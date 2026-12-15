@@ -1,0 +1,1 @@
+- EXPERIMENTAL: the particle owner guess reads its own block's slice of the block-major `simCtx->bboxlist` (`bboxlist[bi*size + r]`) instead of indexing by rank alone (#1). Results are unchanged, since particles live in block 0; the `UserCtx::bbox` and `SimCtx::bboxlist` contracts are now documented at their declarations.
