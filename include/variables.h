@@ -1050,7 +1050,7 @@ typedef struct SimCtx {
     PetscInt  particleRandomSeed; ///< Base seed for every particle RNG stream (-particle_random_seed).
     PetscInt  sourceRandomSeed;   ///< Seed of the draws in velocity and pressure sources (-source_random_seed).
     DM        dm_swarm;
-    BoundingBox *bboxlist;
+    BoundingBox *bboxlist;        ///< Every rank's local bounding box (UserCtx::bbox) for every block, block-major: bboxlist[bi*size + r]. Identical on all ranks.
     ParticleInitializationType ParticleInitialization;
     InterpolationMethod interpolationMethod;
     char particleRestartMode[16];
@@ -1170,7 +1170,7 @@ typedef struct UserCtx {
     AO ao;
     PetscInt IM, JM, KM; // No.of grid points.
     PetscReal Max_X, Max_Y, Max_Z, Min_X, Min_Y, Min_Z;
-    BoundingBox bbox;
+    BoundingBox bbox;   ///< Bounding box of the grid this rank owns in this block (ComputeLocalBoundingBox).
     RankNeighbors neighbors;
     PetscInt GridOrientation, isc, jsc, ksc, _this;
     PetscReal rx, ry, rz;

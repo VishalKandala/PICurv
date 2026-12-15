@@ -369,8 +369,9 @@ PetscErrorCode MigrateRestartParticlesUsingCellID(UserCtx *user);
  *
  * @param[in,out] user Pointer to the UserCtx, containing the swarm and all necessary
  *                     domain topology information (bboxlist, RankCellInfoMap, etc.).
- * @param[in] bboxlist  An array of BoundingBox structures for ALL MPI ranks, indexed 0 to (size-1).
- *                      This array must be up-to-date and available on all ranks.
+ * @param[in] bboxlist  The unified list `simCtx->bboxlist`: every rank's box for every block,
+ *                      block-major (`bboxlist[bi*size + r]`), identical on all ranks. The
+ *                      owner guess reads the slice of the block `user` belongs to (`user->_this`).
  * @return PetscErrorCode 0 on success, or a non-zero PETSc error code on failure.
  *
  * @note Testing status:

@@ -964,6 +964,8 @@ static PetscErrorCode GuessParticleOwnerWithBBox(UserCtx *user,
     localBBox = &user->bbox;
     rank = user->simCtx->rank;
     size = user->simCtx->size;
+    // bboxlist is block-major, [bi*size + r] (SetupDomainRankInfo): use this block's slice.
+    bboxlist += (size_t)user->_this * (size_t)size;
 
     *guess_rank_out = MPI_PROC_NULL; // Default to "not found"
 
