@@ -2076,6 +2076,11 @@ PetscErrorCode UpdateDummyCells(UserCtx *user, FieldId field_id)
             : (PetscBool)(config->mathematical_type != PERIODIC);
     }
     dof = view.descriptor->dof;
+    /* A face that is not filled keeps its dummy cells; with none filled there is nothing to do. */
+    if (!(fills[0] || fills[1] || fills[2] || fills[3] || fills[4] || fills[5])) {
+        PROFILE_HELPER_END;
+        PetscFunctionReturn(0);
+    }
 
     PetscCall(DMDAVecGetArrayDOF(view.dm, view.global_vec, &field));
     if (from_boundary_value) PetscCall(DMDAVecGetArrayDOF(user->fda, user->Bcs.Ubcs, &ubcs));
@@ -2190,7 +2195,7 @@ PetscErrorCode UpdateCornerNodes(UserCtx *user, FieldId field_id)
     FieldView     view;
     PetscScalar ****f = NULL;
     PetscInt      dof;
-    PetscBool     free_slip[6], any_free_slip = PETSC_FALSE;
+    PetscBool     free_slip[6], any_free_slip = PETSC_FALSE, periodic[3];
     Cmpnts     ***metric[3] = {NULL, NULL, NULL};
 
     PetscFunctionBeginUser;
@@ -2198,6 +2203,14 @@ PetscErrorCode UpdateCornerNodes(UserCtx *user, FieldId field_id)
     PetscCall(FieldGetView(user, field_id, &view));
     PetscCheck(view.descriptor->layout == FIELD_LAYOUT_CELL_CENTERED, PETSC_COMM_SELF, PETSC_ERR_ARG_WRONG,
                "UpdateCornerNodes fills cell-centred fields; '%s' is not one.", view.descriptor->canonical_name);
+    /* Periodic on every axis, each edge and corner cell is a periodic duplicate, not a
+     * boundary value: the periodic synchronisation copies it from interior cells, and an
+     * average written here would only be overwritten. */
+    GetPeriodicAxes(user->simCtx, periodic);
+    if (periodic[0] && periodic[1] && periodic[2]) {
+        PROFILE_HELPER_END;
+        PetscFunctionReturn(0);
+    }
     dof = view.descriptor->dof;
     for (PetscInt face = 0; face < 6; ++face) {
         const BoundaryFaceConfig *config = &user->boundary_faces[face];

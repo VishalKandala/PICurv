@@ -430,7 +430,8 @@ PetscErrorCode ApplyPeriodicBCs(UserCtx *user, PetscBool final_cell_update);
  *
  * Periodic faces are skipped: the periodic synchronizers own them. Only the flat part
  * of each face is written (shrunken loop ranges); edges and corners are filled
- * afterwards by `UpdateCornerNodes` from these values.
+ * afterwards by `UpdateCornerNodes` from these values. With no face to fill (every face
+ * periodic, or the eddy viscosity with no free-slip wall) it returns without writing.
  *
  * @param user     Block context supplying the layout, face types, and `Ubcs`.
  * @param field_id Cell-centred field to fill: `FIELD_ID_UCAT`, `FIELD_ID_P`, `FIELD_ID_PSI`,
@@ -451,6 +452,10 @@ PetscErrorCode UpdateDummyCells(UserCtx *user, FieldId field_id);
  * edge cell beside one is instead the mirror image of its neighbour across that wall:
  * a scalar copied, a velocity with its component along the wall's metric reversed.
  * That keeps a free-slip wall exactly a plane of symmetry up to its edges.
+ *
+ * On a grid periodic on every axis it returns without writing: each edge and corner cell
+ * is then a periodic duplicate, which the periodic synchronisation copies from interior
+ * cells.
  *
  * @param user     Block context supplying the layout.
  * @param field_id Cell-centred field whose edges and corners are filled.
