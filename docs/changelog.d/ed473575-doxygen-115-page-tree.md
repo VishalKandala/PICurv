@@ -1,0 +1,4 @@
+- Documentation builds under Doxygen 1.15, and CI runs on ubuntu-latest again (#56).
+  - Each page has one `@subpage` adopter, so the pages form a tree; every other page link is `@ref`. `audit_docs_site.py` rejects a second adopter or a cycle. Doxygen 1.15's cycle search had hung CI on the old graph.
+  - `docs/DoxygenLayout.xml` spells out every section, since 1.15 renders an omitted section empty without a warning. It drops the hidden `files` and `classes` tabs.
+  - Header comments that 1.15 reports are fixed: undefined `@ingroup` groups and an unclosed code span in `runloop.h`.
