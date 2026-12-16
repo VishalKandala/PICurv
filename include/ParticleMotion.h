@@ -229,7 +229,6 @@ PetscErrorCode PreCheckAndResizeSwarm(UserCtx *user, PetscInt ti, const char *ex
 
 /**
  * @brief Creates a sorted snapshot of all Particle IDs (PIDs) from a raw data array.
- * @ingroup ParticleUtils
  *
  * This function is a crucial helper for the migration process. It captures the state of
  * which particles are on the current MPI rank *before* migration occurs by taking a
@@ -281,7 +280,6 @@ PetscErrorCode AddToMigrationList(MigrationInfo **migration_list_p,
 
 /**
  * @brief Identifies newly arrived particles after migration and flags them for a location search.
- * @ingroup ParticleMotion
  *
  * This function is a critical component of the iterative migration process managed by
  * the main particle settlement orchestrator (e.g., `SettleParticles`). After a
@@ -340,7 +338,6 @@ PetscErrorCode MigrateRestartParticlesUsingCellID(UserCtx *user);
 
 /**
  * @brief Orchestrates the complete particle location and migration process for one timestep.
- * @ingroup ParticleLocation
  *
  * This function is the master orchestrator for ensuring every particle is on its correct
  * MPI rank and has a valid host cell index. It is designed to be called once per

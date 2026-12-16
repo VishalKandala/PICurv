@@ -113,7 +113,7 @@ PetscErrorCode UpdateSolverHistoryVectors(UserCtx *user, PetscBool preserve_prev
  *  1. Sets the background fluid velocity field (Ucat) for the current step.
  *  2. Updates particle positions using velocity from the *previous* step's interpolation.
  *  3. Removes any particles that have left the global domain.
- *  4. A single call to `LocateAllParticlesInGrid', which handles all
+ *  4. A single call to `LocateAllParticlesInGrid`, which handles all
  *     particle location and migration until the swarm is fully settled.
  *  5. Interpolates the current fluid velocity to the newly settled particle locations.
  *  6. Scatters particle data back to Eulerian fields.

@@ -150,7 +150,6 @@ PetscErrorCode EvaluateParticlePositionInPlanes(const CellFacePlanes *planes, Pe
 
 /**
  * @brief Finds the MPI rank that owns a given global cell index.
- * @ingroup DomainInfo
  *
  * The DMDA decomposition is a tensor product of per-axis ranges, with rank
  * i + m (j + n k) on process grid m x n x p, so the owner is found by a binary search of
@@ -206,7 +205,6 @@ PetscErrorCode PlaceParticleInsideCell(const Cell *cell, Cmpnts *p, PetscBool *p
 
 /**
  * @brief Locates a particle's host cell or identifies its migration target using a robust walk search.
- * @ingroup ParticleLocation
  *
  * This is the core search engine. It starts from a guess cell and walks through
  * the grid. It returns a definitive, actionable status indicating the outcome:

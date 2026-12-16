@@ -557,7 +557,6 @@ static inline PetscErrorCode ContravariantToCartesianInCell(Cmpnts ***lucont, Cm
 
 /**
  * @brief Convert the ghosted Cartesian velocity field to contravariant face fluxes.
- * @ingroup InitialConditions
  *
  * Interpolates `user->lUcat` to each logical face and dots it with the
  * corresponding face-area metric vector. Writes independent entries of
@@ -572,7 +571,6 @@ PetscErrorCode Cart2Contra(UserCtx *user);
 
 /**
  * @brief Creates and distributes a map of the domain's cell decomposition to all ranks.
- * @ingroup DomainInfo
  *
  * This function is a critical part of the simulation setup. It determines the global
  * cell ownership for each MPI rank and makes this information available to all
