@@ -36,7 +36,7 @@ A row with **no ticks is not an error**. It means *implemented only*: the code p
 exists and runs, and nobody has yet established more than that. That is a legitimate
 state to record and a dishonest one to hide.
 
-Facet definitions are in **@subpage 62_Capability_Status_Vocabulary**.
+Facet definitions are in **@ref 62_Capability_Status_Vocabulary**.
 
 @section p66_matrix_sec 2. The Matrix
 
@@ -192,6 +192,6 @@ specific to rest on.
 
 @section p66_related_sec 5. Related Documentation
 
-- **@subpage 62_Capability_Status_Vocabulary** — the facet vocabulary
-- **@subpage 65_Example_Catalog** — which example establishes what
-- **@subpage 40_Testing_and_Quality_Guide** — the test suites behind the facets
+- **@ref 62_Capability_Status_Vocabulary** — the facet vocabulary
+- **@ref 65_Example_Catalog** — which example establishes what
+- **@ref 40_Testing_and_Quality_Guide** — the test suites behind the facets

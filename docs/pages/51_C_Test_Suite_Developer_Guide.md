@@ -354,5 +354,5 @@ Recommended workflow:
 
 @section p51_refs_sec 9. Related Pages
 
-- **@subpage 40_Testing_and_Quality_Guide**
-- **@subpage 01_Installation**
+- **@ref 40_Testing_and_Quality_Guide**
+- **@ref 01_Installation**

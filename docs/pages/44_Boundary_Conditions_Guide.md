@@ -163,7 +163,7 @@ Rules that apply across all handlers:
 @section p44_entries_sec 4. Handler Entries
 
 Each entry below follows the capability-entry contract defined in
-**@subpage 64_Documentation_Extension_Framework**: what it does, when to choose it over its
+**@ref 64_Documentation_Extension_Framework**: what it does, when to choose it over its
 siblings, the parameters it owns, its interactions, how to tell it is working, the
 evidence behind it, and its limitations.
 
@@ -1130,10 +1130,10 @@ boundary_conditions:
 
 @section p44_refs_sec 12. Related Pages
 
-- **@subpage 07_Case_Reference**
-- **@subpage 33_Initial_Conditions**
-- **@subpage 45_Particle_Initialization_and_Restart**
-- **@subpage 13_Code_Architecture**
-- **@subpage 39_Common_Fatal_Errors**
-- **@subpage 50_Modular_Selector_Extension_Guide**
-- **@subpage p54_geometric_periodic**
+- **@ref 07_Case_Reference**
+- **@ref 33_Initial_Conditions**
+- **@ref 45_Particle_Initialization_and_Restart**
+- **@ref 13_Code_Architecture**
+- **@ref 39_Common_Fatal_Errors**
+- **@ref 50_Modular_Selector_Extension_Guide**
+- **@ref p54_geometric_periodic**

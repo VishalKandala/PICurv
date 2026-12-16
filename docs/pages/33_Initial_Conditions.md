@@ -315,7 +315,7 @@ expressed - a uniform or parabolic profile is naturally stated in Cartesian comp
 
 **Interactions.** `Ucat` is the derived representation, so initializing it requires a
 conversion to the evolved `Ucont` fluxes before the first step. See
-**@subpage 20_Grid_Cell_Architecture_Guide**.
+**@ref 20_Grid_Cell_Architecture_Guide**.
 
 **Diagnostics.** Step-0 output shows the initialized field.
 
@@ -385,8 +385,8 @@ Particle initialization is configured in `case.yml -> models.physics.particles`,
 
 For full particle mode and restart details, use:
 
-- **@subpage 45_Particle_Initialization_and_Restart**
-- **@subpage 34_Particle_Model_Overview**
+- **@ref 45_Particle_Initialization_and_Restart**
+- **@ref 34_Particle_Model_Overview**
 
 @section p33_checks_sec 7. Practical Checks
 
@@ -404,15 +404,15 @@ Common pitfalls:
 
 @section p33_refs_sec 7. Related Pages
 
-- **@subpage 07_Case_Reference**
-- **@subpage 14_Config_Contract**
-- **@subpage 32_Analytical_Solutions**
-- **@subpage 49_Workflow_Recipes_and_Config_Cookbook**
-- **@subpage 44_Boundary_Conditions_Guide**
-- **@subpage 45_Particle_Initialization_and_Restart**
-- **@subpage 34_Particle_Model_Overview**
-- **@subpage 39_Common_Fatal_Errors**
-- **@subpage 50_Modular_Selector_Extension_Guide**
+- **@ref 07_Case_Reference**
+- **@ref 14_Config_Contract**
+- **@ref 32_Analytical_Solutions**
+- **@ref 49_Workflow_Recipes_and_Config_Cookbook**
+- **@ref 44_Boundary_Conditions_Guide**
+- **@ref 45_Particle_Initialization_and_Restart**
+- **@ref 34_Particle_Model_Overview**
+- **@ref 39_Common_Fatal_Errors**
+- **@ref 50_Modular_Selector_Extension_Guide**
 
 @section p33_wall_spectral_sec Spectral velocity: periodic boxes, channels and ducts
 

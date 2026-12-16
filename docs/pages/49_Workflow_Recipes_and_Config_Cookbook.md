@@ -548,14 +548,14 @@ to exceed roughly 80%. The two halves come from different pipelines deliberately
 resolved turbulent energy needs the mean subtracted correctly, which the statistics
 windows do and the closure does not attempt.
 
-Full option reference at **@subpage 07_Case_Reference**; the formulation is derived in
-**@subpage 72_LES_Turbulence_Closure**.
+Full option reference at **@ref 07_Case_Reference**; the formulation is derived in
+**@ref 72_LES_Turbulence_Closure**.
 
 @section p49_next_steps_sec 9. Related Pages
 
-- **@subpage 05_The_Conductor_Script**
-- **@subpage 07_Case_Reference**
-- **@subpage 14_Config_Contract**
-- **@subpage 52_Run_Artifact_Lifecycle_Contract**
-- **@subpage 48_Grid_Generator_Guide**
-- **@subpage 45_Particle_Initialization_and_Restart**
+- **@ref 05_The_Conductor_Script**
+- **@ref 07_Case_Reference**
+- **@ref 14_Config_Contract**
+- **@ref 52_Run_Artifact_Lifecycle_Contract**
+- **@ref 48_Grid_Generator_Guide**
+- **@ref 45_Particle_Initialization_and_Restart**

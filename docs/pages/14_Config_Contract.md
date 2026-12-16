@@ -324,5 +324,5 @@ Examples:
 - a retired key such as `mode` or `generator` directly under `initial_conditions` is refused, naming its replacement,
 - omitting `models.physics.particles.restart_mode` on a particle restart emits a warning that C will default to `load`.
 
-For worked examples and profile-composition patterns, see **@subpage 49_Workflow_Recipes_and_Config_Cookbook**.
-For selector-specific contributor hook points, see **@subpage 50_Modular_Selector_Extension_Guide**.
+For worked examples and profile-composition patterns, see **@ref 49_Workflow_Recipes_and_Config_Cookbook**.
+For selector-specific contributor hook points, see **@ref 50_Modular_Selector_Extension_Guide**.

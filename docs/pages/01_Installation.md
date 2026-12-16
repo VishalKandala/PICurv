@@ -398,9 +398,9 @@ What `make doctor` does not prove:
 </div>
 @endhtmlonly
 
-For runtime-level failures after successful build, see **@subpage 39_Common_Fatal_Errors**.
+For runtime-level failures after successful build, see **@ref 39_Common_Fatal_Errors**.
 
-For the full testing model after installation, see **@subpage 40_Testing_and_Quality_Guide**.
+For the full testing model after installation, see **@ref 40_Testing_and_Quality_Guide**.
 
 @section p01_next_steps_sec 10. Next Steps
 

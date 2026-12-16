@@ -690,7 +690,7 @@ Transforms apply after the geometry map, in the order given, and compose on top 
 
 @section p48_related_sec 8. Related Pages
 
-- **@subpage 07_Case_Reference**
-- **@subpage 14_Config_Contract**
-- **@subpage 49_Workflow_Recipes_and_Config_Cookbook**
+- **@ref 07_Case_Reference**
+- **@ref 14_Config_Contract**
+- **@ref 49_Workflow_Recipes_and_Config_Cookbook**
 - **@ref p54_geometric_periodic "Periodic Boundaries and Driven Flows"**

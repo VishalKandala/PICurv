@@ -47,7 +47,7 @@ Worked examples: @ref p44_cap_prescribed_velocity (complex, nested input),
 6. **Diagnostics** - what it logs, and how a reader tells it is working. Where
    possible, name the failure signature rather than only the success one.
 7. **Evidence** - which facets are established, each naming its test, example, or
-   report. Use the facet vocabulary in **@subpage 62_Capability_Status_Vocabulary**.
+   report. Use the facet vocabulary in **@ref 62_Capability_Status_Vocabulary**.
 8. **Limitations** - what it cannot do. Where the value has been promoted to its own
    page, this part defers there rather than duplicating it.
 
@@ -83,7 +83,7 @@ promoted page rather than duplicating it.
 
 @ref p44_cap_constant_flux is the worked example: the driven-flux controller has a
 control law, a cadence, a restart contract, and worked validation cases, so those
-live on **@subpage p54_geometric_periodic** while the entry stays short and points
+live on **@ref p54_geometric_periodic** while the entry stays short and points
 there. Promotion is the reason a value gets its own page - not the accident of who
 was working on it recently.
 
@@ -100,7 +100,7 @@ A family page owns what the values have in common:
 - shared diagnostics,
 - the extension procedure and testing obligation.
 
-**@subpage 44_Boundary_Conditions_Guide** is the reference implementation.
+**@ref 44_Boundary_Conditions_Guide** is the reference implementation.
 
 @section p64_subsystem_sec 4. The Subsystem Contract
 
@@ -326,6 +326,6 @@ family covers.
 
 @section p64_related_sec 8. Related Documentation
 
-- **@subpage 62_Capability_Status_Vocabulary** - status words and evidence facets
-- **@subpage 63_Page_Type_Contract** - which page type you are writing
-- **@subpage 50_Modular_Selector_Extension_Guide** - the code-side hook points
+- **@ref 62_Capability_Status_Vocabulary** - status words and evidence facets
+- **@ref 63_Page_Type_Contract** - which page type you are writing
+- **@ref 50_Modular_Selector_Extension_Guide** - the code-side hook points

@@ -62,7 +62,7 @@ and it inherits the canonical value's status without needing its own entry. If i
 retired name, declare `alias_of` and scaffold the three-part stub with
 `scaffold_documentation.py alias`.
 
-Full contract: **@subpage 64_Documentation_Extension_Framework**.
+Full contract: **@ref 64_Documentation_Extension_Framework**.
 
 @section p50_momentum_sec 2. Momentum Solver Selector
 
@@ -88,16 +88,16 @@ Full contract: **@subpage 64_Documentation_Extension_Framework**.
   - `MomentumSolverTypeToString()` in `src/logging.c`
 - Tests/docs to update:
   - `tests/test_cli_smoke.py`
-  - **@subpage 08_Solver_Reference**
-  - **@subpage 24_Dual_Time_Picard_Jameson_RK**
-  - **@subpage 31_Momentum_Solvers**
-  - **@subpage 55_Newton_Krylov_Momentum_Solver**
+  - **@ref 08_Solver_Reference**
+  - **@ref 24_Dual_Time_Picard_Jameson_RK**
+  - **@ref 31_Momentum_Solvers**
+  - **@ref 55_Newton_Krylov_Momentum_Solver**
 
 @section p50_bc_sec 3. Boundary Condition Type Or Handler
 
 - Schema home: `case.yml -> boundary_conditions`
 - Canonical values:
-  - see the supported type/handler matrix in **@subpage 44_Boundary_Conditions_Guide**
+  - see the supported type/handler matrix in **@ref 44_Boundary_Conditions_Guide**
 - Python hooks:
   - `BC_TYPE_MAP`
   - `BC_HANDLER_SPECS`
@@ -119,9 +119,9 @@ Full contract: **@subpage 64_Documentation_Extension_Framework**.
     maintain parallel legacy BC arrays in `UserCtx`
 - Tests/docs to update:
   - `tests/test_cli_smoke.py`
-  - **@subpage 07_Case_Reference**
-  - **@subpage 44_Boundary_Conditions_Guide**
-- **@subpage 72_LES_Turbulence_Closure**
+  - **@ref 07_Case_Reference**
+  - **@ref 44_Boundary_Conditions_Guide**
+- **@ref 72_LES_Turbulence_Closure**
 
 @section p50_particle_init_sec 4. Particle Initialization Mode
 
@@ -144,7 +144,7 @@ Full contract: **@subpage 64_Documentation_Extension_Framework**.
   - `src/runloop.c`
 - Tests/docs to update:
   - `tests/test_cli_smoke.py`
-  - **@subpage 45_Particle_Initialization_and_Restart**
+  - **@ref 45_Particle_Initialization_and_Restart**
 
 @section p50_interp_sec 5. Interpolation Method
 
@@ -165,8 +165,8 @@ Full contract: **@subpage 64_Documentation_Extension_Framework**.
   - @ref InterpolateAllFieldsToSwarm in `src/interpolation.c`
 - Tests/docs to update:
   - `tests/test_cli_smoke.py`
-  - **@subpage 27_Trilinear_Interpolation_and_Projection**
-  - **@subpage 45_Particle_Initialization_and_Restart**
+  - **@ref 27_Trilinear_Interpolation_and_Projection**
+  - **@ref 45_Particle_Initialization_and_Restart**
 
 @section p50_field_init_sec 6. Initial-Condition Field Generators
 
@@ -182,7 +182,7 @@ Full contract: **@subpage 64_Documentation_Extension_Framework**.
 - Runtime: `src/initialcondition.c` — `PopulateInitialUcont`
 - Tests/docs to update:
   - `tests/test_cli_smoke.py`
-  - **@subpage 33_Initial_Conditions**
+  - **@ref 33_Initial_Conditions**
 
 @section p50_analytical_sec 7. Analytical Fields
 
@@ -221,9 +221,9 @@ An analytical field is a source, not a selector: see @ref p32_extension_sec. Not
   - `tests/c/test_solver_kernels.c`
   - `tests/c/test_logging.c`
   - `tests/c/test_setup_lifecycle.c`
-  - **@subpage 08_Solver_Reference**
-  - **@subpage 32_Analytical_Solutions**
-  - **@subpage 16_Config_Extension_Playbook**
+  - **@ref 08_Solver_Reference**
+  - **@ref 32_Analytical_Solutions**
+  - **@ref 16_Config_Extension_Playbook**
 
 @section p50_grid_sec 9. Grid Selector / Generator Selector
 
@@ -247,8 +247,8 @@ An analytical field is a source, not a selector: see @ref p32_extension_sec. Not
   - `src/io.c`
 - Tests/docs to update:
   - `tests/test_cli_smoke.py`
-  - **@subpage 07_Case_Reference**
-  - **@subpage 48_Grid_Generator_Guide**
+  - **@ref 07_Case_Reference**
+  - **@ref 48_Grid_Generator_Guide**
 
 @section p50_profiling_sec 10. Profiling Selector
 
@@ -271,7 +271,7 @@ An analytical field is a source, not a selector: see @ref p32_extension_sec. Not
   - `src/logging.c`
 - Tests/docs to update:
   - `tests/test_cli_smoke.py`
-  - **@subpage 09_Monitor_Reference**
+  - **@ref 09_Monitor_Reference**
 
 @section p50_post_sec 11. Postprocessing / Statistics Tasks
 
@@ -289,7 +289,7 @@ An analytical field is a source, not a selector: see @ref p32_extension_sec. Not
   - `src/particle_statistics.c`
 - Tests/docs to update:
   - `tests/test_cli_smoke.py`
-  - **@subpage 10_Post_Processing_Reference**
+  - **@ref 10_Post_Processing_Reference**
 
 @section p50_turbulence_sec 12. Turbulence Closure Selectors
 
@@ -316,7 +316,7 @@ boundary-condition handlers in section 3.
   - `validate_les_configuration()` for cross-key rules
   - `append_les_parameter_flags()` for emission
 - Generated mapping:
-  - the `-les` and `-les_*` flags listed in **@subpage 15_Config_Ingestion_Map**
+  - the `-les` and `-les_*` flags listed in **@ref 15_Config_Ingestion_Map**
 - C enum/storage in `include/variables.h`:
   - `LESModelType`, `LESFilterWidthModel`, `LESTestFilterKernel`,
     `LESAveragingMode`, `LESClipMode`, and the `LESConfig` block on `SimCtx`
@@ -351,14 +351,14 @@ copy of the fluid threshold.
 - Tests/docs to update:
   - `tests/c/test_les.c`
   - `tests/test_config_regressions.py`
-  - **@subpage 07_Case_Reference**
-  - **@subpage 72_LES_Turbulence_Closure**
+  - **@ref 07_Case_Reference**
+  - **@ref 72_LES_Turbulence_Closure**
   - `tests/tooling/capability_families.json` and `tests/tooling/subsystem_records.json`
 
 @section p50_related_sec 13. Related Pages
 
-- **@subpage 14_Config_Contract**
-- **@subpage 15_Config_Ingestion_Map**
-- **@subpage 16_Config_Extension_Playbook**
-- **@subpage 31_Momentum_Solvers**
-- **@subpage 44_Boundary_Conditions_Guide**
+- **@ref 14_Config_Contract**
+- **@ref 15_Config_Ingestion_Map**
+- **@ref 16_Config_Extension_Playbook**
+- **@ref 31_Momentum_Solvers**
+- **@ref 44_Boundary_Conditions_Guide**

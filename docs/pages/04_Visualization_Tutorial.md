@@ -145,4 +145,4 @@ the index does not search other recipe directories automatically.
 
 You are now equipped with the basic skills to install, run, and analyze any simulation in PICurv.
 
-The "Getting Started" section is complete. You are ready to become a **Power User**. Proceed to the **@subpage 05_The_Conductor_Script "User Guide"** to begin learning how to create your own custom simulations from scratch.
+The "Getting Started" section is complete. You are ready to become a **Power User**. Proceed to the **@ref 05_The_Conductor_Script "User Guide"** to begin learning how to create your own custom simulations from scratch.

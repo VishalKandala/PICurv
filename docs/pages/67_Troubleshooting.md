@@ -7,7 +7,7 @@
 Start from what you observed. Each symptom below runs cheapest checks first, so you
 spend a minute before you spend a cluster allocation.
 
-This page complements **@subpage 39_Common_Fatal_Errors**, which is organized by
+This page complements **@ref 39_Common_Fatal_Errors**, which is organized by
 error message. Use that page when you have an exact string to search for; use this
 one when you only have a behavior.
 
@@ -19,9 +19,9 @@ Good news: this is the cheapest failure mode, and it is the one the system is
 designed to produce.
 
 1. Read the reported key path and file — validation names both.
-2. Check the value against the reference page for that role: **@subpage 07_Case_Reference**,
-   **@subpage 08_Solver_Reference**, **@subpage 09_Monitor_Reference**,
-   **@subpage 10_Post_Processing_Reference**.
+2. Check the value against the reference page for that role: **@ref 07_Case_Reference**,
+   **@ref 08_Solver_Reference**, **@ref 09_Monitor_Reference**,
+   **@ref 10_Post_Processing_Reference**.
 3. If it is a selector value, check it against the generated inventory for that
    family — an unknown value is rejected rather than defaulted.
 4. If it is a boundary condition, check the type/handler pairing at
@@ -70,9 +70,9 @@ A periodic wall-bounded case is not a known cause: the stall recorded for it on
 2. A freshly seeded particle has valid state: setup interpolates once at `t=0` before
    the loop. If early behavior looks wrong, suspect the seeding, not the ordering.
 3. Isolate the mechanism using the verification family in
-   **@subpage 65_Example_Catalog** — each isolates one term of the displacement
+   **@ref 65_Example_Catalog** — each isolates one term of the displacement
    equation, so a failure points at one thing.
-4. For search or migration anomalies, **@subpage 53_Search_Robustness_Metrics_Reference**
+4. For search or migration anomalies, **@ref 53_Search_Robustness_Metrics_Reference**
    defines the metrics to look at.
 
 @section p67_output_sec 5. Output Is Missing or Unreadable
@@ -83,9 +83,9 @@ A periodic wall-bounded case is not a known cause: the stall recorded for it on
    `<run_id>_<prefix>.log` — not `<run.runtime_logs>/`, which carries the solver's runtime
    logging. Solver success does not imply postprocessor success.
 3. Confirm the field you expect is one the run actually produced;
-   **@subpage 56_Field_Identity_and_Layout_Catalog** is authoritative on what exists.
+   **@ref 56_Field_Identity_and_Layout_Catalog** is authoritative on what exists.
 4. Remember `Ucat` is *derived* from `Ucont`. A visualization field is not the
-   solver's evolved state — see **@subpage 20_Grid_Cell_Architecture_Guide** if a field looks inconsistent.
+   solver's evolved state — see **@ref 20_Grid_Cell_Architecture_Guide** if a field looks inconsistent.
 
 @section p67_restart_sec 6. Restart Is Rejected or Behaves Unexpectedly
 
@@ -98,10 +98,10 @@ child's `.pvd`, and reopen it after catch-up. A missing referenced VTK file cann
 recovered from the PVD itself; restore that run's visualization data.
 
 1. Confirm you want the operation you asked for: `--continue` resumes the same run;
-   `--restart-from` seeds a new one. See **@subpage 52_Run_Artifact_Lifecycle_Contract**.
+   `--restart-from` seeds a new one. See **@ref 52_Run_Artifact_Lifecycle_Contract**.
 2. Check that what you changed is compatible with continuing — @ref p52_compat_sec.
 3. Restart is **not** bit-exact. A small difference immediately after restart is
-   expected and documented in **@subpage 29_Maintenance_Backlog**; it is a structural
+   expected and documented in **@ref 29_Maintenance_Backlog**; it is a structural
    floor, not a tolerance you can tighten away.
 4. For `initial_flux`, a restart restores the latched target from the checkpoint. A
    log line saying it re-measured instead means the checkpoint predates that metadata.
@@ -117,7 +117,7 @@ recovered from the PVD itself; restore that run's visualization data.
    If the Poisson solve refuses your `mglevels` at one rank count but not another,
    this is usually why.
 4. Stage without submitting and inspect the generated scripts before blaming the
-   solver: **@subpage 36_Cluster_Run_Guide**.
+   solver: **@ref 36_Cluster_Run_Guide**.
 5. `Could not parse Slurm job id from sbatch output` with nothing after it means `sbatch`
    accepted no job. Some sites wrap `sbatch` and exit 0 on a rejection, printing the reason
    only on stderr: run the staged script by hand (`sbatch <run.scheduler>/solver.sbatch`)
@@ -142,7 +142,7 @@ checks are worth doing before anything else:
 1. **Check units.** Values are physical in YAML and non-dimensionalized before C.
    `target_flux` is a volumetric flux, not a velocity. A constant-factor error here
    produces plausible-looking wrong answers. See @ref p44_nondim_sec.
-2. **Check the evidence for what you used.** **@subpage 66_Evidence_Matrix** shows
+2. **Check the evidence for what you used.** **@ref 66_Evidence_Matrix** shows
    what has actually been verified. An unverified capability is a candidate suspect.
 3. **Check for known limitations** on the capability entry for each selector you set.
 
@@ -186,8 +186,8 @@ the right tool.
 only and assumes xi and zeta are homogeneous. The check requires both declared
 `PERIODIC`. Use `volume_weighted_box` on any other geometry.
 
-More detail on every setting at **@subpage 07_Case_Reference**, and the reasoning at
-**@subpage 72_LES_Turbulence_Closure**.
+More detail on every setting at **@ref 07_Case_Reference**, and the reasoning at
+**@ref 72_LES_Turbulence_Closure**.
 
 @section p67_wallmodel_sec 10. A Wall-Model Run Stops or Its Wall Stress Looks Wrong
 
@@ -224,6 +224,6 @@ fall linearly from the wall stress.
 
 @section p67_related_sec 11. Related Documentation
 
-- **@subpage 39_Common_Fatal_Errors** — organized by error message
-- **@subpage 66_Evidence_Matrix** — what is verified and what is not
-- **@subpage 40_Testing_and_Quality_Guide** — reproducing with the test suites
+- **@ref 39_Common_Fatal_Errors** — organized by error message
+- **@ref 66_Evidence_Matrix** — what is verified and what is not
+- **@ref 40_Testing_and_Quality_Guide** — reproducing with the test suites

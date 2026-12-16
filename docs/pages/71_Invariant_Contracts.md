@@ -8,7 +8,7 @@ PICurv documentation covers two kinds of truth, and only one of them is a choice
 
 **Capabilities** are things a user selects — a boundary handler, a momentum solver.
 They are governed by the capability system in
-**@subpage 64_Documentation_Extension_Framework**.
+**@ref 64_Documentation_Extension_Framework**.
 
 **Invariants** are guarantees the system maintains regardless of what anyone selects
 — where a run writes its files, what the startup banner prints, which PETSc options
@@ -238,6 +238,6 @@ safe. Those remain human decisions.
 
 @section p71_related_sec 6. Related Documentation
 
-- **@subpage 64_Documentation_Extension_Framework** — the capability side
-- **@subpage 52_Run_Artifact_Lifecycle_Contract** — what the run topology means operationally
-- **@subpage 61_Storage_Management_Guide** — archiving and restoring runs
+- **@ref 64_Documentation_Extension_Framework** — the capability side
+- **@ref 52_Run_Artifact_Lifecycle_Contract** — what the run topology means operationally
+- **@ref 61_Storage_Management_Guide** — archiving and restoring runs

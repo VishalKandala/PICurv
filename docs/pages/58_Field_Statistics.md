@@ -662,9 +662,9 @@ this table describes only what is actually covered.
 
 @section p58_related_sec 12. Related Pages
 
-- @subpage 09_Monitor_Reference — the `field_statistics` and console-cadence keys
-- @subpage 10_Post_Processing_Reference — the derived-statistics recipe
-- @subpage 56_Field_Identity_and_Layout_Catalog — typed field identity and layout
-- @subpage 28_IEM_and_Statistical_Averaging — particle mixing and particle statistics
-- @subpage 29_Maintenance_Backlog — measured restart fidelity floor and open validation items
-- @subpage 52_Run_Artifact_Lifecycle_Contract — committed checkpoint bundles and restart modes
+- @ref 09_Monitor_Reference — the `field_statistics` and console-cadence keys
+- @ref 10_Post_Processing_Reference — the derived-statistics recipe
+- @ref 56_Field_Identity_and_Layout_Catalog — typed field identity and layout
+- @ref 28_IEM_and_Statistical_Averaging — particle mixing and particle statistics
+- @ref 29_Maintenance_Backlog — measured restart fidelity floor and open validation items
+- @ref 52_Run_Artifact_Lifecycle_Contract — committed checkpoint bundles and restart modes

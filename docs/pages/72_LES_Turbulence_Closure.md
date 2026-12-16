@@ -454,8 +454,8 @@ restart of this kind, from step 50000 of an earlier run, with the statistics win
 
 @section p72_related_sec 12. Related Pages
 
-- @subpage 07_Case_Reference — the YAML keys and every selector value
-- @subpage 21_Methods_Overview — where this closure sits among the governing methods
-- @subpage 58_Field_Statistics — window-averaged statistics of the model's output fields
-- @subpage 50_Modular_Selector_Extension_Guide — the checklist for adding a selector
-- @subpage 46_C_Runtime_Execution_Map — when the closure runs within a timestep
+- @ref 07_Case_Reference — the YAML keys and every selector value
+- @ref 21_Methods_Overview — where this closure sits among the governing methods
+- @ref 58_Field_Statistics — window-averaged statistics of the model's output fields
+- @ref 50_Modular_Selector_Extension_Guide — the checklist for adding a selector
+- @ref 46_C_Runtime_Execution_Map — when the closure runs within a timestep

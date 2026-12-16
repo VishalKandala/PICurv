@@ -500,8 +500,8 @@ These are recorded so they are not proposed again as gaps.
 
 @section p60_related_sec 16. Related Pages
 
-- @subpage 58_Field_Statistics — what the pipeline does today
-- @subpage 10_Post_Processing_Reference — the spectra recipe these two extend
-- @subpage 56_Field_Identity_and_Layout_Catalog — the catalog these extensions build on
-- @subpage 57_Future_Architecture_Specifications — status and sequencing of proposed architecture
-- @subpage 29_Maintenance_Backlog — open validation items
+- @ref 58_Field_Statistics — what the pipeline does today
+- @ref 10_Post_Processing_Reference — the spectra recipe these two extend
+- @ref 56_Field_Identity_and_Layout_Catalog — the catalog these extensions build on
+- @ref 57_Future_Architecture_Specifications — status and sequencing of proposed architecture
+- @ref 29_Maintenance_Backlog — open validation items

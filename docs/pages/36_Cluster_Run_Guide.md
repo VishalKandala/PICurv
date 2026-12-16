@@ -151,10 +151,10 @@ This allows consistent local dry-run and cluster production flow from the same i
 
 See also:
 
-- **@subpage 37_Sweep_Studies_Guide**
-- **@subpage 05_The_Conductor_Script**
-- **@subpage 52_Run_Artifact_Lifecycle_Contract**
-- **@subpage 39_Common_Fatal_Errors**
+- **@ref 37_Sweep_Studies_Guide**
+- **@ref 05_The_Conductor_Script**
+- **@ref 52_Run_Artifact_Lifecycle_Contract**
+- **@ref 39_Common_Fatal_Errors**
 
 @section p36_evidence_sec 6. What Has Been Verified On A Cluster
 

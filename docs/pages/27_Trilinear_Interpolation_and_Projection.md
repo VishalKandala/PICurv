@@ -119,6 +119,6 @@ Inconsistency in any of these usually appears as noisy particle statistics or no
 
 @section p27_refs_sec 4. Related Pages
 
-- **@subpage 26_Walking_Search_Method**
-- **@subpage 28_IEM_and_Statistical_Averaging**
-- **@subpage 34_Particle_Model_Overview**
+- **@ref 26_Walking_Search_Method**
+- **@ref 28_IEM_and_Statistical_Averaging**
+- **@ref 34_Particle_Model_Overview**

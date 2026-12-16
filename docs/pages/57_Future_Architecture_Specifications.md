@@ -34,12 +34,12 @@ face-centered, and component-staggered fields, which is why it had to land first
 
 Field statistics build directly on it and are implemented; what remains proposed
 for that subsystem is indexed at
-**@subpage 60_Field_Statistics_Planned_Extensions**, which carries its own
+**@ref 60_Field_Statistics_Planned_Extensions**, which carries its own
 dependency order.
 
 Proposed extensions to the conductor workflow - further grid geometries, grid-quality
 gates, sweep retry, convergence-based run completion, and data-driven particle
-closures - are collected at **@subpage 17_Workflow_Extensibility**.
+closures - are collected at **@ref 17_Workflow_Extensibility**.
 
 @section p57_rules_sec 2. Rules Shared by Future Work
 
@@ -68,7 +68,7 @@ handlers, and postprocessing operations.
 Field statistics are implemented. Windows accumulate numerically stable centered
 moments online, ride in the committed checkpoint bundle, resume on continuation,
 and are derived into Reynolds stresses, RMS, turbulent kinetic energy, and fluxes
-in post-processing. The contract is at **@subpage 58_Field_Statistics**.
+in post-processing. The contract is at **@ref 58_Field_Statistics**.
 
 The direction the remaining work follows is that averaging commutes with linear
 operations and not with anything else. Spatial reduction over accumulated
@@ -81,7 +81,7 @@ physical-solution monitor, permitted only where tests demonstrate identical
 results. Existing logger formats and PETSc monitors are preserved throughout.
 
 The proposed extensions and their dependency order are at
-**@subpage 60_Field_Statistics_Planned_Extensions**.
+**@ref 60_Field_Statistics_Planned_Extensions**.
 
 @section p57_functions_summary_sec 4. Function Identity Direction
 
@@ -89,7 +89,7 @@ Function logging/profiling identity is deliberately separate. It may replace
 repeated function-name scans with compile-time IDs or cached handles only after
 benchmarks show that the lookup overhead is material. It does not block the
 statistics pipeline. See
-**@subpage 59_Function_Identity_and_Observability_Specification**.
+**@ref 59_Function_Identity_and_Observability_Specification**.
 
 @section p57_ibm_sec 5. Immersed Boundaries, Moving Bodies, and Moving Frames
 
@@ -151,7 +151,7 @@ cover them at the same time.
 @section p57_rans_sec 6a. RANS Closures
 
 **Status: planned, not implemented.** PICurv models turbulence with the LES closures at
-**@subpage 72_LES_Turbulence_Closure**; there is no Reynolds-averaged path. A `k_omega`
+**@ref 72_LES_Turbulence_Closure**; there is no Reynolds-averaged path. A `k_omega`
 selector existed until 2026-09-22 and was removed: nothing behind it was ever built. Setup
 allocated an eddy viscosity but never the `K_Omega` fields, the transport update in
 `FlowSolver` was commented out, and the function it called was defined nowhere, so a case

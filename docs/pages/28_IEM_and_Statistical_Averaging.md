@@ -256,7 +256,7 @@ Treat these as distinct workflows with different configuration points.
 
 @section p28_refs_sec 6. Related Pages
 
-- **@subpage 27_Trilinear_Interpolation_and_Projection**
-- **@subpage 34_Particle_Model_Overview**
-- **@subpage 10_Post_Processing_Reference**
-- **@subpage 58_Field_Statistics**
+- **@ref 27_Trilinear_Interpolation_and_Projection**
+- **@ref 34_Particle_Model_Overview**
+- **@ref 10_Post_Processing_Reference**
+- **@ref 58_Field_Statistics**

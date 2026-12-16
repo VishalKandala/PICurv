@@ -92,7 +92,7 @@ Geometric-periodic runtime validation can also stop before timestepping:
 ```
 
 Related pages:
-- **@subpage 02_Tutorial_Programmatic_Grid**
-- **@subpage 14_Config_Contract**
-- **@subpage 05_The_Conductor_Script**
-- **@subpage 40_Testing_and_Quality_Guide**
+- **@ref 02_Tutorial_Programmatic_Grid**
+- **@ref 14_Config_Contract**
+- **@ref 05_The_Conductor_Script**
+- **@ref 40_Testing_and_Quality_Guide**

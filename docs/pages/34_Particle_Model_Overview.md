@@ -73,7 +73,7 @@ Step 5 is @ref InterpolateAllFieldsToSwarm, which selects the interpolation path
 - **CornerAveraged** (legacy): two-stage center-to-corner averaging then trilinear from corners.
 - **FaceFlux**: velocity from the host cell's face fluxes, divergence-free so tracer density stays uniform, first-order accurate; other fields use Trilinear.
 
-See **@subpage 27_Trilinear_Interpolation_and_Projection** for method details and configuration.
+See **@ref 27_Trilinear_Interpolation_and_Projection** for method details and configuration.
 
 @section p34_fields_sec 2. Core Particle Fields In Use
 
@@ -163,12 +163,12 @@ Recommended extension pattern:
 
 For configuration contract changes, update:
 
-- **@subpage 14_Config_Contract**
-- **@subpage 16_Config_Extension_Playbook**
-- **@subpage 40_Testing_and_Quality_Guide**
+- **@ref 14_Config_Contract**
+- **@ref 16_Config_Extension_Playbook**
+- **@ref 40_Testing_and_Quality_Guide**
 
 @section p34_refs_sec 7. Related Pages
 
-- **@subpage 33_Initial_Conditions**
-- **@subpage 45_Particle_Initialization_and_Restart**
-- **@subpage 26_Walking_Search_Method**
+- **@ref 33_Initial_Conditions**
+- **@ref 45_Particle_Initialization_and_Restart**
+- **@ref 26_Walking_Search_Method**

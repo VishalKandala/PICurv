@@ -289,5 +289,5 @@ sets, since a value written in solver units has to be converted to physical.
 
 @section p19_links_sec 9. References
 
-- Config contract details: **@subpage 14_Config_Contract**
+- Config contract details: **@ref 14_Config_Contract**
 - Field identities and layouts: @ref 56_Field_Identity_and_Layout_Catalog

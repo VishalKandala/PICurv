@@ -15,7 +15,7 @@ capability family carries one of these statuses, and `make audit-capability` fai
 a missing status, a status outside this list, a non-selectable status on a reachable
 value, or a documentation part the claimed status owes. The same vocabulary applies to
 subsystems, where `make audit-subsystems` enforces the obligations each status carries
-(**@subpage 64_Documentation_Extension_Framework** §4).
+(**@ref 64_Documentation_Extension_Framework** §4).
 
 @tableofcontents
 
@@ -90,6 +90,6 @@ is rerun, replace it with the new measured result.
 
 @section p62_related_sec 5. Related Documentation
 
-- **@subpage 12_Capabilities_Summary**
-- **@subpage 29_Maintenance_Backlog**
-- **@subpage 57_Future_Architecture_Specifications**
+- **@ref 12_Capabilities_Summary**
+- **@ref 29_Maintenance_Backlog**
+- **@ref 57_Future_Architecture_Specifications**

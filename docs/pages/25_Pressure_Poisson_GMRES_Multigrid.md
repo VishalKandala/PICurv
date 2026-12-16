@@ -486,6 +486,6 @@ than bitwise.
 
 @section p25_refs_sec 6. Related Pages
 
-- **@subpage 23_Fractional_Step_Method**
-- **@subpage 24_Dual_Time_Picard_Jameson_RK**
-- **@subpage 31_Momentum_Solvers**
+- **@ref 23_Fractional_Step_Method**
+- **@ref 24_Dual_Time_Picard_Jameson_RK**
+- **@ref 31_Momentum_Solvers**

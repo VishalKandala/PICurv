@@ -22,7 +22,7 @@ Cartesian block whose bounding walls are piecewise height fields, and `sweep`, a
 cross-section carried along a piecewise centreline. Both accept an ordered placement and
 similarity transform list. Both are supported: every feature closes a uniform flow in the
 solver's metrics, and a solve on a swept circle converges at second order. See
-**@subpage 48_Grid_Generator_Guide**.
+**@ref 48_Grid_Generator_Guide**.
 
 Domain controls include:
 
@@ -113,7 +113,7 @@ Pressure:
 - level/sweep/semi-coarsening controls,
 - PETSc passthrough flags for advanced tuning.
 
-See method details in **@subpage 21_Methods_Overview**.
+See method details in **@ref 21_Methods_Overview**.
 
 @section p12_bc_sec 4. Boundary and Runtime Controls
 
@@ -230,13 +230,13 @@ Current extension pathways are documented and active for:
 
 Reference pages:
 
-- **@subpage 14_Config_Contract**
-- **@subpage 15_Config_Ingestion_Map**
-- **@subpage 16_Config_Extension_Playbook**
+- **@ref 14_Config_Contract**
+- **@ref 15_Config_Ingestion_Map**
+- **@ref 16_Config_Extension_Playbook**
 
 @section p12_next_steps_sec 10. Suggested Reading Order
 
-1. **@subpage 13_Code_Architecture**
-2. **@subpage 21_Methods_Overview**
-3. **@subpage 31_Momentum_Solvers**
-4. **@subpage 34_Particle_Model_Overview**
+1. **@ref 13_Code_Architecture**
+2. **@ref 21_Methods_Overview**
+3. **@ref 31_Momentum_Solvers**
+4. **@ref 34_Particle_Model_Overview**

@@ -93,12 +93,12 @@ different case file.
 
 @section p06_next_steps_sec 5. Next Steps
 
-Proceed to **@subpage 07_Case_Reference**.
+Proceed to **@ref 07_Case_Reference**.
 
 For full contract and ingestion mapping, also see:
-- **@subpage 14_Config_Contract**
-- **@subpage 15_Config_Ingestion_Map**
-- **@subpage 16_Config_Extension_Playbook**
-- **@subpage 52_Run_Artifact_Lifecycle_Contract**
-- **@subpage 49_Workflow_Recipes_and_Config_Cookbook**
-- **@subpage 21_Methods_Overview**
+- **@ref 14_Config_Contract**
+- **@ref 15_Config_Ingestion_Map**
+- **@ref 16_Config_Extension_Playbook**
+- **@ref 52_Run_Artifact_Lifecycle_Contract**
+- **@ref 49_Workflow_Recipes_and_Config_Cookbook**
+- **@ref 21_Methods_Overview**

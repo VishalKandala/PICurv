@@ -40,22 +40,22 @@ The method pages below document each major stage in detail.
 
 @section p21_method_map_sec 3. Method Map
 
-- **@subpage 22_CURVIB_Method**: curvilinear grid/metric framework.
-- **@subpage 23_Fractional_Step_Method**: predictor/projection incompressible update.
-- **@subpage 24_Dual_Time_Picard_Jameson_RK**: implicit-in-physical-time momentum iteration.
-- **@subpage 25_Pressure_Poisson_GMRES_Multigrid**: Poisson assembly and PETSc multigrid/KSP path.
-- **@subpage 26_Walking_Search_Method**: particle cell location and migration orchestration.
-- **@subpage 27_Trilinear_Interpolation_and_Projection**: Eulerian-Lagrangian field exchange.
-- **@subpage 28_IEM_and_Statistical_Averaging**: particle micromixing and post statistics kernels.
-- **@subpage 72_LES_Turbulence_Closure**: subgrid closure, the Germano-Lilly dynamic procedure, coefficient averaging, and limiting, the coefficient-free WALE and Vreman models, and grid filter widths.
-- **@subpage 31_Momentum_Solvers**: supported momentum-solver options and dispatch status.
-- **@subpage 32_Analytical_Solutions**: analytical Eulerian modes and geometry policies.
-- **@subpage 33_Initial_Conditions**: Eulerian and particle initialization modes.
+- **@ref 22_CURVIB_Method**: curvilinear grid/metric framework.
+- **@ref 23_Fractional_Step_Method**: predictor/projection incompressible update.
+- **@ref 24_Dual_Time_Picard_Jameson_RK**: implicit-in-physical-time momentum iteration.
+- **@ref 25_Pressure_Poisson_GMRES_Multigrid**: Poisson assembly and PETSc multigrid/KSP path.
+- **@ref 26_Walking_Search_Method**: particle cell location and migration orchestration.
+- **@ref 27_Trilinear_Interpolation_and_Projection**: Eulerian-Lagrangian field exchange.
+- **@ref 28_IEM_and_Statistical_Averaging**: particle micromixing and post statistics kernels.
+- **@ref 72_LES_Turbulence_Closure**: subgrid closure, the Germano-Lilly dynamic procedure, coefficient averaging, and limiting, the coefficient-free WALE and Vreman models, and grid filter widths.
+- **@ref 31_Momentum_Solvers**: supported momentum-solver options and dispatch status.
+- **@ref 32_Analytical_Solutions**: analytical Eulerian modes and geometry policies.
+- **@ref 33_Initial_Conditions**: Eulerian and particle initialization modes.
 - **@subpage 55_Newton_Krylov_Momentum_Solver**: matrix-free PETSc SNES/GMRES momentum solver and its deterministic-residual invariant.
-- **@subpage 34_Particle_Model_Overview**: end-to-end particle model pipeline.
-- **@subpage 44_Boundary_Conditions_Guide**: boundary handler combinations and runtime enforcement path.
-- **@subpage 45_Particle_Initialization_and_Restart**: detailed particle seeding/restart/migration behavior.
-- **@subpage 46_C_Runtime_Execution_Map**: code-level startup and timestep execution map.
+- **@ref 34_Particle_Model_Overview**: end-to-end particle model pipeline.
+- **@ref 44_Boundary_Conditions_Guide**: boundary handler combinations and runtime enforcement path.
+- **@ref 45_Particle_Initialization_and_Restart**: detailed particle seeding/restart/migration behavior.
+- **@ref 46_C_Runtime_Execution_Map**: code-level startup and timestep execution map.
 
 @section p21_references_sec 4. External Method References
 

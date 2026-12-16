@@ -598,7 +598,7 @@ publishes the same object rather than a duplicate.
 
 Providers owned by the C runtime are reported but never approximated by Python. A
 selected C-only provider makes precompute fail before publication. See
-**@subpage 52_Run_Artifact_Lifecycle_Contract** for the directory and dependency contracts.
+**@ref 52_Run_Artifact_Lifecycle_Contract** for the directory and dependency contracts.
 
 @section p05_submit_sec 5b. submit: Execute Existing Staged Artifacts
 
@@ -1191,14 +1191,14 @@ one command family this page does not detail. Subcommands: `setup`, `plan`, `pro
 `offload`, `restore`, `verify`, `list`, `show`, `status`.
 
 Full semantics, retention model, and rclone configuration are documented in
-**@subpage 61_Storage_Management_Guide**.
+**@ref 61_Storage_Management_Guide**.
 
 @section p05_next_steps_sec 15. Next Steps
 
-- Config contract: **@subpage 14_Config_Contract**
-- User workflows: **@subpage 11_User_How_To_Guides**
-- First-run path: **@subpage 02_Tutorial_Programmatic_Grid**
-- Grid generator details: **@subpage 48_Grid_Generator_Guide**
-- Modular examples and recipes: **@subpage 49_Workflow_Recipes_and_Config_Cookbook**
-- Troubleshooting map: **@subpage 39_Common_Fatal_Errors**
-- Smoke/CI verification details: **@subpage 40_Testing_and_Quality_Guide**
+- Config contract: **@ref 14_Config_Contract**
+- User workflows: **@ref 11_User_How_To_Guides**
+- First-run path: **@ref 02_Tutorial_Programmatic_Grid**
+- Grid generator details: **@ref 48_Grid_Generator_Guide**
+- Modular examples and recipes: **@ref 49_Workflow_Recipes_and_Config_Cookbook**
+- Troubleshooting map: **@ref 39_Common_Fatal_Errors**
+- Smoke/CI verification details: **@ref 40_Testing_and_Quality_Guide**

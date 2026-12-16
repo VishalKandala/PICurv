@@ -13,11 +13,11 @@ If Getting Started proves the toolchain works, this section is where production 
 
 - **@subpage 05_The_Conductor_Script**: command model and flag contracts.
 - **@subpage 49_Workflow_Recipes_and_Config_Cookbook**: practical run patterns and modular profile combinations.
-- **@subpage 06_Simulation_Anatomy**: runtime artifact graph and execution stages.
-- **@subpage 52_Run_Artifact_Lifecycle_Contract**: operational path from new run to restart, post-only reuse, and batch job generation.
+- **@ref 06_Simulation_Anatomy**: runtime artifact graph and execution stages.
+- **@ref 52_Run_Artifact_Lifecycle_Contract**: operational path from new run to restart, post-only reuse, and batch job generation.
 - **@subpage 61_Storage_Management_Guide**: recurring run/study archival, offload, catalog, and restore workflows.
 - **@subpage 36_Cluster_Run_Guide**: Slurm submission path for single runs.
-- **@subpage 37_Sweep_Studies_Guide**: parameter studies and array jobs.
+- **@ref 37_Sweep_Studies_Guide**: parameter studies and array jobs.
 
 @section p42_config_sec 2. Configuration References
 
@@ -34,14 +34,14 @@ If Getting Started proves the toolchain works, this section is where production 
 
 - **@subpage 65_Example_Catalog**: every shipped example, what it demonstrates, and what evidence it provides.
 - **@subpage 70_Case_Design_Guide**: building a case from scratch, in the order the decisions constrain each other.
-- **@subpage 67_Troubleshooting**: symptom-driven diagnosis, cheapest checks first.
-- **@subpage 66_Evidence_Matrix**: declared evidence sources for every public capability - sources, not verified results.
+- **@ref 67_Troubleshooting**: symptom-driven diagnosis, cheapest checks first.
+- **@ref 66_Evidence_Matrix**: declared evidence sources for every public capability - sources, not verified results.
 - **@subpage 68_Glossary**: PICurv terms and renamed spellings.
 
 @section p42_practical_sec 4. Practical Recipes and Support
 
 - **@subpage 11_User_How_To_Guides**: goal-driven recipes ("how do I ...").
-- **@subpage 12_Capabilities_Summary**: feature matrix and support status.
+- **@ref 12_Capabilities_Summary**: feature matrix and support status.
 - **@subpage 39_Common_Fatal_Errors**: known failure signatures and fixes.
 - **@subpage 40_Testing_and_Quality_Guide**: smoke/quality checks before pushing changes.
 
@@ -49,7 +49,7 @@ If Getting Started proves the toolchain works, this section is where production 
 
 - **@subpage 30_Repository_Navigation**: directory map and linked local guides.
 - **@subpage 18_Changelog**: recent behavior/contract changes.
-- **@subpage Documentation_Map**: categorized index across lifecycle and artifact types.
+- **@ref Documentation_Map**: categorized index across lifecycle and artifact types.
 
 @section p42_outcomes_sec 6. Competencies You Should Gain
 

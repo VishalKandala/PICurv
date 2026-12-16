@@ -378,10 +378,10 @@ first-order-in-`dt` lag described in section 5.2.
 
 @section p54_refs_sec 7. Related Pages
 
-- @subpage 44_Boundary_Conditions_Guide
-- @subpage 07_Case_Reference
-- @subpage 40_Testing_and_Quality_Guide
-- @subpage 56_Field_Identity_and_Layout_Catalog
-- @subpage 55_Newton_Krylov_Momentum_Solver
-- @subpage 25_Pressure_Poisson_GMRES_Multigrid
+- @ref 44_Boundary_Conditions_Guide
+- @ref 07_Case_Reference
+- @ref 40_Testing_and_Quality_Guide
+- @ref 56_Field_Identity_and_Layout_Catalog
+- @ref 55_Newton_Krylov_Momentum_Solver
+- @ref 25_Pressure_Poisson_GMRES_Multigrid
 */

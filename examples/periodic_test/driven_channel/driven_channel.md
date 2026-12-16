@@ -50,7 +50,7 @@ reference scales plus a target `--re-tau` and its `.info` report states the `y+`
 the spacing actually realizes - `First_Cell_j_Start_Plus` alongside the solver-
 and wall-unit sections. `picurv run`/`precompute` already pass `length_ref` and
 `nu` from the case automatically; `re_tau` is a design target, so it stays a
-generator argument. See **@subpage 48_Grid_Generator_Guide**, section 5.2.
+generator argument. See **@ref 48_Grid_Generator_Guide**, section 5.2.
 
 Node counts (cells + 1) must stay **odd at every multigrid level**, because each
 level coarsens as `IM -> (IM+1)/2`. The shipped node counts sit on the ladder

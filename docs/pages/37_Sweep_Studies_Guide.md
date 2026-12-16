@@ -4,7 +4,7 @@
 
 `picurv sweep` orchestrates parameter studies with generated run variants, scheduler arrays, and aggregate metrics.
 
-For protecting or offloading a whole study or selected `case_####` members, see **@subpage 61_Storage_Management_Guide**.
+For protecting or offloading a whole study or selected `case_####` members, see **@ref 61_Storage_Management_Guide**.
 
 @tableofcontents
 
@@ -268,6 +268,6 @@ ran as a Slurm array and aggregated one row per member. No shipped study selects
 
 @section p37_refs_sec 8. Related Pages
 
-- **@subpage 36_Cluster_Run_Guide**
-- **@subpage 10_Post_Processing_Reference**
-- **@subpage 40_Testing_and_Quality_Guide**
+- **@ref 36_Cluster_Run_Guide**
+- **@ref 10_Post_Processing_Reference**
+- **@ref 40_Testing_and_Quality_Guide**

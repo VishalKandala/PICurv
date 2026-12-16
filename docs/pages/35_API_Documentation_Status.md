@@ -98,6 +98,6 @@ prevents silent regressions between cleanup passes.
 
 @section p35_refs_sec 5. Related Pages
 
-- **@subpage 13_Code_Architecture**
-- **@subpage 29_Maintenance_Backlog**
-- **@subpage 40_Testing_and_Quality_Guide**
+- **@ref 13_Code_Architecture**
+- **@ref 29_Maintenance_Backlog**
+- **@ref 40_Testing_and_Quality_Guide**

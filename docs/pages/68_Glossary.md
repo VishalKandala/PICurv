@@ -32,7 +32,7 @@ of the solver's state, not the state itself.
 
 **Shifted index architecture** — cell-centred data for geometric cell `i` is stored at
 array index `i+1`. This is deliberate: it makes boundary handling symmetric. See
-**@subpage 20_Grid_Cell_Architecture_Guide**.
+**@ref 20_Grid_Cell_Architecture_Guide**.
 
 @section p68_solver_sec 2. Solver Terms
 
@@ -50,7 +50,7 @@ and roll back. `max_iterations` caps **accepted** iterations; a separate hard ca
 
 **Fractional step** — the split that makes each timestep tractable: solve momentum
 for an intermediate velocity, then project it onto a divergence-free field with a
-pressure solve. See **@subpage 23_Fractional_Step_Method**.
+pressure solve. See **@ref 23_Fractional_Step_Method**.
 
 **Projection** — the step that enforces incompressibility. The momentum solve alone
 does not produce a divergence-free field.
@@ -92,7 +92,7 @@ specific statement over the general phrase.
 
 **Advect-then-interpolate** — the ordering of the particle step: a particle moves
 using the velocity interpolated at the *previous* step, and interpolation closes the
-step rather than opening it. See **@subpage 34_Particle_Model_Overview**.
+step rather than opening it. See **@ref 34_Particle_Model_Overview**.
 
 @section p68_turbulence_sec 5. Turbulence Closure Terms
 
@@ -143,10 +143,10 @@ pipeline derives from velocity fluctuations.
 @section p68_docs_sec 6. Documentation Terms
 
 **Capability entry (Tier 2)** — the standard eight-part description of one selectable
-value. Defined in **@subpage 64_Documentation_Extension_Framework**.
+value. Defined in **@ref 64_Documentation_Extension_Framework**.
 
 **Evidence facet** — an independent claim about what has been verified. Facets do not
-form a ladder. See **@subpage 62_Capability_Status_Vocabulary**.
+form a ladder. See **@ref 62_Capability_Status_Vocabulary**.
 
 **Accepted spelling versus deprecated alias** — a spelling is a synonym with no
 migration story (`smagorinsky` for `constant_smagorinsky`); a deprecated alias is a
@@ -165,5 +165,5 @@ retired name that should be migrated away from (`Dual Time Picard RK4`).
 
 @section p68_related_sec 8. Related Documentation
 
-- **@subpage 56_Field_Identity_and_Layout_Catalog** — authoritative field definitions
-- **@subpage 62_Capability_Status_Vocabulary** — status and evidence words
+- **@ref 56_Field_Identity_and_Layout_Catalog** — authoritative field definitions
+- **@ref 62_Capability_Status_Vocabulary** — status and evidence words

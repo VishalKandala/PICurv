@@ -9,7 +9,7 @@ Use `file` mode when the geometry already exists as a grid file and should stay 
 explicit - a mesh from another tool, or one whose exact node positions are the thing under
 test. When the geometry is something the bundled generator can express, `grid_gen` says it
 in a few lines instead of a few megabytes; `bent_channel` moved that way once `sweep`
-could express a square duct through a quarter turn. See **@subpage 48_Grid_Generator_Guide**.
+could express a square duct through a quarter turn. See **@ref 48_Grid_Generator_Guide**.
 
 @tableofcontents
 
@@ -73,4 +73,4 @@ This provides a fast sanity check of bend-flow behavior.
 
 @section p03_next_steps_sec 5. Next Steps
 
-Proceed to **@subpage 04_Visualization_Tutorial**.
+Proceed to **@ref 04_Visualization_Tutorial**.

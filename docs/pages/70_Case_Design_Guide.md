@@ -11,11 +11,11 @@ syntax at each step.
 
 @note This is decision guidance, not an executable recipe. It does not end with a
 working case, because the choices below are yours to make. For a path that does end
-with a running simulation, use **@subpage 41_Getting_Started_Index** and then adapt
+with a running simulation, use **@ref 41_Getting_Started_Index** and then adapt
 what it produced.
 
 @warning Adapting a shipped example is almost always cheaper and safer. Start at
-**@subpage 65_Example_Catalog** and only come back here when nothing shipped is close
+**@ref 65_Example_Catalog** and only come back here when nothing shipped is close
 enough to your problem.
 
 @tableofcontents
@@ -50,7 +50,7 @@ programmatic_c`). It needs no external files and validates fastest.
 
 **Alternatives.** A file-based curvilinear grid when the geometry is not a box, or
 `grid_gen` when you want the shipped generator to build it. See
-**@subpage 48_Grid_Generator_Guide**.
+**@ref 48_Grid_Generator_Guide**.
 
 **Constraints to check now, not later.**
 
@@ -90,7 +90,7 @@ errors, which makes it the highest-risk step on this page.
 
 - Set the reference scales deliberately; do not inherit them by accident.
 - `target_flux` is a **volumetric** flux, not a velocity.
-- The project-wide scaling conventions are in **@subpage 19_Nondimensionalization**;
+- The project-wide scaling conventions are in **@ref 19_Nondimensionalization**;
   @ref p44_nondim_sec covers the boundary-condition specifics.
 
 @section p70_method_sec 5. Numerical Method
@@ -101,7 +101,7 @@ solver. It tolerates far larger timesteps than the explicit path.
 **Alternatives and why they exist.** Compare against siblings at @ref p08_entries_sec
 before switching. `Newton Krylov` is the right escalation when pseudo-time stalls;
 `Explicit RK4` currently has **no positive-path verification** (see
-**@subpage 66_Evidence_Matrix**) and should not be a first choice.
+**@ref 66_Evidence_Matrix**) and should not be a first choice.
 
 **Turbulence model.** Use none unless the grid genuinely cannot resolve the flow.
 
@@ -128,15 +128,15 @@ Configure this **before** the first expensive run, not after it fails:
   dominate runtime.
 - Checkpoint cadence that lets you restart without losing meaningful work.
 - Field statistics if you need averages — starting them late costs a rerun. See
-  **@subpage 58_Field_Statistics**.
+  **@ref 58_Field_Statistics**.
 
 **Syntax.** @ref p09_io_sec.
 
 @section p70_outputs_sec 8. Outputs and Analysis
 
 Decide what you will actually compute from the run, because it determines what must
-be written. **@subpage 10_Post_Processing_Reference** covers the pipelines;
-**@subpage 04_Visualization_Tutorial** covers getting pictures out.
+be written. **@ref 10_Post_Processing_Reference** covers the pipelines;
+**@ref 04_Visualization_Tutorial** covers getting pictures out.
 
 @section p70_checklist_sec 9. Before The First Expensive Run
 
@@ -148,7 +148,7 @@ be written. **@subpage 10_Post_Processing_Reference** covers the pipelines;
 - [ ] Output cadence will not exhaust your storage quota.
 - [ ] Checkpoint cadence lets you resume without losing meaningful work.
 - [ ] You know which capabilities you are relying on that are unverified
-      (**@subpage 66_Evidence_Matrix**).
+      (**@ref 66_Evidence_Matrix**).
 
 @section p70_endpoint_sec 10. Where This Ends
 
@@ -162,6 +162,6 @@ You finish this page with decisions, not with a case. To turn them into one:
 
 @section p70_related_sec 11. Related Documentation
 
-- **@subpage 49_Workflow_Recipes_and_Config_Cookbook** — recombining profiles
-- **@subpage 52_Run_Artifact_Lifecycle_Contract** — running, restarting, archiving
-- **@subpage 67_Troubleshooting** — when it does not work
+- **@ref 49_Workflow_Recipes_and_Config_Cookbook** — recombining profiles
+- **@ref 52_Run_Artifact_Lifecycle_Contract** — running, restarting, archiving
+- **@ref 67_Troubleshooting** — when it does not work

@@ -333,7 +333,7 @@ Supporting plots can add:
 
 @section p53_related_sec 8. Related Pages
 
-- **@subpage 26_Walking_Search_Method**
-- **@subpage 34_Particle_Model_Overview**
-- **@subpage 37_Sweep_Studies_Guide**
+- **@ref 26_Walking_Search_Method**
+- **@ref 34_Particle_Model_Overview**
+- **@ref 37_Sweep_Studies_Guide**
 - `examples/search_robustness/search_robustness.md`

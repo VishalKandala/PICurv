@@ -74,6 +74,6 @@ Even when users never interact with metric tensors directly, they govern stabili
 
 @section p22_refs_sec 5. Related Pages
 
-- **@subpage 20_Grid_Cell_Architecture_Guide**
-- **@subpage 23_Fractional_Step_Method**
-- **@subpage 25_Pressure_Poisson_GMRES_Multigrid**
+- **@ref 20_Grid_Cell_Architecture_Guide**
+- **@ref 23_Fractional_Step_Method**
+- **@ref 25_Pressure_Poisson_GMRES_Multigrid**

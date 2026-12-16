@@ -18,12 +18,12 @@ writing session rather than a scoping one.
 
 | Page | Lines | Owes |
 |---|---:|---|
-| **@subpage 19_Nondimensionalization** | ~89 | The scaling set, which quantities are scaled where, and the YAML/C boundary |
-| **@subpage 22_CURVIB_Method** | ~95 | Discrete curvilinear formulation |
-| **@subpage 23_Fractional_Step_Method** | ~84 | Discrete form of each stage; accuracy and stability properties |
-| **@subpage 26_Walking_Search_Method** | ~104 | The algorithm, its failure modes, and its termination guarantees |
-| **@subpage 28_IEM_and_Statistical_Averaging** | ~114 | The mixing model and the averaging operators actually applied |
-| **@subpage 34_Particle_Model_Overview** | ~130 | Physical model behind each displacement term |
+| **@ref 19_Nondimensionalization** | ~89 | The scaling set, which quantities are scaled where, and the YAML/C boundary |
+| **@ref 22_CURVIB_Method** | ~95 | Discrete curvilinear formulation |
+| **@ref 23_Fractional_Step_Method** | ~84 | Discrete form of each stage; accuracy and stability properties |
+| **@ref 26_Walking_Search_Method** | ~104 | The algorithm, its failure modes, and its termination guarantees |
+| **@ref 28_IEM_and_Statistical_Averaging** | ~114 | The mixing model and the averaging operators actually applied |
+| **@ref 34_Particle_Model_Overview** | ~130 | Physical model behind each displacement term |
 
 For comparison, the three most recently written feature pages total roughly 1,400
 lines. The imbalance is in depth, not page count.
@@ -36,12 +36,12 @@ Per the content contract agreed for foundational pages, each should carry:
 2. Governing equation in continuous form.
 3. The **discrete** form actually implemented, not the textbook form.
 4. Field and coordinate conventions, tied to
-   **@subpage 56_Field_Identity_and_Layout_Catalog**.
+   **@ref 56_Field_Identity_and_Layout_Catalog**.
 5. Timestep or call sequence, tied to the diagrams already in place.
 6. Boundary treatment.
 7. Configuration controls that affect it.
 8. Diagnostics that reveal whether it is behaving.
-9. Validation evidence, using the facets in **@subpage 62_Capability_Status_Vocabulary**.
+9. Validation evidence, using the facets in **@ref 62_Capability_Status_Vocabulary**.
 10. Known limitations.
 11. Literature references and implementation anchors.
 
@@ -54,7 +54,7 @@ The structural work has been done, so none of it needs doing during the writing 
   scientific interpretation.
 - **Page metadata and status vocabulary** exist, so a partially-written page can
   declare its status honestly rather than implying completeness.
-- **The evidence matrix** (**@subpage 66_Evidence_Matrix**) now covers every public
+- **The evidence matrix** (**@ref 66_Evidence_Matrix**) now covers every public
   capability family. What it records is *declared sources*, not verified results, and
   no capability yet claims an analytical or reference-validation facet. It shows where
   the scientific evidence is thin; it does not supply any.
@@ -91,5 +91,5 @@ These are not documentation tasks but block or shape the documentation:
 
 @section p69_related_sec 6. Related Documentation
 
-- **@subpage 21_Methods_Overview** — the map across all method pages
-- **@subpage 64_Documentation_Extension_Framework** — the contracts these pages follow
+- **@ref 21_Methods_Overview** — the map across all method pages
+- **@ref 64_Documentation_Extension_Framework** — the contracts these pages follow

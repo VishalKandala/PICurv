@@ -23,7 +23,7 @@ Supported today:
 - External grid ingestion (`grid.mode: file`) with validation and non-dimensionalization in `picurv`
 - Pre-run generation (`grid.mode: grid_gen`) via `generators/grid.gen`, composed from `box` (a
   Cartesian block with piecewise-shaped walls) and `sweep` (a cross-section swept along a
-  centreline); see **@subpage 48_Grid_Generator_Guide**
+  centreline); see **@ref 48_Grid_Generator_Guide**
 - Structural pre-run refusals in `grid.gen` itself: a multigrid-illegal node count, a
   periodic axis with an asymmetric seam or a rotation applied to it, and a wall or path
   segment too short to represent
@@ -98,6 +98,6 @@ Keep deterministic fallback as default for robustness.
 
 @section p17_related_sec 7. Related Docs
 
-- User contract: **@subpage 14_Config_Contract**
-- Ingestion map: **@subpage 15_Config_Ingestion_Map**
-- Extension playbook: **@subpage 16_Config_Extension_Playbook**
+- User contract: **@ref 14_Config_Contract**
+- Ingestion map: **@ref 15_Config_Ingestion_Map**
+- Extension playbook: **@ref 16_Config_Extension_Playbook**

@@ -27,7 +27,7 @@ every available key, not a runnable case.
 - **Characterization** — instruments behavior to produce measurements rather than to
   pass or fail.
 
-**Evidence** uses the facet vocabulary from **@subpage 62_Capability_Status_Vocabulary**.
+**Evidence** uses the facet vocabulary from **@ref 62_Capability_Status_Vocabulary**.
 
 **Cost** is deliberately blank where it has not been measured on stated hardware. An
 unmeasured cost is recorded as unknown rather than estimated, because a wrong runtime
@@ -40,7 +40,7 @@ estimate is worse than none when someone is sizing a cluster request.
 | `flat_channel` | Tutorial | Laminar channel on a programmatically generated grid; the canonical first run | serial / MPI | not yet measured |
 | `bent_channel` | Tutorial | The same workflow driven by a **file-based** curvilinear grid | serial / MPI | not yet measured |
 
-`flat_channel` is the case **@subpage 41_Getting_Started_Index** walks you through.
+`flat_channel` is the case **@ref 41_Getting_Started_Index** walks you through.
 Run it before anything else on this page.
 
 @section p65_verify_sec 3. Particle Verification Family
@@ -58,11 +58,11 @@ place to look when particle behavior is suspect: each failure points at one mech
 | `search_robustness` | Characterization | Walking-search and migration behavior under stress | Benchmark characterized |
 
 Together these address every term in the displacement equation documented at
-**@subpage 34_Particle_Model_Overview**.
+**@ref 34_Particle_Model_Overview**.
 
 @note These cases are *designed* to compare against exact or analytic answers, but a
 numerical acceptance threshold has not been run and gated as part of the current
-documentation work. That is why **@subpage 66_Evidence_Matrix** records no
+documentation work. That is why **@ref 66_Evidence_Matrix** records no
 `analytical` facet for them: design intent is not evidence.
 
 @section p65_flow_sec 4. Flow and Turbulence
@@ -122,12 +122,12 @@ The intended workflow is to copy and adapt rather than author from scratch:
 ./bin/picurv init flat_channel --dest my_case
 ```
 
-Then change one thing at a time, re-validating between changes. **@subpage 49_Workflow_Recipes_and_Config_Cookbook** covers profile recombination, and
+Then change one thing at a time, re-validating between changes. **@ref 49_Workflow_Recipes_and_Config_Cookbook** covers profile recombination, and
 `examples/master_template` documents every available key with commentary — it is a
 reference, not a runnable case.
 
 @section p65_related_sec 6. Related Documentation
 
-- **@subpage 41_Getting_Started_Index** — the guided first run
-- **@subpage 40_Testing_and_Quality_Guide** — which examples CI exercises
-- **@subpage 62_Capability_Status_Vocabulary** — what the evidence words mean
+- **@ref 41_Getting_Started_Index** — the guided first run
+- **@ref 40_Testing_and_Quality_Guide** — which examples CI exercises
+- **@ref 62_Capability_Status_Vocabulary** — what the evidence words mean

@@ -43,7 +43,7 @@ Mapping to control flags:
   physical position, divided by `length_ref` like the grid bounds it sits within
 - `fields` -> `-particle_fields_*` (optional; see @ref p45_particle_values_sec)
 
-Note: The interpolation method (`Trilinear` / `CornerAveraged` / `FaceFlux`) is configured in `solver.yml`, not `case.yml`. See **@subpage 08_Solver_Reference** and **@subpage 27_Trilinear_Interpolation_and_Projection**.
+Note: The interpolation method (`Trilinear` / `CornerAveraged` / `FaceFlux`) is configured in `solver.yml`, not `case.yml`. See **@ref 08_Solver_Reference** and **@ref 27_Trilinear_Interpolation_and_Projection**.
 
 @section p45_particle_values_sec 1.1 Configured Particle Values (`fields`)
 
@@ -51,7 +51,7 @@ Note: The interpolation method (`Trilinear` / `CornerAveraged` / `FaceFlux`) is 
 the particle carries from step to step can be set; every other particle field is
 re-derived from the Eulerian fields or from particle location, so a value given to it
 would not survive. Today that is `Psi`, the scalar that IEM micromixing relaxes (see
-**@subpage 28_IEM_and_Statistical_Averaging**).
+**@ref 28_IEM_and_Statistical_Averaging**).
 
 ```yaml
 sources:
@@ -83,7 +83,7 @@ expression string, or `{background, regions}`, where each region in order paints
 what came before. `constants` may build on the case's top-level `constants:` and on `rho` and `nu`.
 
 **Expressions** use the language of Eulerian sources
-(**@subpage 33_Initial_Conditions**): `+ - * / % **`, comparisons (chains such as
+(**@ref 33_Initial_Conditions**): `+ - * / % **`, comparisons (chains such as
 `0.2 < x < 0.5` included), `and or not`, `abs sin cos tan tanh cosh sinh exp log erf sqrt floor
 atan2 minimum maximum where(c, a, b)`, the series `sum(k, lo, hi, body)`, `besselj(n, x)
 bessely(n, x) ber(x) bei(x)` (@ref p33_closed_form_ssec), and `pi`. A comparison or logical expression is 1 when true and 0 when
@@ -119,7 +119,7 @@ mean already reflects it. A particle restored from a checkpoint (`restart_mode: 
 keeps its saved value, and `fields` is ignored with a warning.
 
 **Units.** Values are physical, in the field's units, and are divided by the field's
-reference scale as they are stored (**@subpage 19_Nondimensionalization**). `Psi` is
+reference scale as they are stored (**@ref 19_Nondimensionalization**). `Psi` is
 dimensionless.
 
 **Validation.** `picurv validate` refuses an unknown or re-derived field, an expression
@@ -515,13 +515,13 @@ If adding a new particle initialization mode:
 4. update logging string mappings and tests,
 5. update this page and related method references.
 
-For the full selector extension checklist, see **@subpage 50_Modular_Selector_Extension_Guide**.
+For the full selector extension checklist, see **@ref 50_Modular_Selector_Extension_Guide**.
 
 @section p45_refs_sec 9. Related Pages
 
-- **@subpage 33_Initial_Conditions**
-- **@subpage 34_Particle_Model_Overview**
-- **@subpage 52_Run_Artifact_Lifecycle_Contract**
-- **@subpage 26_Walking_Search_Method**
-- **@subpage 27_Trilinear_Interpolation_and_Projection**
-- **@subpage 39_Common_Fatal_Errors**
+- **@ref 33_Initial_Conditions**
+- **@ref 34_Particle_Model_Overview**
+- **@ref 52_Run_Artifact_Lifecycle_Contract**
+- **@ref 26_Walking_Search_Method**
+- **@ref 27_Trilinear_Interpolation_and_Projection**
+- **@ref 39_Common_Fatal_Errors**

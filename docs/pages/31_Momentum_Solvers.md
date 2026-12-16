@@ -221,7 +221,7 @@ Required steps:
 
 For user-facing contract updates, also update:
 
-- **@subpage 08_Solver_Reference**
-- **@subpage 14_Config_Contract**
-- **@subpage 40_Testing_and_Quality_Guide**
-- **@subpage 50_Modular_Selector_Extension_Guide**
+- **@ref 08_Solver_Reference**
+- **@ref 14_Config_Contract**
+- **@ref 40_Testing_and_Quality_Guide**
+- **@ref 50_Modular_Selector_Extension_Guide**

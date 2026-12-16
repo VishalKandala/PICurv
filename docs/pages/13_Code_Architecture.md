@@ -188,16 +188,16 @@ Not all option consumption is explicit `PetscOptionsGet*`; PETSc dynamic ingesti
 
 @section p13_next_steps_sec 8. Next Steps
 
-- Config contract: **@subpage 14_Config_Contract**
-- Ingestion map: **@subpage 15_Config_Ingestion_Map**
-- Extension workflow: **@subpage 16_Config_Extension_Playbook**
-- Numerical-method overviews: **@subpage 21_Methods_Overview**
-- Repository map: **@subpage 30_Repository_Navigation**
-- Momentum solver index: **@subpage 31_Momentum_Solvers**
-- Analytical solution index: **@subpage 32_Analytical_Solutions**
-- Initial-condition index: **@subpage 33_Initial_Conditions**
-- Particle-model index: **@subpage 34_Particle_Model_Overview**
-- API docs quality status: **@subpage 35_API_Documentation_Status**
-- Field identity/layout catalog: **@subpage 56_Field_Identity_and_Layout_Catalog**
-- Field statistics pipeline: **@subpage 58_Field_Statistics**
-- Low-priority fix queue: **@subpage 29_Maintenance_Backlog**
+- Config contract: **@ref 14_Config_Contract**
+- Ingestion map: **@ref 15_Config_Ingestion_Map**
+- Extension workflow: **@ref 16_Config_Extension_Playbook**
+- Numerical-method overviews: **@ref 21_Methods_Overview**
+- Repository map: **@ref 30_Repository_Navigation**
+- Momentum solver index: **@ref 31_Momentum_Solvers**
+- Analytical solution index: **@ref 32_Analytical_Solutions**
+- Initial-condition index: **@ref 33_Initial_Conditions**
+- Particle-model index: **@ref 34_Particle_Model_Overview**
+- API docs quality status: **@ref 35_API_Documentation_Status**
+- Field identity/layout catalog: **@ref 56_Field_Identity_and_Layout_Catalog**
+- Field statistics pipeline: **@ref 58_Field_Statistics**
+- Low-priority fix queue: **@ref 29_Maintenance_Backlog**

@@ -305,12 +305,12 @@ Verification:
 
 See also:
 
-- **@subpage 09_Monitor_Reference**
-- **@subpage 33_Initial_Conditions**
-- **@subpage 45_Particle_Initialization_and_Restart**
-- **@subpage 52_Run_Artifact_Lifecycle_Contract**
-- **@subpage 39_Common_Fatal_Errors**
-- **@subpage 49_Workflow_Recipes_and_Config_Cookbook**
+- **@ref 09_Monitor_Reference**
+- **@ref 33_Initial_Conditions**
+- **@ref 45_Particle_Initialization_and_Restart**
+- **@ref 52_Run_Artifact_Lifecycle_Contract**
+- **@ref 39_Common_Fatal_Errors**
+- **@ref 49_Workflow_Recipes_and_Config_Cookbook**
 
 @subsection p11_logging_ssec 3.4 Enable Targeted Debug Logging
 
@@ -360,7 +360,7 @@ Behavior notes:
 - if you change the recipe itself, it is a new recipe with its own output directory, and its whole window is processed.
 - to regenerate output that is still up to date, for example after rebuilding the postprocessor, add `--recompute`.
 
-For the broader run-directory lifecycle around restart, post-only reuse, and generated scheduler artifacts, see **@subpage 52_Run_Artifact_Lifecycle_Contract**.
+For the broader run-directory lifecycle around restart, post-only reuse, and generated scheduler artifacts, see **@ref 52_Run_Artifact_Lifecycle_Contract**.
 
 For a physical-time movie across a restart campaign, add
 `io.paraview_series: {enabled: true, scope: lineage}` to the existing post recipe.
@@ -521,10 +521,10 @@ Re-aggregate metrics manually:
 ./bin/picurv sweep --reaggregate --study-dir studies/<study_id>
 ```
 
-See **@subpage 37_Sweep_Studies_Guide** for full contract details.
+See **@ref 37_Sweep_Studies_Guide** for full contract details.
 
 @section p11_next_steps_sec 7. Next Steps
 
-- Full capability map: **@subpage 12_Capabilities_Summary**
-- Config references: **@subpage 07_Case_Reference**, **@subpage 08_Solver_Reference**, **@subpage 09_Monitor_Reference**, **@subpage 10_Post_Processing_Reference**
-- Troubleshooting and quality: **@subpage 39_Common_Fatal_Errors**, **@subpage 40_Testing_and_Quality_Guide**
+- Full capability map: **@ref 12_Capabilities_Summary**
+- Config references: **@ref 07_Case_Reference**, **@ref 08_Solver_Reference**, **@ref 09_Monitor_Reference**, **@ref 10_Post_Processing_Reference**
+- Troubleshooting and quality: **@ref 39_Common_Fatal_Errors**, **@ref 40_Testing_and_Quality_Guide**

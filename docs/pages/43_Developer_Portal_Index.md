@@ -12,14 +12,14 @@ It emphasizes architecture boundaries, method-level reasoning, and safe extensio
 @section p43_architecture_sec 1. Architecture and Contracts
 
 - **@subpage 13_Code_Architecture**: module boundaries and runtime ownership model.
-- **@subpage 14_Config_Contract**: YAML -> generated artifact -> runtime contract.
+- **@ref 14_Config_Contract**: YAML -> generated artifact -> runtime contract.
 - **@subpage 15_Config_Ingestion_Map**: where specific YAML keys enter C/Python paths.
 - **@subpage 16_Config_Extension_Playbook**: adding new keys/features safely.
 - **@subpage 50_Modular_Selector_Extension_Guide**: selector-by-selector hook points for extending current user-facing options.
 - **@subpage 46_C_Runtime_Execution_Map**: startup/timestep execution trace across C modules.
 - **@subpage 56_Field_Identity_and_Layout_Catalog**: typed Eulerian/particle field identities, runtime views, and coupling metadata.
 - **@subpage 58_Field_Statistics**: scientific field statistics — accumulation, monitoring, checkpoint state, derived output, and extension points.
-- **@subpage 72_LES_Turbulence_Closure**: subgrid closure formulation, the Germano-Lilly procedure, coefficient averaging and limiting, and the kernels a new closure reuses.
+- **@ref 72_LES_Turbulence_Closure**: subgrid closure formulation, the Germano-Lilly procedure, coefficient averaging and limiting, and the kernels a new closure reuses.
 - **@subpage 57_Future_Architecture_Specifications**: the one place planned work is described, with what must exist before each item is accepted.
 
 @section p43_contracts_sec 2. Documentation Contracts
@@ -31,12 +31,12 @@ It emphasizes architecture boundaries, method-level reasoning, and safe extensio
 
 @section p43_methods_sec 3. Numerical Methods and Models
 
-- **@subpage 21_Methods_Overview**: entry map across all numerical method pages.
+- **@ref 21_Methods_Overview**: entry map across all numerical method pages.
 - **@subpage 22_CURVIB_Method** through **@subpage 28_IEM_and_Statistical_Averaging**: flow solve, pressure solve, coupling, and mixing/statistics internals.
 - **@subpage 31_Momentum_Solvers**: runtime-dispatched momentum solver implementations.
 - **@subpage 32_Analytical_Solutions** and **@subpage 33_Initial_Conditions**: initialization and analytical-mode behavior.
-- **@subpage 44_Boundary_Conditions_Guide**: BC handler mapping from YAML to C handler objects.
-- **@subpage 45_Particle_Initialization_and_Restart**: seeding and restart/migration behavior.
+- **@ref 44_Boundary_Conditions_Guide**: BC handler mapping from YAML to C handler objects.
+- **@ref 45_Particle_Initialization_and_Restart**: seeding and restart/migration behavior.
 - **@subpage 34_Particle_Model_Overview**: particle lifecycle and projection coupling.
 
 @section p43_maintenance_sec 4. Documentation and Maintenance
@@ -44,7 +44,7 @@ It emphasizes architecture boundaries, method-level reasoning, and safe extensio
 - **@subpage 35_API_Documentation_Status**: current API documentation coverage and gaps.
 - **@subpage 20_Grid_Cell_Architecture_Guide**: data-structure contracts in grid/cell storage.
 - **@subpage 29_Maintenance_Backlog**: low-priority but known technical-debt items.
-- **@subpage Documentation_Map**: alternate categorized entry path.
+- **@ref Documentation_Map**: alternate categorized entry path.
 
 @section p43_contribution_flow_sec 5. Suggested Contributor Read Path
 
@@ -52,14 +52,14 @@ Begin with the repository-root `CONTRIBUTING.md` for issue metadata, pull-reques
 scope, reuse expectations, and verification reporting. Then choose only the route
 needed by the change:
 
-1. **@subpage 13_Code_Architecture** and the nearest directory `guide.md` for ownership.
-2. **@subpage 14_Config_Contract**, **@subpage 15_Config_Ingestion_Map**, and
-   **@subpage 16_Config_Extension_Playbook** for configuration ingress.
-3. **@subpage 64_Documentation_Extension_Framework** and
-   **@subpage 50_Modular_Selector_Extension_Guide** for capability or subsystem work.
-4. **@subpage 46_C_Runtime_Execution_Map** for runtime changes, and the ordered
+1. **@ref 13_Code_Architecture** and the nearest directory `guide.md` for ownership.
+2. **@ref 14_Config_Contract**, **@ref 15_Config_Ingestion_Map**, and
+   **@ref 16_Config_Extension_Playbook** for configuration ingress.
+3. **@ref 64_Documentation_Extension_Framework** and
+   **@ref 50_Modular_Selector_Extension_Guide** for capability or subsystem work.
+4. **@ref 46_C_Runtime_Execution_Map** for runtime changes, and the ordered
    route in @ref p43_spatial_model_sub for field storage, boundary, or ghost work.
-5. **@subpage 40_Testing_and_Quality_Guide** plus `tests/guide.md` for the narrowest
+5. **@ref 40_Testing_and_Quality_Guide** plus `tests/guide.md` for the narrowest
    evidence that answers the change's risk.
 
 @subsection p43_agent_development_sub 5.1 Agent-Assisted Development
@@ -78,7 +78,7 @@ it does not replace the workflow skill or make explanatory documentation authori
 
 Agents use documentation and registries as a bounded index, then inspect the routed
 code and tests because runtime behavior remains authoritative. The review-packet modes
-documented in **@subpage 64_Documentation_Extension_Framework** join those declarations;
+documented in **@ref 64_Documentation_Extension_Framework** join those declarations;
 an optional current Doxygen source-reference cache can further bound caller inspection.
 Neither mechanism proves behavior. Human and agent contributions owe the same focused
 scope, reuse search, tests, and explicit list of what was not verified.
@@ -96,15 +96,15 @@ Codex or Claude Code.
 Field storage, boundary treatment, and ghost exchange are owned by separate pages
 rather than one narrative. Read them in dependency order:
 
-1. **@subpage 20_Grid_Cell_Architecture_Guide**: nodes versus cells, face-centered
+1. **@ref 20_Grid_Cell_Architecture_Guide**: nodes versus cells, face-centered
    flux storage, and the shifted-index convention cell-centered variables use.
-2. **@subpage 56_Field_Identity_and_Layout_Catalog**, sections 3 through 5: the
+2. **@ref 56_Field_Identity_and_Layout_Catalog**, sections 3 through 5: the
    per-field descriptor, the layout-to-boundary conventions, and what
    `UpdateLocalGhosts` does after the global-to-local scatter. Section 4 separates
    decomposition halo entries from solver-layout boundary and dummy indices; read it
    before writing any kernel that indexes neighbors.
 3. **@subpage p54_geometric_periodic** for the periodic grid contract and
-   field synchronization, then **@subpage 44_Boundary_Conditions_Guide** for handler
+   field synchronization, then **@ref 44_Boundary_Conditions_Guide** for handler
    dispatch.
 
 The catalog's `field.identity_and_layout` contract is report-only, so confirm layout

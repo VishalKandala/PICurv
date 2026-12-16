@@ -138,4 +138,4 @@ cleanup target immediately before recursive deletion. See @ref p71_isolation_sub
   - `python3 tests/tooling/audit_ingress.py`
   - or `make audit-ingress`
 
-For selector-specific contributor hook points, see **@subpage 50_Modular_Selector_Extension_Guide**.
+For selector-specific contributor hook points, see **@ref 50_Modular_Selector_Extension_Guide**.

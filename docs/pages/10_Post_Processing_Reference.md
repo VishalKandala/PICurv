@@ -1201,10 +1201,10 @@ in ParaView after a refresh; PICurv does not push updates into an open GUI sessi
 
 @section p10_next_steps_sec 11. Next Steps
 
-Proceed to **@subpage 11_User_How_To_Guides** for goal-oriented recipes.
+Proceed to **@ref 11_User_How_To_Guides** for goal-oriented recipes.
 
 For mapping and extension details:
-- **@subpage 15_Config_Ingestion_Map**
-- **@subpage 16_Config_Extension_Playbook**
-- **@subpage 50_Modular_Selector_Extension_Guide**
-- **@subpage 58_Field_Statistics** (window semantics and derived-quantity definitions)
+- **@ref 15_Config_Ingestion_Map**
+- **@ref 16_Config_Extension_Playbook**
+- **@ref 50_Modular_Selector_Extension_Guide**
+- **@ref 58_Field_Statistics** (window semantics and derived-quantity definitions)

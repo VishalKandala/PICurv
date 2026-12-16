@@ -232,7 +232,7 @@ logging:
 - `enabled_functions` is serialized into `whitelist.run` only when non-empty.
 - If `enabled_functions` is empty, `picurv` omits `whitelist.run` and the C runtime falls back to its default allow-list, which is `main` and `CreateSimulationContext` only.
 - Console output is two-tiered by design. **Operator reporting** - the startup banner, progress, graceful-shutdown notices, and the periodic particle and statistics console snapshots - is gated by `verbosity` alone, so a run always reports what it is doing. **Code-level diagnostics** at `INFO` and below are dual-gated on `verbosity` *and* this allow list, so instrumenting one function for debugging does not drag every other function's output along with it. Warnings and errors print from every function whenever `verbosity` admits them, so a production run at `WARNING` sees them all.
-- Raising `verbosity` therefore does not surface a function's `INFO`-and-below diagnostics on its own; name the function here as well. See **@subpage 11_User_How_To_Guides** section 3.4 for the workflow.
+- Raising `verbosity` therefore does not surface a function's `INFO`-and-below diagnostics on its own; name the function here as well. See **@ref 11_User_How_To_Guides** section 3.4 for the workflow.
 - `trace_particles` (`-picurv_trace_particles`) names up to 64 particle IDs to follow through a
   run. Every stage that handles one of them prints one line for it, on whichever rank holds it
   and at any `verbosity`, prefixed `[trace pid=<id> step=<n> <stage>]`:
@@ -264,7 +264,7 @@ logging:
 - Runs with `case.yml -> models.physics.turbulence.wall_function.enabled` write `<run.analysis.metrics>/wall_model.csv`, one row per step, independently of whether LES is active. It carries the friction velocity the selected law produced - mean, RMS, and extrema over the wall-face elements, with the wall face and global `i, j, k` cell at which the maximum friction velocity and the maximum `y+` occur (`u_tau_max_face`, `u_tau_max_i`, ..., `y_plus_max_k`) - together with the first-cell `y+` and wall distance of those elements, and the number of elements. `y_plus_mean` is the column to read first: it says whether the first cell lies where the selected law is valid, and it cannot be recovered afterwards from the velocity field. A step that reaches no wall face writes no row and warns instead, so an empty file means no `WALL` face was reached rather than a wall with nothing happening at it. Statistics are over wall-face elements, so a cell beside two walls contributes one sample per wall. `nu_wall_over_nu_mean` is the other one to read: the eddy viscosity a gradient closure would need across the resolved first cell to carry the stress the model applies, `u_tau^2 y / |U_1| - nu`, as a multiple of the molecular value. The stress itself is applied on the wall face whatever this is; a value far from `y+/u+ - 1` (roughly 13 at `y+ = 267`) means the resolved first-cell velocity disagrees with the law the model evaluated from the second cell. Runtime checks accompany these columns: a wall-face mean `y+` outside the selected law's valid range warns on every sample and stops the run after ten consecutive ones, since that is a property of the mesh and cannot be caught before the grid exists; a maximum above the range is reported once, with its location, without stopping the run. The location columns place a local excursion - `u_tau_max` growing while `u_tau_mean` stays flat - without writing a field; the lowest rank wins a tie. Plottable the same way: `picurv summarize --run-dir <run> --plot wall_model.y_plus_mean`.
 - Runs with an `INLET` or `OUTLET` face write `<run.analysis.metrics>/boundary_pressure.csv`, one row per such face per step: the face, its type, its open area, and `mean_pressure`, the pressure in the cells beside the face averaged over their face areas, with `area` and `mean_pressure` in physical units. Pressure carries an arbitrary constant, so the difference between an inlet row and an outlet row at the same step is the quantity to read: the pressure drop that drives an inflow-outflow domain, and the transient that enforces any change in its flow rate. Edge and corner cells are left out, as in the conservation outlet's flux sum. On a multi-block case only the first block's faces are recorded.
 - Runs driven by a `constant_flux` or `initial_flux` periodic handler write `<run.analysis.metrics>/driven_flow.csv`, one row per step, in any geometry and under either momentum solver. It carries the target and measured volumetric flux, the cross-section area and the bulk velocity they imply, the controller's correction, and `driving_acceleration` - the momentum source per unit mass along the driven axis that the step actually applied, which is zero on a step whose correction was negligible and nothing was added. In a statistically stationary flow its time average balances the mean wall stress: `u_tau^2 / h` in a channel of half-height `h`, `tau_w P / A` in a duct of wetted perimeter `P` and area `A`. That is the friction velocity a wall-modelled run's own `wall_model.csv` can be checked against, and the `--driven-flow-csv` option of the driven-channel and driven-duct profile tools uses it. Plottable as `picurv summarize --run-dir <run> --plot driven_flow.driving_acceleration`.
-- Use **@subpage 53_Search_Robustness_Metrics_Reference** for the exact metric definitions and formulas.
+- Use **@ref 53_Search_Robustness_Metrics_Reference** for the exact metric definitions and formulas.
 - The solver's own per-step records are CSV files in `<run.runtime_logs>` too, in the same
   shape: `Continuity_Metrics.csv` (maximum divergence and its `[k][j][i]` location, Poisson
   source imbalance, boundary fluxes), `solution_convergence.csv`, the momentum histories
@@ -315,7 +315,7 @@ walltime-guard status, and active state source.
   controller is not active.
 - Newton--Krylov iteration detail is controlled by `solver_monitoring.momentum`
   below and its structured solver controls are documented in
-  **@subpage 08_Solver_Reference** and **@subpage 55_Newton_Krylov_Momentum_Solver**.
+  **@ref 08_Solver_Reference** and **@ref 55_Newton_Krylov_Momentum_Solver**.
 - The banner also records the effective console log level, profiling mode and
   final-summary setting, runtime-memory-log state, and the selected solution
   convergence mode. Periodic and statistical convergence modes additionally
@@ -563,10 +563,10 @@ Rules:
 
 @section p09_next_steps_sec 8. Next Steps
 
-Proceed to **@subpage 10_Post_Processing_Reference**.
+Proceed to **@ref 10_Post_Processing_Reference**.
 
 Also see:
-- **@subpage 14_Config_Contract**
-- **@subpage 15_Config_Ingestion_Map**
-- **@subpage 50_Modular_Selector_Extension_Guide**
-- **@subpage 58_Field_Statistics**
+- **@ref 14_Config_Contract**
+- **@ref 15_Config_Ingestion_Map**
+- **@ref 50_Modular_Selector_Extension_Guide**
+- **@ref 58_Field_Statistics**

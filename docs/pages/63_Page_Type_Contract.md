@@ -98,5 +98,5 @@ that review applies.
 
 @section p63_related_sec 6. Related Documentation
 
-- **@subpage 62_Capability_Status_Vocabulary** - status words and evidence facets
-- **@subpage Documentation_Map** - the full page index
+- **@ref 62_Capability_Status_Vocabulary** - status words and evidence facets
+- **@ref Documentation_Map** - the full page index

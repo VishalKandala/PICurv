@@ -188,10 +188,10 @@ Additional fast diagnostics:
 
 @section p46_refs_sec 9. Related Pages
 
-- **@subpage 13_Code_Architecture**
-- **@subpage 15_Config_Ingestion_Map**
-- **@subpage 21_Methods_Overview**
-- **@subpage 44_Boundary_Conditions_Guide**
-- **@subpage 45_Particle_Initialization_and_Restart**
-- **@subpage 56_Field_Identity_and_Layout_Catalog**
-- **@subpage 58_Field_Statistics** (per-step accumulation hook and checkpoint state)
+- **@ref 13_Code_Architecture**
+- **@ref 15_Config_Ingestion_Map**
+- **@ref 21_Methods_Overview**
+- **@ref 44_Boundary_Conditions_Guide**
+- **@ref 45_Particle_Initialization_and_Restart**
+- **@ref 56_Field_Identity_and_Layout_Catalog**
+- **@ref 58_Field_Statistics** (per-step accumulation hook and checkpoint state)

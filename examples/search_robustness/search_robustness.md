@@ -58,7 +58,7 @@ V1 compatibility columns are preserved and V2 adds:
 - `search_work_index`
 - `re_search_fraction`
 
-Use **@subpage 53_Search_Robustness_Metrics_Reference** for the exact
+Use **@ref 53_Search_Robustness_Metrics_Reference** for the exact
 formulas, prose definitions, and interpretation guidance for every V2 metric
 and run-level reduction.
 

@@ -69,6 +69,6 @@ Use it as the single directory-guide index so internal `guide.md` files do not n
 
 @section p30_related_sec 7. Related Documentation
 
-- **@subpage 41_Getting_Started_Index**
-- **@subpage 42_User_Guide_Index**
-- **@subpage 43_Developer_Portal_Index**
+- **@ref 41_Getting_Started_Index**
+- **@ref 42_User_Guide_Index**
+- **@ref 43_Developer_Portal_Index**

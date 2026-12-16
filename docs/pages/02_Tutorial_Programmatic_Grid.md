@@ -129,15 +129,15 @@ Expected behavior: smooth channel flow with profile development consistent with 
 @section p02_troubleshooting_sec 9. Common First-Run Issues
 
 - Missing binary: rerun `./picurv_cli/picurv build` and check PETSc vars.
-- Validation failure: compare key paths against examples and **@subpage 14_Config_Contract**.
+- Validation failure: compare key paths against examples and **@ref 14_Config_Contract**.
 - Empty post output: verify `--post-process` flag and `post.yml` output settings.
 
 Mapped error guide:
 
-- **@subpage 39_Common_Fatal_Errors**
+- **@ref 39_Common_Fatal_Errors**
 
 @section p02_next_steps_sec 10. Next Steps
 
-- File-grid workflow: **@subpage 03_Tutorial_File-Based_Grid**
-- Visualization details: **@subpage 04_Visualization_Tutorial**
-- Operational recipes: **@subpage 11_User_How_To_Guides**
+- File-grid workflow: **@ref 03_Tutorial_File-Based_Grid**
+- Visualization details: **@ref 04_Visualization_Tutorial**
+- Operational recipes: **@ref 11_User_How_To_Guides**

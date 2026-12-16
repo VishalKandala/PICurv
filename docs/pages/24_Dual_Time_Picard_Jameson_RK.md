@@ -269,7 +269,7 @@ Common stability tuning order:
 
 For many cases, robust Poisson settings and sane initialization matter as much as dual-time tolerances.
 
-For contributor extension steps, see **@subpage 50_Modular_Selector_Extension_Guide**.
+For contributor extension steps, see **@ref 50_Modular_Selector_Extension_Guide**.
 
 @section p24_limits_sec 8. Limitations
 

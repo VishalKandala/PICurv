@@ -53,7 +53,7 @@ Key mappings:
   `stability_mode_velocity`) -> `-ic_field` and staged `-ic_dir`
 
 For the scaling model and conversion logic, see **@subpage 19_Nondimensionalization**.
-For detailed startup behavior of initial conditions, see **@subpage 33_Initial_Conditions**.
+For detailed startup behavior of initial conditions, see **@ref 33_Initial_Conditions**.
 
 Practical contract notes:
 
@@ -154,7 +154,7 @@ This runs `generators/grid.gen` before solver launch and stages generated grid a
 `grid.generator.config_file` is required today; `picurv` does not synthesize a temporary grid config.
 `grid.gen` accepts cell-count inputs (`ncells_*` / `--ncells-*`) and writes node counts into the generated `.picgrid` header.
 
-For direct `grid.gen` usage, generator types, and config-file structure, see **@subpage 48_Grid_Generator_Guide**.
+For direct `grid.gen` usage, generator types, and config-file structure, see **@ref 48_Grid_Generator_Guide**.
 
 @section p07_cap_gridmode_sec 3.4 Grid Ingestion Mode Entries
 
@@ -278,7 +278,7 @@ Restart note:
 
 - if `run_control.start_step > 0`, particles are enabled, and `restart_mode` is omitted, `picurv` warns that C will default to `load`.
 
-For mode-specific particle behavior and restart flow, see **@subpage 45_Particle_Initialization_and_Restart**.
+For mode-specific particle behavior and restart flow, see **@ref 45_Particle_Initialization_and_Restart**.
 
 @subsection p07_dim_sec 4.1 Dimensionality Entries
 
@@ -484,7 +484,7 @@ rather than prescribing it, using the Germano identity and Lilly's least-squares
 contraction. The resolved velocity is filtered a second time at a wider test scale; the
 stress carried between the two scales is computable, and matching the model against it
 determines the coefficient. The full derivation is in
-**@subpage 72_LES_Turbulence_Closure**.
+**@ref 72_LES_Turbulence_Closure**.
 
 **When to choose it.** When the coefficient should respond to the flow: transitional
 regions, near walls, or decaying turbulence, where a single constant is wrong somewhere
@@ -1241,7 +1241,7 @@ Supported type/handler combinations:
 - `PERIODIC` + `initial_flux` (no params; optional `enforce_seam_flux`) - target measured from the initial condition
 
 All six faces must be explicitly provided for each block.
-For detailed handler semantics, validation constraints, and C dispatch path, see **@subpage 44_Boundary_Conditions_Guide**.
+For detailed handler semantics, validation constraints, and C dispatch path, see **@ref 44_Boundary_Conditions_Guide**.
 
 Optional per-face key `particle_policy: reflect | remove | wrap` sets what a particle
 crossing that face becomes. The default comes from the handler: both wall handlers reflect, the
@@ -1319,18 +1319,18 @@ Common patterns:
 - one `solver.yml` reused across many `case.yml` files,
 - one `cluster.yml` reused across many runs and sweeps.
 
-For worked combinations, see **@subpage 49_Workflow_Recipes_and_Config_Cookbook**.
+For worked combinations, see **@ref 49_Workflow_Recipes_and_Config_Cookbook**.
 
 @section p07_next_steps_sec 8. Next Steps
 
-Proceed to **@subpage 08_Solver_Reference**.
+Proceed to **@ref 08_Solver_Reference**.
 
 Cross-file contract/mapping:
-- **@subpage 14_Config_Contract**
-- **@subpage 15_Config_Ingestion_Map**
-- **@subpage 48_Grid_Generator_Guide**
-- **@subpage 49_Workflow_Recipes_and_Config_Cookbook**
-- **@subpage 32_Analytical_Solutions**
-- **@subpage 33_Initial_Conditions**
-- **@subpage 44_Boundary_Conditions_Guide**
-- **@subpage 45_Particle_Initialization_and_Restart**
+- **@ref 14_Config_Contract**
+- **@ref 15_Config_Ingestion_Map**
+- **@ref 48_Grid_Generator_Guide**
+- **@ref 49_Workflow_Recipes_and_Config_Cookbook**
+- **@ref 32_Analytical_Solutions**
+- **@ref 33_Initial_Conditions**
+- **@ref 44_Boundary_Conditions_Guide**
+- **@ref 45_Particle_Initialization_and_Restart**

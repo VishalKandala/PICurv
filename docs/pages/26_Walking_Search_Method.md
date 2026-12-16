@@ -105,8 +105,8 @@ Watch for:
 - increasing `search_failure_fraction`, `search_work_index`, or `re_search_fraction`,
 - increasing `lost` or `lost_cumulative` even when migration otherwise appears healthy.
 
-For precise metric definitions and formulas, see **@subpage 53_Search_Robustness_Metrics_Reference**.
+For precise metric definitions and formulas, see **@ref 53_Search_Robustness_Metrics_Reference**.
 
 These usually indicate domain-decomposition mismatch, bounding-box mismatch, or invalid particle coordinates.
 
-See **@subpage 39_Common_Fatal_Errors** for troubleshooting commands.
+See **@ref 39_Common_Fatal_Errors** for troubleshooting commands.

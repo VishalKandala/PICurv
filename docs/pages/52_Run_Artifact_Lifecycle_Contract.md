@@ -7,7 +7,7 @@
 This page explains how a PICurv run moves from a new solve to restart, post-processing reuse, and cluster job generation.
 It is the operational view of the run directory lifecycle.
 
-For verified remote protection, cold offload, and later restoration of these artifacts, see **@subpage 61_Storage_Management_Guide**.
+For verified remote protection, cold offload, and later restoration of these artifacts, see **@ref 61_Storage_Management_Guide**.
 
 @tableofcontents
 
@@ -602,7 +602,7 @@ Even with no changes, a restarted run does not reproduce an uninterrupted one bi
 bit. The offset is a structural floor from boundary re-application at the restart
 step, it decays rather than amplifies, and it is **invariant to solver tolerance** —
 tightening tolerances does not remove it. Measurements are in
-**@subpage 29_Maintenance_Backlog**.
+**@ref 29_Maintenance_Backlog**.
 
 Acceptance criteria for restart equivalence must therefore be set from that measured
 floor, not from machine epsilon.
@@ -728,9 +728,9 @@ measured.
 
 @section p52_refs_sec 10. Related Pages
 
-- **@subpage 06_Simulation_Anatomy**
-- **@subpage 36_Cluster_Run_Guide**
-- **@subpage 39_Common_Fatal_Errors**
-- **@subpage 45_Particle_Initialization_and_Restart**
-- **@subpage 49_Workflow_Recipes_and_Config_Cookbook**
-- **@subpage 58_Field_Statistics** (statistics state inside the committed checkpoint bundle)
+- **@ref 06_Simulation_Anatomy**
+- **@ref 36_Cluster_Run_Guide**
+- **@ref 39_Common_Fatal_Errors**
+- **@ref 45_Particle_Initialization_and_Restart**
+- **@ref 49_Workflow_Recipes_and_Config_Cookbook**
+- **@ref 58_Field_Statistics** (statistics state inside the committed checkpoint bundle)

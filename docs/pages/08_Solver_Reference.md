@@ -61,7 +61,7 @@ The table below is generated from the canonical mapping in
 @htmlinclude generated/capability_inventory_momentum_solver.html
 
 Each entry follows the capability-entry contract described in
-**@subpage 64_Documentation_Extension_Framework**.
+**@ref 64_Documentation_Extension_Framework**.
 
 @subsection p08_cap_explicit_rk4_sub Explicit RK4
 
@@ -155,7 +155,7 @@ Hagen-Poiseuille flow on a strongly non-orthogonal swept circle at second order;
 order, every step converged.
 
 **Limitations and full treatment.** Control law, cadence, and tuning guidance are at
-**@subpage 24_Dual_Time_Picard_Jameson_RK**. The results hold when every step meets its
+**@ref 24_Dual_Time_Picard_Jameson_RK**. The results hold when every step meets its
 pseudo-time tolerance: the square duct at Re = 100 with `dt = 1` hit the iteration cap
 on every step and finished 18% off in pressure gradient, so read the per-step history
 before trusting a run. Only central differencing has been measured. The periodic
@@ -205,7 +205,7 @@ Production exercised - `turbulent-channel-nk-2026-09-29`: 96 x 96 x 256 cells on
 Analytically verified - `pipe-poiseuille-nk-three-grid-2026-10-10`: Hagen-Poiseuille
 flow on the swept circle with 9, 17 and 33 cells across, observed order 2.00 then 2.04.
 
-**Limitations and full treatment.** **@subpage 55_Newton_Krylov_Momentum_Solver**
+**Limitations and full treatment.** **@ref 55_Newton_Krylov_Momentum_Solver**
 carries the scope limits, preconditioner findings, and tuning guidance. Supported
 within that scope. The turbulent-channel campaign used `preconditioner.model: none`;
 `frozen_momentum_jacobian` is supported on the laminar curved-duct campaign
@@ -314,14 +314,14 @@ evaluated at each step's time.
 is why the particle verification examples use it.
 
 **Parameters it owns.** The analytical mode selector and its parameters. See
-**@subpage 32_Analytical_Solutions**.
+**@ref 32_Analytical_Solutions**.
 
 **Interactions.** File-grid support is limited to the non-custom analytical modes.
 
 **Diagnostics.** Startup reports the selected analytical mode.
 
 **Evidence.** Production exercised - `examples/drift_uniform_flow` runs this source; the
-verification examples that rely on it are catalogued in **@subpage 65_Example_Catalog**.
+verification examples that rely on it are catalogued in **@ref 65_Example_Catalog**.
 Analytically verified - `solution-monitoring-tgv3d-2026-09-18`: the TGV3D velocity and
 pressure match the closed form to 9e-16 at every step; `uniform-drift-2026-09-18`: a cloud
 in a uniform stream drifts at exactly the carrier velocity.
@@ -510,7 +510,7 @@ bulk statistics do - the driven periodic campaigns, for instance.
 
 **Parameters it owns.** `statistical_steady.window_steps`, required and positive.
 
-**Interactions.** Independent of **@subpage 58_Field_Statistics**: this mode watches two
+**Interactions.** Independent of **@ref 58_Field_Statistics**: this mode watches two
 domain-mean scalars, while field statistics accumulate full fields over their own windows.
 
 **Diagnostics.** Rows before `2 x window_steps` samples exist log `ref` 0.
@@ -879,7 +879,7 @@ did not cover, confirm with `pic_true_residual` that the true residual still fal
 
 Convergence monitoring is observation policy rather than a numerical solver
 selection, so it is configured in `monitor.yml -> solution_monitoring.convergence`
-rather than here. See **@subpage 09_Monitor_Reference** for modes, mappings, and
+rather than here. See **@ref 09_Monitor_Reference** for modes, mappings, and
 defaults. The monitor records every completed timestep; cadence is not a user
 setting.
 
@@ -887,7 +887,7 @@ setting.
 rejected by validation with the location to move it to.
 
 Scientific field statistics are likewise a monitor concern, configured at
-`monitor.yml -> field_statistics`; see **@subpage 58_Field_Statistics**.
+`monitor.yml -> field_statistics`; see **@ref 58_Field_Statistics**.
 
 @section p08_interp_sec 9. interpolation
 
@@ -901,7 +901,7 @@ Mappings:
 
 The **Trilinear** method (default) performs direct trilinear interpolation from the 8 nearest cell centers; on the TGV3D field it converges at order 1.97. The **CornerAveraged** method is the legacy two-stage path (center-to-corner average, then trilinear from corners); on the same field and a uniform Cartesian grid its L2 error converges at order 1.68 and its maximum error at first order, so it is not second order anywhere measured. See @ref p08_cap_interp_corneraveraged. The **FaceFlux** method builds velocity from the face fluxes so that it is divergence-free, at first-order accuracy; see @ref p08_cap_interp_faceflux.
 
-See **@subpage 27_Trilinear_Interpolation_and_Projection** for algorithmic details.
+See **@ref 27_Trilinear_Interpolation_and_Projection** for algorithmic details.
 
 @section p08_scalar_transport_sec 10. scalar_transport (deprecated location)
 
@@ -966,13 +966,13 @@ These are passed into PETSc options DB and consumed by runtime calls like `KSPSe
 
 @section p08_next_steps_sec 13. Next Steps
 
-Proceed to **@subpage 09_Monitor_Reference**.
+Proceed to **@ref 09_Monitor_Reference**.
 
 For mapping and extension workflows:
-- **@subpage 15_Config_Ingestion_Map**
-- **@subpage 16_Config_Extension_Playbook**
-- **@subpage 31_Momentum_Solvers**
-- **@subpage 24_Dual_Time_Picard_Jameson_RK**
+- **@ref 15_Config_Ingestion_Map**
+- **@ref 16_Config_Extension_Playbook**
+- **@ref 31_Momentum_Solvers**
+- **@ref 24_Dual_Time_Picard_Jameson_RK**
 - **@ref 55_Newton_Krylov_Momentum_Solver** — matrix-free Newton--Krylov momentum solver.
-- **@subpage 25_Pressure_Poisson_GMRES_Multigrid**
-- **@subpage 50_Modular_Selector_Extension_Guide**
+- **@ref 25_Pressure_Poisson_GMRES_Multigrid**
+- **@ref 50_Modular_Selector_Extension_Guide**
