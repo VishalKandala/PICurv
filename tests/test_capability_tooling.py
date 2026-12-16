@@ -1159,6 +1159,8 @@ def test_repository_fragment_links_all_resolve():
 def _page(name: str, body: str) -> tuple:
     """!
     @brief A (path, text) source for check_page_tree: page `name` with the given body.
+    @param[in] name Page identifier, also the file stem.
+    @param[in] body Page text after the @page line.
     @return The pair.
     """
     return (Path(f"{name}.md"), f"@page {name} Title\n\n{body}\n")
