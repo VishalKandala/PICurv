@@ -1156,6 +1156,45 @@ def test_repository_fragment_links_all_resolve():
     assert SITE.check_page_cross_references(html_dir) == []
 
 
+def _page(name: str, body: str) -> tuple:
+    """!
+    @brief A (path, text) source for check_page_tree: page `name` with the given body.
+    @return The pair.
+    """
+    return (Path(f"{name}.md"), f"@page {name} Title\n\n{body}\n")
+
+
+def test_page_tree_accepts_one_adopter_per_page():
+    """!
+    @brief Control: a hub adopting two pages, one of which adopts a third, with @ref cross-links, passes.
+    @return None.
+    """
+    sources = [_page("hub", "@subpage a @subpage b"), _page("a", "@subpage c and @ref b"),
+               _page("b", "See @ref a and @ref c."), _page("c", "Back to @ref hub.")]
+    assert SITE.check_page_tree(sources) == []
+
+
+def test_page_tree_rejects_a_page_with_two_adopters():
+    """!
+    @brief A page adopted by two pages, or twice by one, fails (Doxygen 1.15's cycle search
+           grows with every extra adopter, #56).
+    @return None.
+    """
+    two_pages = SITE.check_page_tree([_page("hub", "@subpage a @subpage b"), _page("b", "@subpage a")])
+    assert len(two_pages) == 1 and "page 'a' is adopted by 2" in two_pages[0]
+    twice = SITE.check_page_tree([_page("hub", "@subpage a, then again \\subpage a")])
+    assert len(twice) == 1 and "page 'a' is adopted by 2" in twice[0]
+
+
+def test_page_tree_rejects_a_subpage_cycle():
+    """!
+    @brief Pages that adopt each other fail even though each has one adopter.
+    @return None.
+    """
+    violations = SITE.check_page_tree([_page("a", "@subpage b"), _page("b", "@subpage c"), _page("c", "@subpage a")])
+    assert len(violations) == 1 and violations[0].startswith("subpage cycle: a -> b -> c -> a")
+
+
 # --------------------------------------------------------------------------
 # Fail-open closures found in review
 # --------------------------------------------------------------------------

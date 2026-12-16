@@ -130,6 +130,37 @@ def check_layout(contract: dict, html_dir: Path) -> list[str]:
     return violations
 
 
+def page_sources() -> list[tuple[Path, str]]:
+    """!
+    @brief Read the Markdown files that declare or adopt documentation pages.
+
+    The pages and site files under docs/ declare pages; the example walkthroughs Doxygen also
+    reads may adopt them.
+    @return (path, text) pairs in a stable order.
+    """
+    paths = [*sorted((REPO_ROOT / "docs/pages").glob("*.md")), *sorted((REPO_ROOT / "docs").glob("*.md")),
+             *sorted((REPO_ROOT / "examples").rglob("*.md"))]
+    return [(path, path.read_text(encoding="utf-8", errors="replace")) for path in paths]
+
+
+def page_adoptions(sources: list[tuple[Path, str]]) -> tuple[dict[str, Path], dict[str, list[tuple[str, Path]]]]:
+    """!
+    @brief Collect the declared pages and, for each adopted page, the pages that adopt it.
+    @param[in] sources (path, text) pairs from page_sources().
+    @return (declared page id -> source, adopted page id -> [(adopter page id or file name, source)]).
+    """
+    declared: dict[str, Path] = {}
+    adopters: dict[str, list[tuple[str, Path]]] = {}
+    for path, text in sources:
+        match = re.search(r"@page\s+([A-Za-z0-9_]+)", text)
+        if match:
+            declared.setdefault(match.group(1), path)
+        adopter = match.group(1) if match else path.name
+        for child in re.findall(r"[@\\]subpage\s+([A-Za-z0-9_]+)", text):
+            adopters.setdefault(child, []).append((adopter, path))
+    return declared, adopters
+
+
 def check_orphan_pages(contract: dict, html_dir: Path) -> list[str]:
     """!
     @brief Verify every page the build publishes is reachable from the navigation.
@@ -141,15 +172,7 @@ def check_orphan_pages(contract: dict, html_dir: Path) -> list[str]:
     @param[in] html_dir Generated HTML directory.
     @return Violation lines.
     """
-    declared: dict[str, Path] = {}
-    adopted: set[str] = set()
-    for directory in ("docs/pages", "docs"):
-        for markdown in sorted((REPO_ROOT / directory).glob("*.md")):
-            text = markdown.read_text(encoding="utf-8", errors="replace")
-            match = re.search(r"@page\s+([A-Za-z0-9_]+)", text)
-            if match:
-                declared.setdefault(match.group(1), markdown)
-            adopted.update(re.findall(r"@subpage\s+([A-Za-z0-9_]+)", text))
+    declared, adopters = page_adoptions(page_sources())
     tabs = {
         (tab.get("url") or "")[: -len(".html")]
         for tab in ET.parse(REPO_ROOT / contract["layout_file"]).getroot().iter("tab")
@@ -159,12 +182,53 @@ def check_orphan_pages(contract: dict, html_dir: Path) -> list[str]:
     for page_id, source in sorted(declared.items()):
         if not (html_dir / f"{page_id}.html").is_file():
             continue  # excluded from the build; not published, so not an orphan
-        if page_id in adopted or page_id in tabs:
+        if page_id in adopters or page_id in tabs:
             continue
         violations.append(
             f"{source.relative_to(REPO_ROOT)}: page '{page_id}' is published but orphaned\n"
             f"      no page adopts it with a subpage directive and no layout tab points at it"
         )
+    return violations
+
+
+def check_page_tree(sources: list[tuple[Path, str]]) -> list[str]:
+    """!
+    @brief Verify the subpage directives form a tree: one adopter per page and no cycle.
+
+    A subpage directive places a page under its adopter in the navigation hierarchy; a link
+    that only points at another page is a ref. Doxygen 1.15 searches every path through the
+    adoption graph for cycles, which takes exponential time once pages have several adopters,
+    and it refuses a cycle outright (#56).
+    @param[in] sources (path, text) pairs from page_sources().
+    @return Violation lines.
+    """
+    _, adopters = page_adoptions(sources)
+    violations = []
+    for page_id, owners in sorted(adopters.items()):
+        if len(owners) > 1:
+            listed = ", ".join(f"{owner} ({path.name})" for owner, path in owners)
+            violations.append(
+                f"page '{page_id}' is adopted by {len(owners)} subpage directives: {listed}\n"
+                f"      keep @subpage in the one page it belongs under and link from the others with @ref"
+            )
+    parent = {page_id: owners[0][0] for page_id, owners in adopters.items()}
+    reported: set[frozenset] = set()
+    for start in sorted(parent):
+        chain, node = [start], parent[start]
+        while node in parent and node not in chain:
+            chain.append(node)
+            node = parent[node]
+        if node in chain:
+            cycle = chain[chain.index(node):]
+            if frozenset(cycle) not in reported:
+                reported.add(frozenset(cycle))
+                order = cycle[::-1]  # the chain runs child -> adopter; print adopter -> child
+                first = order.index(min(order))
+                order = order[first:] + order[:first]
+                violations.append(
+                    f"subpage cycle: {' -> '.join(order + [order[0]])}\n"
+                    f"      a page cannot sit under itself; replace one of these @subpage directives with @ref"
+                )
     return violations
 
 
@@ -394,6 +458,7 @@ def main() -> int:
         + check_canonical_urls(contract, html_dir)
         + check_layout(contract, html_dir)
         + check_orphan_pages(contract, html_dir)
+        + check_page_tree(page_sources())
         + check_generated_fragment_links(html_dir)
         + check_page_cross_references(html_dir)
     )
@@ -404,7 +469,8 @@ def main() -> int:
         return 1
     print(
         f"Docs-site audit passed: canonical URLs and navigation tabs all resolve to pages "
-        f"generated under {contract['html_dir']}; no published page is orphaned; generated fragment links resolve."
+        f"generated under {contract['html_dir']}; no published page is orphaned; subpages form a tree; "
+        f"generated fragment links resolve."
     )
     return 0
 

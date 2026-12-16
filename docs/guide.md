@@ -31,6 +31,10 @@ The goal of this guide is to explain not only where files live, but how each doc
 ## Quality Checklist Before Commit
 
 - Keep cross-page IDs stable (`@page`, `@subpage`, `@ref`) so existing links do not break.
+- `@subpage` places a page in the navigation tree: each page has one adopter, usually a hub, and
+  every other link to it is `@ref`. `audit_docs_site.py` rejects a second adopter or a cycle.
+- `docs/DoxygenLayout.xml` spells out every section; a section left out renders empty under
+  Doxygen 1.15, without a warning.
 - Run markdown link checking:
   - `python3 tests/tooling/check_markdown_links.py`
 - Run the function-doc audit when C/Python executable APIs or test helpers changed:

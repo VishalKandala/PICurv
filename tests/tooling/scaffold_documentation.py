@@ -187,7 +187,7 @@ PAGE_SECTIONS = {
         ("Limitations", "TODO: what this design cannot do."),
     ],
     "hub": [
-        ("Routes", "TODO: the pages this hub owns, adopted with @subpage. Routing only - a hub\nthat restates reference prose has become a duplicate of what it routes to."),
+        ("Routes", "TODO: the pages this hub owns, adopted with @subpage (each page has one adopter;\nlink to any other page with @ref). Routing only - a hub\nthat restates reference prose has become a duplicate of what it routes to."),
     ],
 }
 
@@ -235,7 +235,7 @@ def page(kind: str, title: str, number: int) -> str:
         "",
         "TODO: one paragraph saying what this page is for.",
         "",
-        f"This page owes the reader {owes}. See **@subpage 63_Page_Type_Contract** for what a",
+        f"This page owes the reader {owes}. See **@ref 63_Page_Type_Contract** for what a",
         f"{PAGE_TYPES[kind]} must refuse to do.",
         "",
         "@tableofcontents",
@@ -248,7 +248,7 @@ def page(kind: str, title: str, number: int) -> str:
     body += [
         f"@section p{number}_related_sec {last}. Related Documentation",
         "",
-        "- **@subpage 47_Documentation_Catalog**",
+        "- **@ref 47_Documentation_Catalog**",
         "",
     ]
     return "\n".join(body)
@@ -401,7 +401,8 @@ def main() -> int:
         print(page(args.type, args.title, number))
         print(
             f"# Next: save as docs/pages/{suggested_filename(args.title, number)}, "
-            f"then adopt it with @subpage from a hub page or it will be reported as orphaned.",
+            f"then adopt it with @subpage from one hub page (one adopter per page) or it will be "
+            f"reported as orphaned.",
             file=sys.stderr,
         )
     else:
