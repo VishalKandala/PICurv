@@ -1,0 +1,1 @@
+- EXPERIMENTAL: `.vts` and `.vtp` headers carry appended-data offsets in 64 bits, so files over 2 GiB written by a 32-bit-index build are readable (their offsets wrapped mod 2^32 before); the writer stops with an error if the header and the written blocks disagree. Files written before this need their header offsets rewritten (#47).
