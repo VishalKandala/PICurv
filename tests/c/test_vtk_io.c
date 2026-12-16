@@ -7,8 +7,63 @@
 
 #include "vtk_io.h"
 
+#include <stdint.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
+/**
+ * @brief Checks a VTK file's appended-data offsets the way a reader follows them.
+ * @details Reads the XML header up to the `_` that opens the appended data, then follows each
+ *          declared `offset` in order: the offset must equal the end of the previous block, and the
+ *          UInt64 byte count stored there must equal the expected size of that block. After the last
+ *          block the file must hold the closing `</AppendedData>`.
+ * @param path      File to check.
+ * @param nblocks   Number of appended blocks the header must declare.
+ * @param expected  Expected byte count of each block, in header order.
+ */
+static PetscErrorCode CheckAppendedOffsets(const char *path, PetscInt nblocks, const uint64_t *expected)
+{
+    char      header[8192], tail[32];
+    FILE     *file = NULL;
+    size_t    nread = 0;
+    char     *cursor = NULL, *appended = NULL;
+    long long data_start = 0, next = 0;
+    PetscInt  found = 0;
+
+    PetscFunctionBeginUser;
+    file = fopen(path, "rb");
+    PetscCheck(file != NULL, PETSC_COMM_SELF, PETSC_ERR_FILE_OPEN, "Failed to open '%s'.", path);
+    nread = fread(header, 1, sizeof(header) - 1, file);
+    header[nread] = '\0';
+    appended = strstr(header, "<AppendedData encoding=\"raw\">\n_");
+    PetscCheck(appended != NULL, PETSC_COMM_SELF, PETSC_ERR_FILE_UNEXPECTED, "'%s' has no appended-data marker.", path);
+    data_start = (long long)(appended - header) + (long long)strlen("<AppendedData encoding=\"raw\">\n_");
+    *appended = '\0'; /* search offsets in the XML header only */
+    for (cursor = strstr(header, "offset=\""); cursor; cursor = strstr(cursor + 1, "offset=\"")) {
+        const long long declared = strtoll(cursor + strlen("offset=\""), NULL, 10);
+        uint64_t        bytes = 0;
+
+        PetscCheck(found < nblocks, PETSC_COMM_SELF, PETSC_ERR_FILE_UNEXPECTED, "'%s' declares more than %" PetscInt_FMT " blocks.", path, nblocks);
+        PetscCheck(declared == next, PETSC_COMM_SELF, PETSC_ERR_FILE_UNEXPECTED,
+                   "Block %" PetscInt_FMT " of '%s' declares offset %lld; the previous block ends at %lld.", found, path, declared, next);
+        PetscCheck(fseeko(file, (off_t)(data_start + declared), SEEK_SET) == 0 && fread(&bytes, sizeof(bytes), 1, file) == 1,
+                   PETSC_COMM_SELF, PETSC_ERR_FILE_READ, "Could not read the byte count of block %" PetscInt_FMT " of '%s'.", found, path);
+        PetscCheck(bytes == expected[found], PETSC_COMM_SELF, PETSC_ERR_FILE_UNEXPECTED,
+                   "Block %" PetscInt_FMT " of '%s' holds %llu bytes; expected %llu.", found, path,
+                   (unsigned long long)bytes, (unsigned long long)expected[found]);
+        next = declared + (long long)sizeof(bytes) + (long long)bytes;
+        ++found;
+    }
+    PetscCheck(found == nblocks, PETSC_COMM_SELF, PETSC_ERR_FILE_UNEXPECTED,
+               "'%s' declares %" PetscInt_FMT " blocks; expected %" PetscInt_FMT ".", path, found, nblocks);
+    PetscCheck(fseeko(file, (off_t)(data_start + next), SEEK_SET) == 0, PETSC_COMM_SELF, PETSC_ERR_FILE_READ, "Seek past the data of '%s' failed.", path);
+    nread = fread(tail, 1, sizeof(tail) - 1, file);
+    tail[nread] = '\0';
+    fclose(file);
+    PetscCheck(strstr(tail, "</AppendedData>") != NULL, PETSC_COMM_SELF, PETSC_ERR_FILE_UNEXPECTED,
+               "'%s' does not close its appended data where the last block ends.", path);
+    PetscFunctionReturn(0);
+}
 /**
  * @brief Tests coordinate extraction with interior-grid subsampling.
  */
@@ -189,9 +244,68 @@ static PetscErrorCode TestCreateVTKFileFromMetadataWritesStructuredGrid(void)
     probe[nread] = '\0';
     PetscCall(PicurvAssertBool((PetscBool)(strstr(probe, "StructuredGrid") != NULL),
                                "Generated VTK header should declare StructuredGrid type"));
+    {
+        const uint64_t expected[2] = {3 * 8 * sizeof(PetscScalar), 8 * sizeof(PetscScalar)};
+        PetscCall(CheckAppendedOffsets(vtk_path, 2, expected));
+    }
 
     PetscCall(PetscFree(meta.coords));
     PetscCall(PetscFree(meta.point_data_fields[0].data));
+    PetscCall(PicurvRemoveTempDir(tmpdir));
+    PetscFunctionReturn(0);
+}
+/**
+ * @brief Tests that polydata appended-data offsets past 2 GiB are written exactly.
+ * @details Offsets past 2^31 - 1 wrapped in 32-bit-index builds and readers found no data (#47).
+ *          The file declares 1e8 points while this rank holds none, so only the header, the byte
+ *          counts and the footer are written: the file is sparse, a few kilobytes on disk, while its
+ *          appended data run to 4.0e9 B (32-bit PetscInt) or 4.8e9 B (64-bit).
+ */
+static PetscErrorCode TestCreateVTKFileFromMetadataPolydataOffsetsPast2GiB(void)
+{
+    char           tmpdir[PETSC_MAX_PATH_LEN], path[PETSC_MAX_PATH_LEN];
+    VTKMetaData    meta;
+    const uint64_t n = 100000000ULL, scalar = sizeof(PetscScalar), index = sizeof(PetscInt);
+    const uint64_t expected[4] = {3 * n * scalar, n * scalar, n * index, n * index}; /* Position, Psi, connectivity, offsets */
+
+    PetscFunctionBeginUser;
+    PetscCall(PicurvMakeTempDir(tmpdir, sizeof(tmpdir)));
+    PetscCall(PetscMemzero(&meta, sizeof(meta)));
+    meta.fileType = VTK_POLYDATA;
+    meta.npoints = (PetscInt)n;
+    meta.num_point_data_fields = 1;
+    meta.point_data_fields[0].num_components = 1;
+    PetscCall(PetscStrncpy(meta.point_data_fields[0].name, "Psi", sizeof(meta.point_data_fields[0].name)));
+    PetscCall(PetscSNPrintf(path, sizeof(path), "%s/Particle_large.vtp", tmpdir));
+    PetscCall(CreateVTKFileFromMetadata(path, &meta, PETSC_COMM_WORLD));
+    PetscCall(CheckAppendedOffsets(path, 4, expected));
+    PetscCall(PicurvRemoveTempDir(tmpdir));
+    PetscFunctionReturn(0);
+}
+/**
+ * @brief Tests that structured-grid appended-data offsets past 2 GiB are written exactly.
+ * @details As the polydata case (#47): a sparse file declaring a 1000 x 1000 x 100 grid with one
+ *          three-component field, whose appended data run to 4.8e9 B.
+ */
+static PetscErrorCode TestCreateVTKFileFromMetadataStructuredOffsetsPast2GiB(void)
+{
+    char           tmpdir[PETSC_MAX_PATH_LEN], path[PETSC_MAX_PATH_LEN];
+    VTKMetaData    meta;
+    const uint64_t n = 100000000ULL, scalar = sizeof(PetscScalar);
+    const uint64_t expected[2] = {3 * n * scalar, 3 * n * scalar}; /* Position, Ucat_nodal */
+
+    PetscFunctionBeginUser;
+    PetscCall(PicurvMakeTempDir(tmpdir, sizeof(tmpdir)));
+    PetscCall(PetscMemzero(&meta, sizeof(meta)));
+    meta.fileType = VTK_STRUCTURED;
+    meta.mx = 1000; meta.my = 1000; meta.mz = 100;
+    meta.npoints = (PetscInt)n;
+    meta.num_point_data_fields = 1;
+    meta.point_data_fields[0].num_components = 3;
+    PetscCall(PetscStrncpy(meta.point_data_fields[0].name, "Ucat_nodal", sizeof(meta.point_data_fields[0].name)));
+    PetscCall(PetscSNPrintf(path, sizeof(path), "%s/Eulerian_large.vts", tmpdir));
+    PetscCall(CreateVTKFileFromMetadata(path, &meta, PETSC_COMM_WORLD));
+    PetscCall(CheckAppendedOffsets(path, 2, expected));
     PetscCall(PicurvRemoveTempDir(tmpdir));
     PetscFunctionReturn(0);
 }
@@ -207,6 +321,8 @@ int main(int argc, char **argv)
         {"prepare-output-eulerian-field-data-subsamples-scalar", TestPrepareOutputEulerianFieldDataSubsamplesScalar},
         {"prepare-output-particle-data-subsampling", TestPrepareOutputParticleDataSubsampling},
         {"create-vtk-file-from-metadata-writes-structured-grid", TestCreateVTKFileFromMetadataWritesStructuredGrid},
+        {"create-vtk-file-from-metadata-polydata-offsets-past-2gib", TestCreateVTKFileFromMetadataPolydataOffsetsPast2GiB},
+        {"create-vtk-file-from-metadata-structured-offsets-past-2gib", TestCreateVTKFileFromMetadataStructuredOffsetsPast2GiB},
     };
 
     ierr = PetscInitialize(&argc, &argv, NULL, "PICurv VTK I/O tests");

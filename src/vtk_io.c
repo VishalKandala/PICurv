@@ -5,9 +5,9 @@
 //                 STATIC (PRIVATE) HELPER FUNCTION PROTOTYPES
 //================================================================================
 
-static PetscErrorCode WriteVTSXMLHeader(FILE *fp, const VTKMetaData *meta, PetscInt *boffset);
-static PetscErrorCode WriteVTPXMLHeader(FILE *fp, const VTKMetaData *meta, PetscInt *boffset);
-static PetscErrorCode WriteVTKFileHeader(FILE *fp, const VTKMetaData *meta, PetscInt *boffset);
+static PetscErrorCode WriteVTSXMLHeader(FILE *fp, const VTKMetaData *meta, PetscInt64 *boffset);
+static PetscErrorCode WriteVTPXMLHeader(FILE *fp, const VTKMetaData *meta, PetscInt64 *boffset);
+static PetscErrorCode WriteVTKFileHeader(FILE *fp, const VTKMetaData *meta, PetscInt64 *boffset);
 static PetscErrorCode CopyOwnedOutputBox(Vec vec, const PetscInt extent[3], PetscInt start_out[3], PetscInt size_out[3],
                                          PetscScalar **out);
 
@@ -17,14 +17,16 @@ static PetscErrorCode CopyOwnedOutputBox(Vec vec, const PetscInt extent[3], Pets
 
 /**
  * @brief Write the XML header for a VTK structured-grid (`.vts`) file.
+ * @details Offsets and block sizes are 64-bit whatever the PetscInt width, since appended data
+ *          routinely pass 2 GiB.
  */
-static PetscErrorCode WriteVTSXMLHeader(FILE *fp, const VTKMetaData *meta, PetscInt *boffset)
+static PetscErrorCode WriteVTSXMLHeader(FILE *fp, const VTKMetaData *meta, PetscInt64 *boffset)
 {
     PROFILE_HELPER_BEGIN;
     const char *byte_order = "LittleEndian";
     const char *precision  = "Float64";
 
-    const PetscInt header = (PetscInt)sizeof(uint64_t);
+    const PetscInt64 header = (PetscInt64)sizeof(uint64_t);
 
     fprintf(fp, "<?xml version=\"1.0\"?>\n");
     fprintf(fp, "<VTKFile type=\"StructuredGrid\" version=\"1.0\" byte_order=\"%s\" header_type=\"UInt64\">\n", byte_order);
@@ -32,18 +34,18 @@ static PetscErrorCode WriteVTSXMLHeader(FILE *fp, const VTKMetaData *meta, Petsc
     fprintf(fp, "    <Piece Extent=\"0 %" PetscInt_FMT " 0 %" PetscInt_FMT " 0 %" PetscInt_FMT "\">\n", meta->mx - 1, meta->my - 1, meta->mz - 1);
 
     fprintf(fp, "      <Points>\n");
-    fprintf(fp, "        <DataArray type=\"%s\" Name=\"Position\" NumberOfComponents=\"3\" format=\"appended\" offset=\"%" PetscInt_FMT "\" />\n",
+    fprintf(fp, "        <DataArray type=\"%s\" Name=\"Position\" NumberOfComponents=\"3\" format=\"appended\" offset=\"%" PetscInt64_FMT "\" />\n",
             precision, *boffset);
-    *boffset += header + 3 * meta->npoints * (PetscInt)sizeof(PetscScalar);
+    *boffset += header + 3 * (PetscInt64)meta->npoints * (PetscInt64)sizeof(PetscScalar);
     fprintf(fp, "      </Points>\n");
 
     if (meta->num_point_data_fields > 0) {
         fprintf(fp, "      <PointData>\n");
         for (PetscInt i = 0; i < meta->num_point_data_fields; i++) {
             const VTKFieldInfo* field = &meta->point_data_fields[i];
-            fprintf(fp, "        <DataArray type=\"%s\" Name=\"%s\" NumberOfComponents=\"%" PetscInt_FMT "\" format=\"appended\" offset=\"%" PetscInt_FMT "\" />\n",
+            fprintf(fp, "        <DataArray type=\"%s\" Name=\"%s\" NumberOfComponents=\"%" PetscInt_FMT "\" format=\"appended\" offset=\"%" PetscInt64_FMT "\" />\n",
                     precision, field->name, field->num_components, *boffset);
-            *boffset += header + field->num_components * meta->npoints * (PetscInt)sizeof(PetscScalar);
+            *boffset += header + (PetscInt64)field->num_components * meta->npoints * (PetscInt64)sizeof(PetscScalar);
         }
         fprintf(fp, "      </PointData>\n");
     }
@@ -58,14 +60,16 @@ static PetscErrorCode WriteVTSXMLHeader(FILE *fp, const VTKMetaData *meta, Petsc
 
 /**
  * @brief Write the XML header for a VTK polydata (`.vtp`) file.
+ * @details Offsets and block sizes are 64-bit whatever the PetscInt width, since appended data
+ *          routinely pass 2 GiB.
  */
-static PetscErrorCode WriteVTPXMLHeader(FILE *fp, const VTKMetaData *meta, PetscInt *boffset)
+static PetscErrorCode WriteVTPXMLHeader(FILE *fp, const VTKMetaData *meta, PetscInt64 *boffset)
 {
     PROFILE_HELPER_BEGIN;
     const char *byte_order = "LittleEndian";
     const char *precision     = "Float64";
     const char *int_type_str  = (sizeof(PetscInt) == 8) ? "Int64" : "Int32";
-    const PetscInt header = (PetscInt)sizeof(uint64_t);
+    const PetscInt64 header = (PetscInt64)sizeof(uint64_t);
 
     fprintf(fp, "<?xml version=\"1.0\"?>\n");
     fprintf(fp, "<VTKFile type=\"PolyData\" version=\"1.0\" byte_order=\"%s\" header_type=\"UInt64\">\n", byte_order);
@@ -74,29 +78,29 @@ static PetscErrorCode WriteVTPXMLHeader(FILE *fp, const VTKMetaData *meta, Petsc
             meta->npoints, meta->npoints);
 
     fprintf(fp, "      <Points>\n");
-    fprintf(fp, "        <DataArray type=\"%s\" Name=\"Position\" NumberOfComponents=\"3\" format=\"appended\" offset=\"%" PetscInt_FMT "\" />\n",
+    fprintf(fp, "        <DataArray type=\"%s\" Name=\"Position\" NumberOfComponents=\"3\" format=\"appended\" offset=\"%" PetscInt64_FMT "\" />\n",
             precision, *boffset);
-    *boffset += header + 3 * meta->npoints * (PetscInt)sizeof(PetscScalar);
+    *boffset += header + 3 * (PetscInt64)meta->npoints * (PetscInt64)sizeof(PetscScalar);
     fprintf(fp, "      </Points>\n");
     
     if (meta->num_point_data_fields > 0) {
         fprintf(fp, "      <PointData>\n");
         for (PetscInt i = 0; i < meta->num_point_data_fields; i++) {
             const VTKFieldInfo* field = &meta->point_data_fields[i];
-            fprintf(fp, "        <DataArray type=\"%s\" Name=\"%s\" NumberOfComponents=\"%" PetscInt_FMT "\" format=\"appended\" offset=\"%" PetscInt_FMT "\" />\n",
+            fprintf(fp, "        <DataArray type=\"%s\" Name=\"%s\" NumberOfComponents=\"%" PetscInt_FMT "\" format=\"appended\" offset=\"%" PetscInt64_FMT "\" />\n",
                     precision, field->name, field->num_components, *boffset);
-            *boffset += header + field->num_components * meta->npoints * (PetscInt)sizeof(PetscScalar);
+            *boffset += header + (PetscInt64)field->num_components * meta->npoints * (PetscInt64)sizeof(PetscScalar);
         }
         fprintf(fp, "      </PointData>\n");
     }
 
     fprintf(fp, "      <Verts>\n");
-    fprintf(fp, "        <DataArray type=\"%s\" Name=\"connectivity\" format=\"appended\" offset=\"%" PetscInt_FMT "\" />\n",
+    fprintf(fp, "        <DataArray type=\"%s\" Name=\"connectivity\" format=\"appended\" offset=\"%" PetscInt64_FMT "\" />\n",
             int_type_str, *boffset);
-    *boffset += header + meta->npoints * (PetscInt)sizeof(PetscInt);
-    fprintf(fp, "        <DataArray type=\"%s\" Name=\"offsets\" format=\"appended\" offset=\"%" PetscInt_FMT "\" />\n",
+    *boffset += header + (PetscInt64)meta->npoints * (PetscInt64)sizeof(PetscInt);
+    fprintf(fp, "        <DataArray type=\"%s\" Name=\"offsets\" format=\"appended\" offset=\"%" PetscInt64_FMT "\" />\n",
             int_type_str, *boffset);
-    *boffset += header + meta->npoints * (PetscInt)sizeof(PetscInt);
+    *boffset += header + (PetscInt64)meta->npoints * (PetscInt64)sizeof(PetscInt);
     fprintf(fp, "      </Verts>\n");
 
     fprintf(fp, "    </Piece>\n");
@@ -112,7 +116,7 @@ static PetscErrorCode WriteVTPXMLHeader(FILE *fp, const VTKMetaData *meta, Petsc
  * @details `meta->fileType` is VTK_STRUCTURED or VTK_POLYDATA; CreateVTKFileFromMetadata(), the
  *          only caller, rejects any other type before calling.
  */
-static PetscErrorCode WriteVTKFileHeader(FILE *fp, const VTKMetaData *meta, PetscInt *boffset)
+static PetscErrorCode WriteVTKFileHeader(FILE *fp, const VTKMetaData *meta, PetscInt64 *boffset)
 {
     PROFILE_FUNCTION_BEGIN;
     const PetscErrorCode ierr = (meta->fileType == VTK_STRUCTURED) ? WriteVTSXMLHeader(fp, meta, boffset)
@@ -178,7 +182,8 @@ PetscErrorCode CreateVTKFileFromMetadata(const char *filename, const VTKMetaData
     long long          header_bytes = 0; /* -1: rank 0 could not write the header */
     MPI_File           fh;
     MPI_Offset         position;
-    PetscInt           blocks = 0, local_points = 1, boffset = 0;
+    PetscInt           blocks = 0, local_points = 1;
+    PetscInt64         boffset = 0; /* rank 0: end of the appended data as the header declares it */
     struct VTKBlock { PetscInt components; MPI_Datatype type; size_t size; const void *data; } block[MAX_POINT_DATA_FIELDS + 3];
 
     PetscFunctionBeginUser;
@@ -237,6 +242,10 @@ PetscErrorCode CreateVTKFileFromMetadata(const char *filename, const VTKMetaData
         PetscCallMPI(MPI_Type_free(&point));
         position += (MPI_Offset)bytes;
     }
+    /* The header's offsets and the blocks written must agree, or a reader finds no data. */
+    if (rank == 0) PetscCheck((PetscInt64)(position - (MPI_Offset)header_bytes) == boffset, PETSC_COMM_SELF, PETSC_ERR_PLIB,
+                              "VTK header of '%s' declares %" PetscInt64_FMT " appended bytes; %" PetscInt64_FMT " were written.",
+                              tmp_filename, boffset, (PetscInt64)(position - (MPI_Offset)header_bytes));
     PetscCallMPI(MPI_File_set_view(fh, 0, MPI_BYTE, MPI_BYTE, "native", MPI_INFO_NULL));
     if (rank == 0) PetscCallMPI(MPI_File_write_at(fh, position, footer, (int)strlen(footer), MPI_BYTE, MPI_STATUS_IGNORE));
     PetscCallMPI(MPI_File_close(&fh));
