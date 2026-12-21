@@ -231,6 +231,53 @@ static PetscErrorCode TestDimensionalizeFieldUsesCatalogDimensions(void)
 }
 
 /**
+ * @brief Tests that particle fields are scaled in the swarm by their catalog dimension.
+ * @details At L=2, U=3: position scales by L, velocity by U, and the dimensionless weight
+ *          not at all. These are checkpointed particle fields the post-processor
+ *          dimensionalizes; their names are not also grid-field names. Values are set and
+ *          read through the swarm field arrays, so the check does not rely on the vector
+ *          wrapper the kernel uses.
+ */
+static PetscErrorCode TestDimensionalizeFieldScalesSwarmFields(void)
+{
+    SimCtx *simCtx = NULL;
+    UserCtx *user = NULL;
+    const PetscInt nlocal = 2;
+    const struct { const char *name; PetscInt bs; PetscReal expected; } cases[] = {
+        {"position", 3, 2.0}, {"velocity", 3, 3.0}, {"weight", 3, 1.0},
+    };
+    const size_t ncases = sizeof(cases) / sizeof(cases[0]);
+
+    PetscFunctionBeginUser;
+    PetscCall(PicurvCreateMinimalContexts(&simCtx, &user, 4, 4, 4));
+    PetscCall(PicurvCreateSwarmPair(user, nlocal, "ske"));
+    simCtx->scaling.L_ref = 2.0;
+    simCtx->scaling.U_ref = 3.0;
+    simCtx->scaling.rho_ref = 5.0;
+    simCtx->scaling.P_ref = 45.0;
+
+    for (size_t c = 0; c < ncases; c++) {
+        PetscReal *values = NULL;
+
+        PetscCall(DMSwarmGetField(user->swarm, cases[c].name, NULL, NULL, (void *)&values));
+        for (PetscInt n = 0; n < nlocal * cases[c].bs; n++) values[n] = 1.0;
+        PetscCall(DMSwarmRestoreField(user->swarm, cases[c].name, NULL, NULL, (void *)&values));
+        PetscCall(DimensionalizeField(user, cases[c].name));
+    }
+    for (size_t c = 0; c < ncases; c++) {
+        PetscReal *values = NULL;
+
+        PetscCall(DMSwarmGetField(user->swarm, cases[c].name, NULL, NULL, (void *)&values));
+        for (PetscInt n = 0; n < nlocal * cases[c].bs; n++)
+            PetscCall(PicurvAssertRealNear(cases[c].expected, values[n], 1.0e-12, cases[c].name));
+        PetscCall(DMSwarmRestoreField(user->swarm, cases[c].name, NULL, NULL, (void *)&values));
+    }
+
+    PetscCall(PicurvDestroyMinimalContexts(&simCtx, &user));
+    PetscFunctionReturn(0);
+}
+
+/**
  * @brief Tests that a dimensionalized Q-criterion carries (U_ref/L_ref)^2, not U_ref^2.
  * @details Ucat is already dimensional when Q is computed, but the metrics are not, so
  *          the result must be divided by L_ref^2.
@@ -322,6 +369,7 @@ int main(int argc, char **argv)
         {"dimensionalize-pressure-field", TestDimensionalizePressureField},
         {"compute-qcriterion-zero-flow", TestComputeQCriterionZeroFlow},
         {"dimensionalize-field-uses-catalog-dimensions", TestDimensionalizeFieldUsesCatalogDimensions},
+        {"dimensionalize-field-scales-swarm-fields", TestDimensionalizeFieldScalesSwarmFields},
         {"compute-qcriterion-dimensionalized-scales-by-length-squared", TestComputeQCriterionDimensionalizedScalesByLengthSquared},
     };
 
