@@ -1,0 +1,1 @@
+- EXPERIMENTAL: the Python test suite removes git's repository-local environment variables (`GIT_DIR` and the rest of `git rev-parse --local-env-vars`) before any test runs, so a push from a linked worktree can run the pre-push certification without its git-fixture tests writing into the real repository (#45).
