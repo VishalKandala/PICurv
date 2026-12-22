@@ -345,33 +345,35 @@ $(CONDUCTOR_EXE): FORCE $(PICURV_ENTRYPOINT) | dirs
 	@chmod +x $@
 
 # Regenerate the build-identity header only when its content changes, so an unrelated
-# make does not invalidate every object that includes it.
-.PHONY: build-identity
-build-identity:
-	@mkdir -p $(INCDIR)
-	@printf '%s\n' \
-	  '/* GENERATED FILE - do not edit. Rewritten by make when the identity changes. */' \
-	  '#ifndef PICURV_BUILD_IDENTITY_H' \
-	  '#define PICURV_BUILD_IDENTITY_H' \
-	  '#define PICURV_RELEASE_VERSION "$(PICURV_RELEASE_VERSION)"' \
-	  '#define PICURV_BUILD_VERSION "$(PICURV_BUILD_VERSION)"' \
-	  '#define PICURV_GIT_COMMIT "$(PICURV_GIT_COMMIT)"' \
-	  '#define PICURV_BUILD_DIRTY "$(PICURV_BUILD_DIRTY)"' \
-	  '#endif' > $(PICURV_IDENTITY_HEADER).tmp
-	@if ! cmp -s $(PICURV_IDENTITY_HEADER).tmp $(PICURV_IDENTITY_HEADER); then \
-	  mv $(PICURV_IDENTITY_HEADER).tmp $(PICURV_IDENTITY_HEADER); \
-	  echo "--- Build identity: $(PICURV_BUILD_VERSION)+g$(PICURV_GIT_COMMIT) (dirty=$(PICURV_BUILD_DIRTY)) ---"; \
-	else \
-	  rm -f $(PICURV_IDENTITY_HEADER).tmp; \
-	fi
+# make does not invalidate every object that includes it. It is written while this
+# Makefile is parsed, before make reads any timestamp, so the objects that include it
+# are rebuilt in the same invocation; a recipe that rewrote it would come after make
+# had already judged them up to date (#46).
+PICURV_IDENTITY_STATUS := $(shell mkdir -p $(INCDIR) && printf '%s\n' \
+  '/* GENERATED FILE - do not edit. Rewritten by make when the identity changes. */' \
+  '\#ifndef PICURV_BUILD_IDENTITY_H' \
+  '\#define PICURV_BUILD_IDENTITY_H' \
+  '\#define PICURV_RELEASE_VERSION "$(PICURV_RELEASE_VERSION)"' \
+  '\#define PICURV_BUILD_VERSION "$(PICURV_BUILD_VERSION)"' \
+  '\#define PICURV_GIT_COMMIT "$(PICURV_GIT_COMMIT)"' \
+  '\#define PICURV_BUILD_DIRTY "$(PICURV_BUILD_DIRTY)"' \
+  '\#endif' > $(PICURV_IDENTITY_HEADER).tmp && \
+  if cmp -s $(PICURV_IDENTITY_HEADER).tmp $(PICURV_IDENTITY_HEADER); then \
+    rm -f $(PICURV_IDENTITY_HEADER).tmp; \
+  else \
+    mv $(PICURV_IDENTITY_HEADER).tmp $(PICURV_IDENTITY_HEADER) && echo changed; \
+  fi)
+ifeq ($(PICURV_IDENTITY_STATUS),changed)
+$(info --- Build identity: $(PICURV_BUILD_VERSION)+g$(PICURV_GIT_COMMIT) (dirty=$(PICURV_BUILD_DIRTY)) ---)
+endif
 
 # Generic rule for compiling any .c file from SRCDIR into an object file in OBJDIR.
-$(OBJDIR)/%.o: $(SRCDIR)/%.c | dirs build-identity
+$(OBJDIR)/%.o: $(SRCDIR)/%.c | dirs
 	@echo "--- Compiling: $< ---"
 	$(CC_TO_USE) $(CFLAGS_TO_USE) $(DEPFLAGS) -c $< -o $@
 
 # Generic rule for compiling any test .c file from TESTCDIR into TESTOBJDIR.
-$(TESTOBJDIR)/%.o: $(TESTCDIR)/%.c | dirs build-identity
+$(TESTOBJDIR)/%.o: $(TESTCDIR)/%.c | dirs
 	@echo "--- Compiling Test: $< ---"
 	$(CC_TO_USE) $(TEST_CFLAGS_TO_USE) $(DEPFLAGS) -c $< -o $@
 
