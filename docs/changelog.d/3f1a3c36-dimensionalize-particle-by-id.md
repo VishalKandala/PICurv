@@ -1,0 +1,1 @@
+- EXPERIMENTAL: the post-processor scales each particle field in the swarm by its catalog id, so a particle field sharing a name with an Eulerian field (`Diffusivity`, `DiffusivityGradient`, `Psi`) is no longer resolved to the Eulerian one; no current output changes, since the only such field it scales, `Psi`, is dimensionless.
