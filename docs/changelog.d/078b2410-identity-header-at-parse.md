@@ -1,0 +1,1 @@
+- EXPERIMENTAL: `make` writes `include/picurv_build_identity.h` while the Makefile is parsed, so one `make` after a commit change stamps the executables with the new commit (#46).
