@@ -232,25 +232,33 @@ static PetscErrorCode TestDimensionalizeFieldUsesCatalogDimensions(void)
 
 /**
  * @brief Tests that particle fields are scaled in the swarm by their catalog dimension.
- * @details At L=2, U=3: position scales by L, velocity by U, and the dimensionless weight
- *          not at all. These are checkpointed particle fields the post-processor
- *          dimensionalizes; their names are not also grid-field names. Values are set and
- *          read through the swarm field arrays, so the check does not rely on the vector
- *          wrapper the kernel uses.
+ * @details At L=2, U=3: position scales by L, velocity by U, diffusivity by U L, its
+ *          gradient by U, and the dimensionless weight and Psi not at all. Position and
+ *          velocity go through the name-based DimensionalizeField; Diffusivity,
+ *          DiffusivityGradient and Psi are also Eulerian field names, so they go by id
+ *          through DimensionalizeParticleField, and the Eulerian Diffusivity must stay
+ *          unscaled. Values are set and read through the swarm field arrays, so the check
+ *          does not rely on the vector wrapper the kernel uses.
  */
 static PetscErrorCode TestDimensionalizeFieldScalesSwarmFields(void)
 {
     SimCtx *simCtx = NULL;
     UserCtx *user = NULL;
     const PetscInt nlocal = 2;
-    const struct { const char *name; PetscInt bs; PetscReal expected; } cases[] = {
-        {"position", 3, 2.0}, {"velocity", 3, 3.0}, {"weight", 3, 1.0},
+    const struct { const char *name; PetscInt bs; PetscReal expected; ParticleFieldId id; } cases[] = {
+        {"position", 3, 2.0, PARTICLE_FIELD_ID_INVALID},
+        {"velocity", 3, 3.0, PARTICLE_FIELD_ID_INVALID},
+        {"weight", 3, 1.0, PARTICLE_FIELD_ID_INVALID},
+        {"Diffusivity", 1, 6.0, PARTICLE_FIELD_ID_DIFFUSIVITY},
+        {"DiffusivityGradient", 3, 3.0, PARTICLE_FIELD_ID_DIFFUSIVITY_GRADIENT},
+        {"Psi", 1, 1.0, PARTICLE_FIELD_ID_PSI},
     };
     const size_t ncases = sizeof(cases) / sizeof(cases[0]);
 
     PetscFunctionBeginUser;
     PetscCall(PicurvCreateMinimalContexts(&simCtx, &user, 4, 4, 4));
     PetscCall(PicurvCreateSwarmPair(user, nlocal, "ske"));
+    PetscCall(VecSet(user->Diffusivity, 1.0));
     simCtx->scaling.L_ref = 2.0;
     simCtx->scaling.U_ref = 3.0;
     simCtx->scaling.rho_ref = 5.0;
@@ -262,8 +270,11 @@ static PetscErrorCode TestDimensionalizeFieldScalesSwarmFields(void)
         PetscCall(DMSwarmGetField(user->swarm, cases[c].name, NULL, NULL, (void *)&values));
         for (PetscInt n = 0; n < nlocal * cases[c].bs; n++) values[n] = 1.0;
         PetscCall(DMSwarmRestoreField(user->swarm, cases[c].name, NULL, NULL, (void *)&values));
-        PetscCall(DimensionalizeField(user, cases[c].name));
+        if (cases[c].id == PARTICLE_FIELD_ID_INVALID) PetscCall(DimensionalizeField(user, cases[c].name));
+        else PetscCall(DimensionalizeParticleField(user, cases[c].id));
     }
+    PetscCall(PicurvAssertVecConstant(user->Diffusivity, 1.0, 1.0e-12,
+                                      "the Eulerian Diffusivity is not touched by its particle namesake"));
     for (size_t c = 0; c < ncases; c++) {
         PetscReal *values = NULL;
 

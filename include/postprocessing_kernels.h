@@ -56,6 +56,8 @@ PetscErrorCode NormalizeRelativeField(UserCtx* user, const char* relative_field_
  * Resolves the name in the Eulerian field catalog, then the particle field catalog,
  * and scales the field's storage (its global Vec, the DM coordinates, or its DMSwarm
  * field) by the reference scale of the dimension recorded on its catalog entry.
+ * A name in both catalogs (for example "Psi" or "Diffusivity") selects the Eulerian
+ * field; scale a particle field by its id with \ref DimensionalizeParticleField().
  *
  * @param[in,out] user        The UserCtx whose storage is modified.
  * @param[in]     field_name  Case-insensitive catalogued name or alias, e.g. "Ucat",
@@ -65,6 +67,19 @@ PetscErrorCode NormalizeRelativeField(UserCtx* user, const char* relative_field_
  *         storage in this run.
  */
 PetscErrorCode DimensionalizeField(UserCtx *user, const char *field_name);
+
+/**
+ * @brief Scales a particle field in `user->swarm` from non-dimensional to dimensional units in-place.
+ *
+ * Takes the field by id, so a particle field whose name is also an Eulerian field name
+ * is scaled in the swarm, by the reference scale of the dimension on its catalog entry.
+ * A scale of one leaves the field untouched.
+ *
+ * @param[in,out] user        The UserCtx whose swarm field is modified.
+ * @param[in]     particle_id Catalogued particle field id; the field must be registered on the swarm.
+ * @return Zero on success; `PETSC_ERR_ARG_WRONGSTATE` for a field without a fixed dimension.
+ */
+PetscErrorCode DimensionalizeParticleField(UserCtx *user, ParticleFieldId particle_id);
 
 // ===========================================================================
 // Particle Post-Processing Kernels

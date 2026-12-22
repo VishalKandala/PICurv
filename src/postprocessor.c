@@ -853,7 +853,7 @@ int main(int argc, char **argv)
                     ierr = ParticleFieldGetDescriptor((ParticleFieldId)raw_id, &descriptor); CHKERRQ(ierr);
                     if (!(descriptor->capabilities & PARTICLE_FIELD_CAPABILITY_CHECKPOINT)) continue;
                     if (descriptor->dimension.kind != FIELD_DIMENSION_FIXED) continue;
-                    ierr = DimensionalizeField(user, descriptor->canonical_name); CHKERRQ(ierr);
+                    ierr = DimensionalizeParticleField(user, (ParticleFieldId)raw_id); CHKERRQ(ierr);
                 }
             }
 

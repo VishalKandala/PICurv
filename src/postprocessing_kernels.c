@@ -6,6 +6,43 @@
 
 // =========== Dimensionalization Kernels ========================
 /**
+ * @brief Implementation of \ref DimensionalizeParticleField().
+ * @details Full API contract (arguments, ownership, side effects) is documented with
+ *          the header declaration in `include/postprocessing_kernels.h`.
+ * @see DimensionalizeParticleField()
+ */
+PetscErrorCode DimensionalizeParticleField(UserCtx *user, ParticleFieldId particle_id)
+{
+    const ParticleFieldDescriptor *descriptor = NULL;
+    PetscReal                     scale_factor = 1.0;
+    char                          field_type[64] = "Unknown";
+    Vec                           target_vec = NULL;
+
+    PetscFunctionBeginUser;
+    PROFILE_FUNCTION_BEGIN;
+    if (!user) SETERRQ(PETSC_COMM_SELF, PETSC_ERR_ARG_NULL, "UserCtx is NULL.");
+    PetscCall(ParticleFieldGetDescriptor(particle_id, &descriptor));
+    PetscCheck(descriptor->dimension.kind == FIELD_DIMENSION_FIXED, PETSC_COMM_SELF, PETSC_ERR_ARG_WRONGSTATE,
+               "Particle field '%s' has no fixed physical dimension, so it has no reference scale.",
+               descriptor->canonical_name);
+    PetscCall(FieldDimensionReferenceScale(&user->simCtx->scaling, descriptor->dimension, &scale_factor));
+    if (PetscAbsReal(scale_factor - 1.0) < PETSC_MACHINE_EPSILON) {
+        LOG(GLOBAL, LOG_DEBUG, "DimensionalizeParticleField: Scaling factor for '%s' is 1.0. Skipping operation.\n",
+            descriptor->canonical_name);
+        PROFILE_FUNCTION_END;
+        PetscFunctionReturn(0);
+    }
+    PetscCall(FieldDimensionLabel(descriptor->dimension, field_type, sizeof(field_type)));
+    LOG(GLOBAL, LOG_INFO, "Scaling particle field '%s' (%s) by factor %.4e.\n",
+        descriptor->canonical_name, field_type, scale_factor);
+    PetscCall(DMSwarmCreateGlobalVectorFromField(user->swarm, descriptor->canonical_name, &target_vec));
+    PetscCall(VecScale(target_vec, scale_factor));
+    PetscCall(DMSwarmDestroyGlobalVectorFromField(user->swarm, descriptor->canonical_name, &target_vec));
+    PROFILE_FUNCTION_END;
+    PetscFunctionReturn(0);
+}
+
+/**
  * @brief Implementation of \ref DimensionalizeField().
  * @details Full API contract (arguments, ownership, side effects) is documented with
  *          the header declaration in `include/postprocessing_kernels.h`.
@@ -18,8 +55,6 @@ PetscErrorCode DimensionalizeField(UserCtx *user, const char *field_name)
     Vec             target_vec = NULL;
     PetscReal       scale_factor = 1.0;
     char            field_type[64] = "Unknown";
-    PetscBool       is_swarm_field = PETSC_FALSE; // Flag for special swarm handling
-    const char      *swarm_field_name = NULL;    // Name of the field within the swarm
     FieldId         field_id = FIELD_ID_INVALID;
     ParticleFieldId particle_id = PARTICLE_FIELD_ID_INVALID;
     PetscBool       found = PETSC_FALSE;
@@ -30,24 +65,23 @@ PetscErrorCode DimensionalizeField(UserCtx *user, const char *field_name)
     if (!field_name) SETERRQ(PETSC_COMM_SELF, PETSC_ERR_ARG_NULL, "field_name is NULL.");
     simCtx = user->simCtx;
 
-    // --- 1. Resolve the field in either catalog; its entry records its dimension ---
+    // --- 1. Resolve the field: the Eulerian catalog first, then the particle catalog ---
     ierr = FieldTryIdFromName(field_name, &field_id, &found); CHKERRQ(ierr);
-    if (found && field_id == FIELD_ID_COORDINATES) {
+    if (!found) {
+        ierr = ParticleFieldTryIdFromName(field_name, &particle_id, &found); CHKERRQ(ierr);
+        PetscCheck(found, PETSC_COMM_SELF, PETSC_ERR_ARG_UNKNOWN_TYPE,
+                   "DimensionalizeField: '%s' is in neither field catalog.", field_name);
+        ierr = DimensionalizeParticleField(user, particle_id); CHKERRQ(ierr);
+        PROFILE_FUNCTION_END;
+        PetscFunctionReturn(0);
+    }
+    if (field_id == FIELD_ID_COORDINATES) {
         target_vec = user->Coor;
-    } else if (found) {
+    } else {
         FieldView view;
 
         ierr = FieldGetView(user, field_id, &view); CHKERRQ(ierr);
         target_vec = view.global_vec;
-    } else {
-        const ParticleFieldDescriptor *descriptor = NULL;
-
-        ierr = ParticleFieldTryIdFromName(field_name, &particle_id, &found); CHKERRQ(ierr);
-        PetscCheck(found, PETSC_COMM_SELF, PETSC_ERR_ARG_UNKNOWN_TYPE,
-                   "DimensionalizeField: '%s' is in neither field catalog.", field_name);
-        ierr = ParticleFieldGetDescriptor(particle_id, &descriptor); CHKERRQ(ierr);
-        is_swarm_field = PETSC_TRUE;
-        swarm_field_name = descriptor->canonical_name;
     }
     ierr = PicurvFieldReferenceScale(simCtx, field_name, &scale_factor,
                                      field_type, sizeof(field_type)); CHKERRQ(ierr);
@@ -61,21 +95,11 @@ PetscErrorCode DimensionalizeField(UserCtx *user, const char *field_name)
 
     // --- 3. Perform the in-place scaling operation ---
     LOG(GLOBAL, LOG_INFO, "Scaling '%s' field (%s) by factor %.4e.\n", field_name, field_type, scale_factor);
-
-    if (is_swarm_field) {
-        // Special handling for DMSwarm fields
-        ierr = DMSwarmCreateGlobalVectorFromField(user->swarm, swarm_field_name, &target_vec); CHKERRQ(ierr);
-        ierr = VecScale(target_vec, scale_factor); CHKERRQ(ierr);
-        ierr = DMSwarmDestroyGlobalVectorFromField(user->swarm, swarm_field_name, &target_vec); CHKERRQ(ierr);
-    } else {
-        // Standard handling for PETSc Vecs
-        if (target_vec) {
-            ierr = VecScale(target_vec, scale_factor); CHKERRQ(ierr);
-        } else {
-            SETERRQ(PETSC_COMM_WORLD, PETSC_ERR_ARG_WRONGSTATE, "Target vector for field '%s' was not found or is NULL.", field_name);
-        }
+    if (!target_vec) {
+        SETERRQ(PETSC_COMM_WORLD, PETSC_ERR_ARG_WRONGSTATE, "Target vector for field '%s' was not found or is NULL.", field_name);
     }
-    
+    ierr = VecScale(target_vec, scale_factor); CHKERRQ(ierr);
+
     // --- 4. Post-scaling updates for special cases ---
     if (strcasecmp(field_name, "Coordinates") == 0) {
         ierr = UpdateLocalGhosts(user, FIELD_ID_COORDINATES); CHKERRQ(ierr);
