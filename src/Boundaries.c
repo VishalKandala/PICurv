@@ -3016,7 +3016,7 @@ PetscErrorCode ApplyBoundaryConditions(UserCtx *user)
 {
     PetscErrorCode ierr;
     PetscBool periodic[3], any_periodic;
-    PetscInt  passes = user->simCtx->wallfunction ? 3 : 1;
+    PetscInt  passes = 1;
     PetscFunctionBeginUser;
     PROFILE_FUNCTION_BEGIN;
 
@@ -3029,8 +3029,10 @@ PetscErrorCode ApplyBoundaryConditions(UserCtx *user)
     }
     // STEP 1: The boundary passes. Three let information propagate between coupled boundaries,
     // like an inlet and a conserving outlet, or a free-slip wall and the interior velocity it
-    // copies. Without such a face (needs_repeat_pass) and without a wall function, the first
-    // pass leaves every field final, and verify mode checks that the skipped passes agree.
+    // copies. Without such a face (needs_repeat_pass) the first pass leaves every field final,
+    // and verify mode checks that the skipped passes agree. A wall model does not force more:
+    // it reads the reconstructed velocity and writes only the wall stress, the zero wall-face
+    // flux and u_tau, none of which a handler reads.
     for (PetscInt iter = 0; iter < passes; iter++) {
         ierr = ApplyBoundaryPass(user, any_periodic); CHKERRQ(ierr);
     }
