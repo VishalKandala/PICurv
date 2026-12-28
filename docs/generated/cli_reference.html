@@ -123,7 +123,8 @@ Post-processing needs no flag: it always skips up-to-date steps.</td></tr>
 Use 'latest' to select the newest compatible local workspace run.</td></tr>
 <tr><td class="markdownTableBodyNone"><code>--statistics-state</code></td><td class="markdownTableBodyNone">no</td><td class="markdownTableBodyNone"><code>carry</code>, <code>reset</code></td><td class="markdownTableBodyNone">&#8212;</td><td class="markdownTableBodyNone">For a branched restart with field statistics enabled, this is required:
 'reset' discards the parent's accumulated windows, 'carry' resumes compatible
-saved window state. Ignored when field statistics are disabled.</td></tr>
+saved window state. With --continue the default is 'carry'; 'reset' starts
+every window over. Ignored when field statistics are disabled.</td></tr>
 <tr><td class="markdownTableBodyNone"><code>--require-precomputed</code></td><td class="markdownTableBodyNone">no</td><td class="markdownTableBodyNone">&#8212;</td><td class="markdownTableBodyNone"><code>False</code></td><td class="markdownTableBodyNone">Refuse to build missing or stale deterministic assets while staging the run.</td></tr>
 <tr><td class="markdownTableBodyNone"><code>--fetch-missing</code></td><td class="markdownTableBodyNone">no</td><td class="markdownTableBodyNone">&#8212;</td><td class="markdownTableBodyNone"><code>False</code></td><td class="markdownTableBodyNone">Try the configured storage profile before rebuilding a missing workspace asset.</td></tr>
 </table>

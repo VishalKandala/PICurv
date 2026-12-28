@@ -747,7 +747,7 @@ above is hand-written and complements it; this section is the exhaustive referen
 - restart and asset selection:
   - `--restart-from <run-dir|latest>` (alias `--from`; `latest` picks the newest
     compatible workspace run)
-  - `--statistics-state {reset,carry}` (branched restart only; entries at
+  - `--statistics-state {reset,carry}` (required for a branch with field statistics; with `--continue`, `reset` starts the windows over; entries at
     @ref p52_cap_restart_stats_sec)
   - `--require-precomputed` (refuse to build a missing or stale workspace asset)
   - `--fetch-missing` (try the configured storage profile before rebuilding one)

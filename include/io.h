@@ -95,16 +95,20 @@ PetscErrorCode ReadSimulationFields(UserCtx *user, PetscInt ti);
 /**
  * @brief Restores field-statistics window state and accumulators from a checkpoint.
  *
- * Resumes every configured window from the bundle at @p ti when continuation was
- * requested, per @ref p58_checkpoint_sec. Window scalars come from the bundle
- * manifest and accumulator payloads
+ * Resumes each configured window from the bundle at @p ti when continuation was
+ * requested, per @ref p58_checkpoint_sec. Saved windows are matched to configured
+ * ones by name, so the configured order may differ from the saved one. Window scalars
+ * come from the bundle manifest and accumulator payloads
  * through the same natural-ordering vector reader Eulerian fields use, so a restart
- * on a different MPI rank count restores identical state.
+ * on a different MPI rank count restores identical state. A configured window the
+ * bundle does not hold is reset to a fresh pending window with zeroed accumulators
+ * and a warning.
  *
  * Does nothing when statistics are disabled, no window is configured, or
  * continuation was not requested. Anything else is fatal rather than silently
- * zeroed: a window count mismatch, a renamed window, a changed definition hash, a
- * requested end earlier than the represented span, or missing state.
+ * zeroed: a bundle that records no window count, a saved window this run does not
+ * configure (which includes a rename), a changed definition hash, a requested end
+ * earlier than the represented span, or missing state for a saved window.
  *
  * Under EXEC_MODE_RESTART_CHECK it needs no grid: it validates the bundle and every
  * window against the manifest, skipping only the geometry comparison and the payload
