@@ -13524,18 +13524,53 @@ def case_declares_periodic_axis(case_cfg: dict) -> bool:
     return any(entry.get("type") == "PERIODIC" for block in blocks for entry in block)
 
 
+def case_wall_modelled_axes(case_cfg: dict) -> "list | None":
+    """!
+    @brief Per block, the axes the wall model reads a reference cell along.
+    @details Mirrors `ApplyWallFunction()` in src/Boundaries.c: with the wall model on, it
+             visits every face for which `BoundaryFaceHasWallShear()` holds, a WALL face
+             whose handler is not `free_slip`, and reads the cell two nodes from that face
+             out of the owning rank's block. The model is on exactly when the control file
+             carries a nonzero `-wallfunction`, so `enabled` resolves as it does there.
+    @param[in] case_cfg Parsed case configuration.
+    @return One set of axis indices (0 = i, 1 = j, 2 = k) per block, or None when the wall
+            model is off or the configuration does not resolve; its own validation reports that.
+    """
+    wall_cfg = ((((case_cfg.get("models") or {}).get("physics") or {}).get("turbulence") or {})
+                .get("wall_function"))
+    if not isinstance(wall_cfg, dict):
+        return None
+    try:
+        if not resolve_enabled_flag(wall_cfg, "models.physics.turbulence.wall_function"):
+            return None
+        blocks = validate_and_prepare_boundary_conditions(case_cfg)
+    except ValueError:
+        return None
+    faces = list(BC_FACE_MAP.values())
+    return [{faces.index(entry["face"]) // 2 for entry in block
+             if entry.get("type") == "WALL" and entry.get("handler") != "free_slip"}
+            for block in blocks]
+
+
 def da_processor_layout_problems(grid_cfg: dict, num_procs: "int | None",
                                  block_dims: "list | None" = None, solver_cfg: "dict | None" = None,
-                                 any_periodic: bool = False, source: "str | None" = None) -> list:
+                                 any_periodic: bool = False, source: "str | None" = None,
+                                 wall_axes: "list | None" = None) -> list:
     """!
-    @brief Problems with a user-set DMDA layout that would abort grid setup.
+    @brief Problems with a user-set DMDA layout that would abort grid setup or the wall model.
     @details Mirrors `InitializeAllGridDMs()` in src/grid.c: each coarser level holds
              (IM + 1) / 2 nodes on an axis that is not semi-coarsened, the DMDA carries
              IM + 1 points, and PETSc's default split gives the smallest rank
              points // ranks of them. Grid setup requires that to reach the stencil
              width, which is 3 on every axis when any face is periodic and 2 otherwise.
-             Only the coarsest level can fail, because every finer level is aligned to
-             twice its widths.
+             For grid setup only the coarsest level can fail, because every finer level
+             is aligned to twice its widths.
+             `ApplyWallFunction()` in src/Boundaries.c reads the cell two nodes from each
+             modelled wall out of the owning rank's block on the finest level, so on an
+             axis in `wall_axes` the smallest finest-level share must be 3 points. The
+             runtime refuses only the rank beside the wall; this check asks it of the
+             smallest share, which is sufficient and exact when the points divide evenly.
+             On an axis coarsened at least once the stencil check already implies it.
     @param[in] grid_cfg The case's grid block.
     @param[in] num_procs MPI processes the solve will launch, or None when unknown (validate
                without a cluster profile), which skips only the product check.
@@ -13544,6 +13579,8 @@ def da_processor_layout_problems(grid_cfg: dict, num_procs: "int | None",
     @param[in] any_periodic Whether any face is PERIODIC.
     @param[in] source Where the layout was given, as `--ni/--nj/--nk` or
                `cluster.yml execution.decomposition`; None for case.yml's own keys.
+    @param[in] wall_axes Per block, the axes with a modelled wall (case_wall_modelled_axes()),
+               or None when the wall model is off or the stage does not apply it.
     @return List of messages; empty when the layout is usable or not set.
     """
     layout = resolve_grid_da_processor_layout(grid_cfg)
@@ -13599,6 +13636,17 @@ def da_processor_layout_problems(grid_cfg: dict, num_procs: "int | None",
                     f"stencil width'. Use at most {max(points // stencil, 1)} rank(s) on "
                     "this axis, or lower poisson_solver.multigrid.levels."
                 )
+                continue
+            block_walls = wall_axes[block] if wall_axes and block < len(wall_axes) else ()
+            if "ijk".index(axis) in block_walls and (nodes + 1) // ranks < 3:
+                problems.append(
+                    f"{names[key]} = {ranks} is too many ranks for block {block}'s "
+                    f"{axis} axis with the wall model on: a wall face is modelled on that axis "
+                    f"and the finest level has {nodes + 1} points there, so a rank gets "
+                    f"{(nodes + 1) // ranks}, below the 3 the wall model reads from the wall. "
+                    "The run would stop at its first boundary pass. Use at most "
+                    f"{max((nodes + 1) // 3, 1)} rank(s) on this axis."
+                )
     return problems
 
 
@@ -13638,11 +13686,12 @@ def _decomposition_layout(layout) -> dict:
 
 
 def choose_decomposition(num_procs: int, block_dims: list, solver_cfg: "dict | None",
-                         any_periodic: bool):
+                         any_periodic: bool, wall_axes: "list | None" = None):
     """!
     @brief Choose the MPI decomposition of a structured grid for a rank count.
     @details Every ordered (ni, nj, nk) with product `num_procs` that grid setup accepts at
-             the multigrid levels in use (da_processor_layout_problems) is a candidate. The
+             the multigrid levels in use, and the wall model on `wall_axes` accepts
+             (da_processor_layout_problems), is a candidate. The
              one cutting the least grid area between ranks wins, so a thin axis, such as the
              i axis of a 2D case, is not split while another can be; ties go to the most even
              split, then to more ranks on k, then on j.
@@ -13650,6 +13699,7 @@ def choose_decomposition(num_procs: int, block_dims: list, solver_cfg: "dict | N
     @param[in] block_dims Per-block node counts.
     @param[in] solver_cfg Parsed solver.yml, for the multigrid levels and semi-coarsening.
     @param[in] any_periodic Whether any face is PERIODIC, which sets the stencil width.
+    @param[in] wall_axes Per block, the axes with a modelled wall, or None.
     @return (ni, nj, nk), or None when no decomposition is feasible.
     """
     best = None
@@ -13661,7 +13711,7 @@ def choose_decomposition(num_procs: int, block_dims: list, solver_cfg: "dict | N
                 continue
             layout = (ni, nj, num_procs // ni // nj)
             if da_processor_layout_problems(_decomposition_layout(layout), num_procs, block_dims,
-                                            solver_cfg, any_periodic):
+                                            solver_cfg, any_periodic, wall_axes=wall_axes):
                 continue
             cut = imbalance = 0.0
             for dims in block_dims:
@@ -13679,7 +13729,8 @@ def choose_decomposition(num_procs: int, block_dims: list, solver_cfg: "dict | N
 
 def resolve_decomposition(num_procs: int, grid_cfg: dict, block_dims: "list | None",
                           solver_cfg: "dict | None", any_periodic: bool,
-                          explicit=None, cluster_cfg: "dict | None" = None) -> dict:
+                          explicit=None, cluster_cfg: "dict | None" = None,
+                          wall_axes: "list | None" = None) -> dict:
     """!
     @brief Resolve the MPI decomposition a stage launches with.
     @details In order of precedence: `--ni/--nj/--nk`, cluster.yml
@@ -13694,6 +13745,8 @@ def resolve_decomposition(num_procs: int, grid_cfg: dict, block_dims: "list | No
     @param[in] any_periodic Whether any face is PERIODIC.
     @param[in] explicit (ni, nj, nk) from the command line, or None.
     @param[in] cluster_cfg Parsed cluster.yml, or None.
+    @param[in] wall_axes Per block, the axes with a modelled wall, for a stage that applies
+               the wall model (the solve); None otherwise.
     @return {"layout": (ni, nj, nk) or None, "source": str, "problems": [str]}.
     """
     if num_procs <= 1:
@@ -13715,24 +13768,27 @@ def resolve_decomposition(num_procs: int, grid_cfg: dict, block_dims: "list | No
             if len(legacy) == 3:
                 layout, source = tuple(legacy[key] for key in GRID_DA_PROCESSOR_KEYS), "case.yml (deprecated)"
             else:
-                problems = da_processor_layout_problems(grid_cfg, num_procs, block_dims, solver_cfg, any_periodic)
+                problems = da_processor_layout_problems(grid_cfg, num_procs, block_dims, solver_cfg, any_periodic,
+                                                        wall_axes=wall_axes)
                 return {"layout": None, "partial": legacy, "source": "case.yml (deprecated, partial)",
                         "problems": problems}
     if layout is not None:
         return {"layout": layout, "source": source,
                 "problems": da_processor_layout_problems(
                     _decomposition_layout(layout), num_procs, block_dims, solver_cfg, any_periodic,
-                    None if source.startswith("case.yml") else source)}
+                    None if source.startswith("case.yml") else source, wall_axes)}
     if not block_dims:
         return {"layout": None, "source": "PETSc (grid size unknown before the run)", "problems": []}
-    layout = choose_decomposition(num_procs, block_dims, solver_cfg, any_periodic)
+    layout = choose_decomposition(num_procs, block_dims, solver_cfg, any_periodic, wall_axes)
     if layout is None:
         feasible = [n for n in range(max(num_procs - 16, 2), num_procs + 17)
-                    if choose_decomposition(n, block_dims, solver_cfg, any_periodic)]
+                    if choose_decomposition(n, block_dims, solver_cfg, any_periodic, wall_axes)]
         nearest = sorted(feasible, key=lambda n: (abs(n - num_procs), n))[:3]
         return {"layout": None, "source": "auto", "problems": [
             f"No decomposition of {num_procs} ranks fits this grid at its multigrid levels "
-            f"(each rank needs at least the stencil width of points on the coarsest level). "
+            f"(each rank needs at least the stencil width of points on the coarsest level"
+            + (", and 3 on the finest level normal to a modelled wall" if wall_axes and any(wall_axes) else "")
+            + "). "
             + (f"Rank counts that fit nearby: {', '.join(map(str, sorted(nearest)))}." if nearest
                else "Lower poisson_solver.multigrid.levels or refine the grid.")]}
     return {"layout": layout, "source": "auto", "problems": []}
@@ -13769,7 +13825,8 @@ def append_grid_da_processor_layout(control_lines: list, grid_cfg: dict, num_pro
                                     block_dims: "list | None" = None,
                                     solver_cfg: "dict | None" = None,
                                     any_periodic: bool = False,
-                                    explicit=None, cluster_cfg: "dict | None" = None) -> dict:
+                                    explicit=None, cluster_cfg: "dict | None" = None,
+                                    wall_axes: "list | None" = None) -> dict:
     """!
     @brief Resolve the solver's MPI decomposition, report it, and append its flags.
     @param[in] control_lines Control-file lines to extend.
@@ -13780,11 +13837,12 @@ def append_grid_da_processor_layout(control_lines: list, grid_cfg: dict, num_pro
     @param[in] any_periodic Whether any face is PERIODIC.
     @param[in] explicit (ni, nj, nk) from the command line, or None.
     @param[in] cluster_cfg Parsed cluster.yml, or None.
+    @param[in] wall_axes Per block, the axes with a modelled wall, or None.
     @return The resolved decomposition (resolve_decomposition()).
-    @throws ValueError when the decomposition would abort grid setup or none fits.
+    @throws ValueError when the decomposition would abort grid setup or the wall model, or none fits.
     """
     resolved = resolve_decomposition(num_procs, grid_cfg, block_dims, solver_cfg, any_periodic,
-                                     explicit, cluster_cfg)
+                                     explicit, cluster_cfg, wall_axes)
     if resolved["problems"]:
         raise ValueError(" ".join(resolved["problems"]))
     print(f"[INFO] {describe_decomposition(resolved, num_procs)}")
@@ -17346,7 +17404,8 @@ def generate_solver_control_file(run_dir, run_id, configs, num_procs, monitor_fi
         block_dims=resolve_grid_node_dims(
             case_cfg, configs["case_path"], os.path.join(run_dir, STAGED_GRID_RELPATH)),
         solver_cfg=solver_cfg, any_periodic=case_declares_periodic_axis(case_cfg),
-        explicit=configs.get("decomposition"), cluster_cfg=configs.get("cluster_cfg"))
+        explicit=configs.get("decomposition"), cluster_cfg=configs.get("cluster_cfg"),
+        wall_axes=case_wall_modelled_axes(case_cfg))
     
     parse_and_add_model_flags(case_cfg, control_lines, particle_seed_count(
         case_cfg, configs["case_path"], os.path.join(run_dir, STAGED_GRID_RELPATH)))
@@ -18959,7 +19018,7 @@ def build_run_dry_plan(args) -> dict:
         decomposition = resolve_decomposition(
             solver_num_procs_effective, loaded_case_cfg.get("grid") or {}, block_dims, solver_cfg,
             case_declares_periodic_axis(loaded_case_cfg), getattr(args, "decomposition", None),
-            cluster_cfg if cluster_mode else None)
+            cluster_cfg if cluster_mode else None, case_wall_modelled_axes(loaded_case_cfg))
         plan.setdefault("blocking", []).extend(decomposition["problems"])
         plan["decomposition"] = {"layout": list(decomposition["layout"]) if decomposition.get("layout") else None,
                                  "source": decomposition["source"],
@@ -19571,13 +19630,15 @@ def validate_workflow(args):
         if cluster_cfg:
             tasks = get_cluster_total_tasks(cluster_cfg)
             decomposition = resolve_decomposition(tasks, grid_cfg, block_dims, solver_cfg,
-                                                  case_declares_periodic_axis(case_cfg), None, cluster_cfg)
+                                                  case_declares_periodic_axis(case_cfg), None, cluster_cfg,
+                                                  case_wall_modelled_axes(case_cfg))
             layout_problems = decomposition["problems"]
             if not layout_problems:
                 print(f"[INFO] {describe_decomposition(decomposition, tasks)}")
         else:
             layout_problems = da_processor_layout_problems(
-                grid_cfg, None, block_dims, solver_cfg, case_declares_periodic_axis(case_cfg))
+                grid_cfg, None, block_dims, solver_cfg, case_declares_periodic_axis(case_cfg),
+                wall_axes=case_wall_modelled_axes(case_cfg))
         if layout_problems:
             emit_structured_error(
                 ERROR_CODE_CFG_INCONSISTENT_COMBO,

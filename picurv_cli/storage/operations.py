@@ -40,6 +40,7 @@ from .models import (
     STORAGE_OFFLOAD_POLICIES,
     STORAGE_RESTORE_COMPONENTS,
     STORAGE_SCHEMA_VERSION,
+    ArchiveMissingError,
     StorageError,
     UNCLASSIFIED_COMPONENT,
     WORKSPACE_CONFIG_FILENAME,
@@ -920,7 +921,9 @@ def _render_status(inventory: dict) -> None:
     """
     target = inventory["target"]
     storage = inventory["storage"]
-    activity = "BUSY" if inventory["active_locks"] or inventory["slurm"]["active"] else storage["state"]
+    remote = inventory.get("remote_check") or {}
+    state = storage["state"] if remote.get("state", "PRESENT") == "PRESENT" else remote["state"]
+    activity = "BUSY" if inventory["active_locks"] or inventory["slurm"]["active"] else state
     identity = (
         target.get("case_id") or target.get("run_id") or target.get("study_id")
         or target.get("workspace_id") or os.path.basename(target["root_path"])
@@ -1028,10 +1031,48 @@ def storage_setup_workflow(args) -> None:
     print("[SUCCESS] Storage profile configured and remote access verified.")
 
 
+def check_remote_archives(profile: dict, inventories: list) -> bool:
+    """!
+    @brief Confirm on the remote the archive each artifact's local marker names.
+    @details Each archive ID is read once through `_load_remote_manifest`, the first step
+             of `storage verify`: the manifest and the completion marker bound to it must
+             both be present. Chunk checksums are not read; `storage verify` does that.
+             Adds `remote_check` to each inventory whose marker names an archive, with state
+             `PRESENT`, `MISSING` (the remote answered and holds no complete archive), or
+             `UNVERIFIED` (the remote could not be read, or the manifest is invalid).
+    @param[in] profile Resolved storage profile whose remote is checked.
+    @param[in,out] inventories Inventories from `inspect_artifact()`.
+    @return True when every archive named was confirmed present.
+    """
+    results = {}
+    confirmed = True
+    for inventory in inventories:
+        archive_id = inventory["storage"].get("archive_id")
+        if not archive_id:
+            continue
+        if archive_id not in results:
+            try:
+                _load_remote_manifest(profile, archive_id)
+                results[archive_id] = {"state": "PRESENT", "detail": None}
+            except ArchiveMissingError as exc:
+                results[archive_id] = {"state": "MISSING", "detail": str(exc)}
+            except StorageError as exc:
+                results[archive_id] = {"state": "UNVERIFIED", "detail": str(exc)}
+        inventory["remote_check"] = {"archive_id": archive_id, "remote": profile["remote"],
+                                     **results[archive_id]}
+        confirmed = confirmed and results[archive_id]["state"] == "PRESENT"
+    return confirmed
+
+
 def storage_status_workflow(args) -> None:
     """!
     @brief Print local storage and lifecycle status for selected artifacts.
+    @details The state is read from each artifact's local marker. With `--check-remote`
+             the archive each marker names is also confirmed on the profile's remote
+             (check_remote_archives()), and the command fails after printing when any is
+             not confirmed.
     @param[in] args Value supplied through the `args` argument.
+    @throws StorageError when `--check-remote` could not confirm every archive.
     """
     if args.study_dir and not args.case_ids:
         study_root = os.path.abspath(args.study_dir)
@@ -1050,6 +1091,8 @@ def storage_status_workflow(args) -> None:
         completed=getattr(args, "completed", False),
     )
     inventories = [inspect_artifact(target) for target in targets]
+    check_remote = getattr(args, "check_remote", False)
+    confirmed = check_remote_archives(load_reported_storage_profile(args), inventories) if check_remote else True
     if args.output_format == "json":
         serializable = []
         for item in inventories:
@@ -1057,10 +1100,23 @@ def storage_status_workflow(args) -> None:
             copy_item.pop("entries", None)
             serializable.append(copy_item)
         print(json.dumps(serializable, indent=2, sort_keys=True))
-        return
-    print(f"{'ARTIFACT':<36} {'TYPE':<12} {'STATE':<10} {'LOCAL SIZE':>12}  LABEL")
-    for inventory in inventories:
-        _render_status(inventory)
+    else:
+        print(f"{'ARTIFACT':<36} {'TYPE':<12} {'STATE':<10} {'LOCAL SIZE':>12}  LABEL")
+        for inventory in inventories:
+            _render_status(inventory)
+        reported = set()
+        for inventory in inventories:
+            remote = inventory.get("remote_check") or {}
+            if remote.get("detail") and remote["archive_id"] not in reported:
+                reported.add(remote["archive_id"])
+                print(f"[WARNING] {remote['state']}: {remote['detail']}", file=sys.stderr)
+        if not check_remote and any(item["storage"].get("archive_id") for item in inventories):
+            print("[INFO] PROTECTED, COLD and PARTIAL are read from the local storage marker; "
+                  "--check-remote confirms each archive on the remote.", file=sys.stderr)
+    if not confirmed:
+        raise StorageError("Not every archive the local markers name was confirmed on the remote; "
+                           + ("see each artifact's remote_check." if args.output_format == "json"
+                              else "see above."))
 
 
 def storage_plan_workflow(args) -> None:
@@ -1388,6 +1444,12 @@ def add_storage_parser(subparsers) -> argparse.ArgumentParser:
     add_local_target(status)
     status.add_argument("--format", dest="output_format", choices=list(CLI_OUTPUT_FORMATS), default="text",
                         help="Output format (default: text).")
+    status.add_argument("--check-remote", action="store_true",
+                        help="Also confirm on the profile's remote that each archive a local marker names "
+                             "is present and complete (manifest and completion marker; chunk checksums "
+                             "are left to verify). Shows MISSING or UNVERIFIED and exits non-zero when "
+                             "one is not confirmed.")
+    add_profile_options(status)
 
     plan = actions.add_parser("plan", help="Show packaging, dependencies, and safety checks without writing.")
     add_local_target(plan)
