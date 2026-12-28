@@ -1,0 +1,1 @@
+- EXPERIMENTAL: With the wall model on, `picurv validate`, `picurv run` and the automatic decomposition refuse a solver layout that leaves a rank fewer than 3 finest-level points normal to a modelled wall (a `WALL` face whose handler is not `free_slip`), which the wall model would stop on at its first boundary pass; the postprocessor's layout is not held to it (#35).

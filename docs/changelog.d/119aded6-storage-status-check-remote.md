@@ -1,0 +1,1 @@
+- EXPERIMENTAL: `picurv storage status --check-remote` confirms on the remote the manifest and completion marker of each archive a local marker names, shows `MISSING` or `UNVERIFIED` when one is not confirmed and exits non-zero; without the flag the state is read from the local marker, as the text output now notes (#43).
