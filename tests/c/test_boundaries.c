@@ -1750,6 +1750,174 @@ static PetscErrorCode TestOutletConservationClipFrozenPerStep(void)
     PetscFunctionReturn(0);
 }
 
+/** @brief One parsed data row of `boundary_pressure.csv`: the step, the face and the clip columns. */
+typedef struct {
+    int    step, reversed, clipped, active;
+    char   face[32];
+    double area, fraction, psi;
+} BoundaryPressureRow;
+
+/**
+ * @brief Reads the header and up to @p capacity data rows of `boundary_pressure.csv` in @p dir.
+ */
+static PetscErrorCode ReadBoundaryPressureRows(const char *dir, char *header, size_t header_len,
+                                               BoundaryPressureRow *rows, PetscInt capacity, PetscInt *count)
+{
+    char  path[PETSC_MAX_PATH_LEN], line[1024];
+    FILE *file;
+
+    PetscFunctionBeginUser;
+    *count = 0;
+    header[0] = '\0';
+    PetscCall(PetscSNPrintf(path, sizeof(path), "%s/boundary_pressure.csv", dir));
+    file = fopen(path, "r");
+    PetscCheck(file, PETSC_COMM_SELF, PETSC_ERR_FILE_OPEN, "boundary_pressure.csv was not written at %s", path);
+    if (fgets(line, sizeof(line), file)) {
+        line[strcspn(line, "\n")] = '\0';
+        PetscCall(PetscStrncpy(header, line, header_len));
+    }
+    while (*count < capacity && fgets(line, sizeof(line), file)) {
+        BoundaryPressureRow *r = &rows[*count];
+        double time, pressure;
+        char   type[32];
+
+        if (sscanf(line, "%d,%lf,%31[^,],%31[^,],%lf,%lf,%d,%lf,%d,%d,%lf", &r->step, &time, r->face, type,
+                   &r->area, &pressure, &r->reversed, &r->fraction, &r->clipped, &r->active, &r->psi) == 11) {
+            (*count)++;
+        }
+    }
+    fclose(file);
+    PetscFunctionReturn(0);
+}
+
+/**
+ * @brief Tests that `boundary_pressure.csv` records the conservation outlet's backflow clip per step.
+ *
+ * A +Z conservation outlet of N unit-area faces, attached to the block so the
+ * logger finds it, and LogBoundaryPressureDiagnostics() after each step's Apply:
+ * - step 1, one face reversed (F = -0.5): 1 reversed face, area fraction 1/N, 1 clipped,
+ *   clip active, psi = N/(N - 1);
+ * - step 2, one slow face (F = 0.1) that the correction c = -0.5 would reverse: 1 reversed,
+ *   0 clipped, clip active, psi = inflow / measured;
+ * - step 3, uniform outflow: zeros and psi = 1;
+ * - step 4, one face reversed and zero inflow: the clip rule is chosen but has nothing to
+ *   scale, so the uniform rule writes the face: 1 reversed, 0 clipped, clip inactive, psi = 1;
+ * - step 5, one face with a slightly inward copied flux (F = -0.1) that a positive correction
+ *   c = 0.5 heals: the uniform rule runs, so 0 reversed and 0 clipped, psi = 1.
+ * Fails if the columns are missing from the header, if reversed and clipped counts are
+ * conflated, if the area fraction uses the wrong area, if a step that clipped nothing keeps
+ * the previous step's record, if clip_active reports the chosen rule rather than what was
+ * written, or if psi is not the applied one.
+ */
+static PetscErrorCode TestBoundaryPressureCsvRecordsOutletBackflowClip(void)
+{
+    const BCFace        face = BC_FACE_POS_Z;
+    SimCtx             *simCtx = NULL;
+    UserCtx            *user = NULL;
+    BoundaryCondition  *bc = NULL;
+    BCContext           ctx;
+    PetscInt            ck, cj, ci, bk, bj, bi, count = 0;
+    PetscReal           flux, total, area;
+    Cmpnts              ubcs;
+    char                tmpdir[PETSC_MAX_PATH_LEN], header[512];
+    BoundaryPressureRow rows[6];
+    PetscReal           measured, inflow;
+
+    PetscFunctionBeginUser;
+    PetscCall(PetscMemzero(&ctx, sizeof(ctx)));
+    PetscCall(PicurvCreateMinimalContexts(&simCtx, &user, 6, 6, 6));
+    PetscCall(PicurvPopulateIdentityMetrics(user));
+    PetscCall(PicurvMakeTempDir(tmpdir, sizeof(tmpdir)));
+    PetscCall(PetscStrncpy(simCtx->analysis_dir, tmpdir, sizeof(simCtx->analysis_dir)));
+    PetscCall(VecSet(user->Nvert, 0.0));
+    PetscCall(DMGlobalToLocalBegin(user->da, user->Nvert, INSERT_VALUES, user->lNvert));
+    PetscCall(DMGlobalToLocalEnd(user->da, user->Nvert, INSERT_VALUES, user->lNvert));
+    area = GetFaceInteriorPointCount(user, face);
+    measured = (area - 1.0) + 0.1;     /* every face F = 1 but the slow one, F = 0.1 */
+    inflow = measured - 0.5 * area;    /* c = -0.5, which reverses only the slow face */
+    simCtx->AreaOutSum = area;
+    user->boundary_faces[face].face_id = face;
+    user->boundary_faces[face].mathematical_type = OUTLET;
+    user->boundary_faces[face].handler_type = BC_HANDLER_OUTLET_CONSERVATION;
+    ctx.user = user;
+    ctx.face_id = face;
+    PetscCall(GetRepresentativeFaceSlots(user, face, &ck, &cj, &ci, &bk, &bj, &bi));
+    PetscCall(BoundaryCondition_Create(BC_HANDLER_OUTLET_CONSERVATION, &bc));
+    user->boundary_faces[face].handler = bc;
+
+    simCtx->step = 1;
+    PetscCall(VecSet(user->Ucat, 1.0));
+    PetscCall(SetCellNormalVelocity(user, face, ck, cj, ci, -0.5));
+    PetscCall(ApplyOutletAndMeasure(bc, &ctx, face, area, area - 1.5, &flux, &ubcs, &total));
+    PetscCall(LogBoundaryPressureDiagnostics(user));
+
+    simCtx->step = 2;
+    PetscCall(SetCellNormalVelocity(user, face, ck, cj, ci, 0.1));
+    PetscCall(ApplyOutletAndMeasure(bc, &ctx, face, inflow, measured, &flux, &ubcs, &total));
+    PetscCall(LogBoundaryPressureDiagnostics(user));
+
+    simCtx->step = 3;
+    PetscCall(SetCellNormalVelocity(user, face, ck, cj, ci, 1.0));
+    PetscCall(ApplyOutletAndMeasure(bc, &ctx, face, area, area, &flux, &ubcs, &total));
+    PetscCall(LogBoundaryPressureDiagnostics(user));
+
+    /* Zero inflow: the clip rule is chosen but leaves nothing to scale, so the uniform rule runs. */
+    simCtx->step = 4;
+    PetscCall(SetCellNormalVelocity(user, face, ck, cj, ci, -0.5));
+    PetscCall(ApplyOutletAndMeasure(bc, &ctx, face, 0.0, area - 1.5, &flux, &ubcs, &total));
+    PetscCall(LogBoundaryPressureDiagnostics(user));
+
+    /* A slightly inward copied flux that the positive correction heals: no clip, nothing zeroed. */
+    simCtx->step = 5;
+    PetscCall(SetCellNormalVelocity(user, face, ck, cj, ci, -0.1));
+    PetscCall(ApplyOutletAndMeasure(bc, &ctx, face, (area - 1.1) + 0.5 * area, area - 1.1, &flux, &ubcs, &total));
+    PetscCall(PicurvAssertRealNear(-0.1 + 0.5, flux, 1.0e-12, "step 5: the uniform rule heals the slow face"));
+    PetscCall(LogBoundaryPressureDiagnostics(user));
+
+    if (simCtx->rank == 0) {
+        PetscCall(ReadBoundaryPressureRows(tmpdir, header, sizeof(header), rows, 6, &count));
+        PetscCall(PicurvAssertBool((PetscBool)(strcmp(header, "step,physical_time,face,type,area,mean_pressure,"
+                                                       "reversed_faces,reversed_area_fraction,clipped_faces,"
+                                                       "clip_active,psi") == 0),
+                                   "boundary_pressure.csv header should end with the outlet clip columns"));
+        PetscCall(PicurvAssertIntEqual(5, count, "one outlet row per step"));
+        for (PetscInt n = 0; n < 5; n++) {
+            PetscCall(PicurvAssertIntEqual(n + 1, rows[n].step, "rows should be in step order"));
+            PetscCall(PicurvAssertRealNear(area, rows[n].area, 1.0e-12, "the row's open area"));
+        }
+        PetscCall(PicurvAssertIntEqual(1, rows[0].reversed, "step 1: one reversed face"));
+        PetscCall(PicurvAssertRealNear(1.0 / area, rows[0].fraction, 1.0e-12, "step 1: reversed area fraction"));
+        PetscCall(PicurvAssertIntEqual(1, rows[0].clipped, "step 1: the reversed face is clipped"));
+        PetscCall(PicurvAssertIntEqual(1, rows[0].active, "step 1: the clip is active"));
+        PetscCall(PicurvAssertRealNear(area / (area - 1.0), rows[0].psi, 1.0e-10, "step 1: psi"));
+        PetscCall(PicurvAssertIntEqual(1, rows[1].reversed, "step 2: the correction would reverse the slow face"));
+        PetscCall(PicurvAssertRealNear(1.0 / area, rows[1].fraction, 1.0e-12, "step 2: reversed area fraction"));
+        PetscCall(PicurvAssertIntEqual(0, rows[1].clipped, "step 2: a slow outflowing face is not clipped"));
+        PetscCall(PicurvAssertIntEqual(1, rows[1].active, "step 2: the clip rule scales the faces"));
+        PetscCall(PicurvAssertRealNear(inflow / measured, rows[1].psi, 1.0e-10, "step 2: psi"));
+        PetscCall(PicurvAssertIntEqual(0, rows[2].reversed, "step 3: nothing reversed"));
+        PetscCall(PicurvAssertRealNear(0.0, rows[2].fraction, 0.0, "step 3: zero reversed area"));
+        PetscCall(PicurvAssertIntEqual(0, rows[2].clipped, "step 3: nothing clipped"));
+        PetscCall(PicurvAssertIntEqual(0, rows[2].active, "step 3: the clip is inactive"));
+        PetscCall(PicurvAssertRealNear(1.0, rows[2].psi, 0.0, "step 3: psi is 1 without a clip"));
+        PetscCall(PicurvAssertIntEqual(1, rows[3].reversed, "step 4: one reversed face"));
+        PetscCall(PicurvAssertIntEqual(0, rows[3].clipped, "step 4: nothing is zeroed when the clip did not write"));
+        PetscCall(PicurvAssertIntEqual(0, rows[3].active, "step 4: nothing to scale, so the clip did not write"));
+        PetscCall(PicurvAssertRealNear(1.0, rows[3].psi, 0.0, "step 4: psi is 1 when the clip did not write"));
+        PetscCall(PicurvAssertIntEqual(0, rows[4].reversed, "step 5: the correction leaves nothing reversed"));
+        PetscCall(PicurvAssertIntEqual(0, rows[4].clipped, "step 5: an inward copied flux is not counted unless zeroed"));
+        PetscCall(PicurvAssertIntEqual(0, rows[4].active, "step 5: the clip is inactive"));
+        PetscCall(PicurvAssertRealNear(1.0, rows[4].psi, 0.0, "step 5: psi is 1 without a clip"));
+    }
+
+    user->boundary_faces[face].handler = NULL;
+    PetscCall(DestroyBoundaryHandler(&bc));
+    ResetBoundaryFaceConfig(&user->boundary_faces[face]);
+    PetscCall(PicurvDestroyMinimalContexts(&simCtx, &user));
+    PetscCall(PicurvRemoveTempDir(tmpdir));
+    PetscFunctionReturn(0);
+}
+
 /**
  * @brief Tests non-periodic cell-field finalization without modifying Ucont.
  */
@@ -2576,6 +2744,7 @@ int main(int argc, char **argv)
         {"outlet-conservation-handler-face-matrix", TestOutletConservationHandlerFaceMatrix},
         {"outlet-conservation-backflow-clip", TestOutletConservationBackflowClip},
         {"outlet-conservation-clip-frozen-per-step", TestOutletConservationClipFrozenPerStep},
+        {"boundary-pressure-csv-records-outlet-backflow-clip", TestBoundaryPressureCsvRecordsOutletBackflowClip},
         {"finalize-post-projection-cell-fields-non-periodic", TestFinalizePostProjectionCellFieldsNonPeriodic},
         {"enforce-rhs-bcs-matches-row-classification", TestEnforceRHSBoundaryConditionsMatchesRowClassification},
         {"apply-wall-function-matches-the-log-law", TestApplyWallFunctionMatchesTheLogLawItDispatches},

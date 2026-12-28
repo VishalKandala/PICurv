@@ -525,7 +525,13 @@ PetscErrorCode LogWallModelDiagnostics(UserCtx *user);
  * sum. Pressure carries an arbitrary constant, so the difference between two faces' rows is
  * the meaningful quantity: the pressure drop across the domain, the observable for a duct's
  * friction factor and for the transient that enforces a change in an inflow-outflow
- * domain's flow rate. A no-op when the block has no INLET or OUTLET face; in a multi-block
+ * domain's flow rate. Five more columns carry the conservation outlet's backflow clip this
+ * step (GetOutletBackflowRecord()): `reversed_faces`, the faces the uniform correction would
+ * leave with flux into the domain, and `reversed_area_fraction`, their share of the open area;
+ * `clipped_faces`, the faces clipped to zero flux; `clip_active`, 1 when the clip rule wrote
+ * the face; and `psi`, the factor the other faces were scaled by. Any other face, and an
+ * outlet step with nothing reversed, records zeros and `psi = 1`. A no-op when the block has no
+ * INLET or OUTLET face; in a multi-block
  * run only the first block's faces are recorded, as in `inlet_flow.csv`.
  *
  * Collective on PETSC_COMM_WORLD; call it on every rank, once per step, after the projection.

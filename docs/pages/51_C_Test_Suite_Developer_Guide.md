@@ -146,6 +146,7 @@ Representative named cases by suite (exact strings used in `PicurvTestCase` arra
   - `outlet-conservation-handler-behavior`
   - `outlet-conservation-backflow-clip`
   - `outlet-conservation-clip-frozen-per-step`
+  - `boundary-pressure-csv-records-outlet-backflow-clip`
 - `test_periodic_dev.c`:
   - `periodic-geometric-factory-assignment`
   - `periodic-face-center-coordinate-synchronization`

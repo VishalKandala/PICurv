@@ -1385,7 +1385,8 @@ static PetscErrorCode Destroy_InletPrescribedVelocity(BoundaryCondition *self)
 // psi so that this face carries the same total as the uniform rule would. The
 // rule and the clipped set are frozen for the rest of the step so the residual
 // stays smooth inside a Newton solve; psi is re-measured on every call, as c is,
-// so the total stays exact.
+// so the total stays exact. What the step decided and the last call applied is kept
+// for boundary_pressure.csv (GetOutletBackflowRecord()).
 //
 //================================================================================
 
@@ -1403,6 +1404,12 @@ typedef struct {
     PetscBool  clipRule;     /* PETSC_TRUE: clip reversed faces and scale the rest, this step. */
     PetscInt   maskSize;     /* Owned face elements covered by clipped[]. */
     PetscBool *clipped;      /* Frozen clipped set, indexed q*n[0] + p over the owned elements. */
+    /* The step's record, global over the face: set at the decision, and by every Apply after it. */
+    PetscReal  reversedFaces; /* Faces where F + c*A points into the domain, at the decision. */
+    PetscReal  reversedArea;  /* Their area. */
+    PetscReal  clippedFaces;  /* Size of the frozen clipped set: faces whose F points into the domain. */
+    PetscBool  clipApplied;   /* The last Apply wrote the clip rule (not the uniform rule). */
+    PetscReal  psi;           /* The last Apply's scale factor; 1 when it did not clip. */
 } OutletConservationData;
 
 /**
@@ -1583,9 +1590,9 @@ typedef enum { OUTLET_CLIP_DECIDE, OUTLET_CLIP_MEASURE, OUTLET_CLIP_WRITE } Outl
  * Every fluid element's zero-gradient flux is F = Ucat(cell) . S, the flux the uniform rule
  * starts from. The pass is local; the caller reduces @p sums.
  * - DECIDE freezes the clipped set {F points into the domain} into @p data and returns
- *   sums[0] = the number of elements where F + correction*A points into the domain and
- *   sums[1] = the number clipped. Fluxes are signed along +xi, so outward is +F on a positive
- *   face and -F on a negative one.
+ *   sums[0] = the number of elements where F + correction*A points into the domain,
+ *   sums[1] = the number clipped and sums[2] = the area of the sums[0] elements. Fluxes are
+ *   signed along +xi, so outward is +F on a positive face and -F on a negative one.
  * - MEASURE returns sums[0] = sum F, sums[1] = sum A and sums[2] = sum F over unclipped elements.
  * - WRITE sets the outlet flux: zero on clipped elements, whose Ubcs loses its normal component,
  *   and psi*F elsewhere, with Ubcs = Ucat as in the uniform rule.
@@ -1642,7 +1649,7 @@ static PetscErrorCode OutletClipPass(UserCtx *user, BCFace face_id, OutletConser
         switch (mode) {
             case OUTLET_CLIP_DECIDE:
                 data->clipped[idx] = (PetscBool)(outward * flux < 0.0);
-                if (outward * (flux + correction * area) < 0.0) sums[0] += 1.0;
+                if (outward * (flux + correction * area) < 0.0) { sums[0] += 1.0; sums[2] += area; }
                 if (data->clipped[idx]) sums[1] += 1.0;
                 break;
             case OUTLET_CLIP_MEASURE:
@@ -1694,10 +1701,15 @@ static PetscErrorCode OutletConservationClip(UserCtx *user, BCFace face_id, Outl
     PetscFunctionBeginUser;
     PROFILE_HELPER_BEGIN;
     *applied = PETSC_FALSE;
+    data->clipApplied = PETSC_FALSE;
+    data->psi = 1.0;
     if (data->decisionStep != simCtx->step) {
         PetscCall(OutletClipPass(user, face_id, data, OUTLET_CLIP_DECIDE, correction, 0.0, local));
-        PetscCallMPI(MPI_Allreduce(local, global, 2, MPIU_REAL, MPI_SUM, PETSC_COMM_WORLD));
+        PetscCallMPI(MPI_Allreduce(local, global, 3, MPIU_REAL, MPI_SUM, PETSC_COMM_WORLD));
         data->clipRule     = (PetscBool)(global[0] > 0.5);
+        data->reversedFaces = global[0];
+        data->reversedArea  = global[2];
+        data->clippedFaces  = global[1];
         data->decisionStep = simCtx->step;
         decided_now        = PETSC_TRUE;
         reversed           = global[0];
@@ -1719,6 +1731,8 @@ static PetscErrorCode OutletConservationClip(UserCtx *user, BCFace face_id, Outl
     }
     const PetscReal psi = target / global[2];
     PetscCall(OutletClipPass(user, face_id, data, OUTLET_CLIP_WRITE, correction, psi, local));
+    data->clipApplied = PETSC_TRUE;
+    data->psi = psi;
     if (decided_now) {
         LOG_ALLOW(GLOBAL, LOG_WARNING,
                   "Outlet %s, step %" PetscInt_FMT ": uniform correction would leave %.0f faces reversed; "
@@ -2101,6 +2115,37 @@ static PetscErrorCode Destroy_OutletConservation(BoundaryCondition *self)
         PetscCall(PetscFree(self->data));
     }
     PROFILE_HELPER_END;
+    PetscFunctionReturn(PETSC_SUCCESS);
+}
+
+/**
+ * @brief Implementation of \ref GetOutletBackflowRecord().
+ * @details Full API contract (arguments, ownership, side effects) is documented with
+ *          the header declaration in `include/BC_Handlers.h`.
+ * @see GetOutletBackflowRecord()
+ */
+PetscErrorCode GetOutletBackflowRecord(const UserCtx *user, BCFace face, OutletBackflowRecord *record)
+{
+    const BoundaryCondition *handler = user->boundary_faces[face].handler;
+
+    PetscFunctionBeginUser;
+    record->reversed_faces = 0;
+    record->reversed_area  = 0.0;
+    record->clipped_faces  = 0;
+    record->clip_active    = PETSC_FALSE;
+    record->psi            = 1.0;
+    if (!handler || user->boundary_faces[face].handler_type != BC_HANDLER_OUTLET_CONSERVATION || !handler->data) {
+        PetscFunctionReturn(PETSC_SUCCESS);
+    }
+    const OutletConservationData *data = (const OutletConservationData*)handler->data;
+    if (data->decisionStep != user->simCtx->step) PetscFunctionReturn(PETSC_SUCCESS);
+    /* Counts were reduced as reals; they are exact integers well below 2^53. */
+    record->reversed_faces = (PetscInt)(data->reversedFaces + 0.5);
+    record->reversed_area  = data->reversedArea;
+    /* The clipped set is zeroed only when the clip writes the face. */
+    record->clipped_faces  = data->clipApplied ? (PetscInt)(data->clippedFaces + 0.5) : 0;
+    record->clip_active    = data->clipApplied;
+    record->psi            = data->psi;
     PetscFunctionReturn(PETSC_SUCCESS);
 }
 
