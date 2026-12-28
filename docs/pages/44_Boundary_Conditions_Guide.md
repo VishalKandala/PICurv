@@ -1024,7 +1024,9 @@ part, whose flux is zero by construction.
 
 @ref ApplyBoundaryConditions runs one boundary pass (the handlers, Cartesian
 reconstruction, wall function, dummy, periodic and corner updates) per call, or three when
-some face's handler sets `needs_repeat_pass` or a wall function is active. A handler sets it
+some face's handler sets `needs_repeat_pass`. A wall function does not add passes: it reads
+the reconstructed velocity and writes only the wall stress, the zero wall-face flux and
+`Utau`, which no handler reads. A handler sets it
 when its `Apply()` reads state the same pass changes after it runs, so that a second pass can
 change the result: the free-slip wall and the conserving outlet copy the adjacent `Ucat`,
 which the pass refreshes after the handlers, and a driven periodic face that enforces the

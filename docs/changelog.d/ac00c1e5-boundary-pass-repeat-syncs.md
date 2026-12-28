@@ -1,0 +1,1 @@
+- EXPERIMENTAL: a boundary pass skips three periodic synchronisations that repeated one with no write to their field since (the face-flux sync at step (i) and after the passes, and on a grid periodic on every axis the closing cell-field sync); results are byte-identical (#12).
