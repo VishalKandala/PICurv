@@ -2129,16 +2129,21 @@ PetscErrorCode GetOutletBackflowRecord(const UserCtx *user, BCFace face, OutletB
     const BoundaryCondition *handler = user->boundary_faces[face].handler;
 
     PetscFunctionBeginUser;
+    PROFILE_HELPER_BEGIN;
     record->reversed_faces = 0;
     record->reversed_area  = 0.0;
     record->clipped_faces  = 0;
     record->clip_active    = PETSC_FALSE;
     record->psi            = 1.0;
     if (!handler || user->boundary_faces[face].handler_type != BC_HANDLER_OUTLET_CONSERVATION || !handler->data) {
+        PROFILE_HELPER_END;
         PetscFunctionReturn(PETSC_SUCCESS);
     }
     const OutletConservationData *data = (const OutletConservationData*)handler->data;
-    if (data->decisionStep != user->simCtx->step) PetscFunctionReturn(PETSC_SUCCESS);
+    if (data->decisionStep != user->simCtx->step) {
+        PROFILE_HELPER_END;
+        PetscFunctionReturn(PETSC_SUCCESS);
+    }
     /* Counts were reduced as reals; they are exact integers well below 2^53. */
     record->reversed_faces = (PetscInt)(data->reversedFaces + 0.5);
     record->reversed_area  = data->reversedArea;
@@ -2146,6 +2151,7 @@ PetscErrorCode GetOutletBackflowRecord(const UserCtx *user, BCFace face, OutletB
     record->clipped_faces  = data->clipApplied ? (PetscInt)(data->clippedFaces + 0.5) : 0;
     record->clip_active    = data->clipApplied;
     record->psi            = data->psi;
+    PROFILE_HELPER_END;
     PetscFunctionReturn(PETSC_SUCCESS);
 }
 
