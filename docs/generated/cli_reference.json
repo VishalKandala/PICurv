@@ -2346,6 +2346,42 @@
                 "is_flag": false,
                 "nargs": null,
                 "required": false
+              },
+              {
+                "choices": [],
+                "default": "False",
+                "dest": "check_remote",
+                "flags": [
+                  "--check-remote"
+                ],
+                "help": "Also confirm on the profile's remote that each archive a local marker names is present and complete (manifest and completion marker; chunk checksums are left to verify). Shows MISSING or UNVERIFIED and exits non-zero when one is not confirmed.",
+                "is_flag": true,
+                "nargs": "0",
+                "required": false
+              },
+              {
+                "choices": [],
+                "default": null,
+                "dest": "profile",
+                "flags": [
+                  "--profile"
+                ],
+                "help": "Configured storage profile name.",
+                "is_flag": false,
+                "nargs": null,
+                "required": false
+              },
+              {
+                "choices": [],
+                "default": null,
+                "dest": "storage_config",
+                "flags": [
+                  "--storage-config"
+                ],
+                "help": "Explicit storage YAML path.",
+                "is_flag": false,
+                "nargs": null,
+                "required": false
               }
             ]
           },

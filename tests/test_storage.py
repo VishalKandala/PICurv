@@ -1761,3 +1761,110 @@ def test_blob_directory_is_created_once_before_parallel_uploads(tmp_path: Path, 
     with concurrent.futures.ThreadPoolExecutor(max_workers=8) as executor:
         list(executor.map(lambda digest: storage.transport._ensure_blob_directory(profile, digest), digests))
     assert sorted(calls) == [["mkdir", "fake:picurv-data/blobs/ab"], ["mkdir", "fake:picurv-data/blobs/cd"]]
+
+
+def _status_exit_code(tmp_path: Path, run: Path, output_format: str, check_remote: bool = True):
+    """!
+    @brief Run `picurv storage status` on one run through the real parser and dispatcher.
+    @param[in] tmp_path Pytest temporary directory, which holds the storage config.
+    @param[in] run Run directory to report on.
+    @param[in] output_format `text` or `json`.
+    @param[in] check_remote Whether to pass `--check-remote`.
+    @return 0, or the code of the SystemExit the dispatcher raised.
+    """
+    config = tmp_path / storage.STORAGE_CONFIG_FILENAME
+    config.write_text(yaml.safe_dump({"default_profile": "archive",
+                                      "profiles": {"archive": {"remote": "fake:picurv-data"}}}),
+                      encoding="utf-8")
+    argv = ["storage", "status", "--run-dir", str(run), "--format", output_format,
+            "--storage-config", str(config)] + (["--check-remote"] if check_remote else [])
+    try:
+        dispatch_command(build_main_parser().parse_args(argv))
+    except SystemExit as exc:
+        return exc.code
+    return 0
+
+
+def test_status_check_remote_reports_an_archive_gone_from_the_remote(tmp_path, local_rclone, capsys, monkeypatch):
+    """!
+    @brief `status --check-remote` shows MISSING, and fails, when the marker's archive is not complete on the remote.
+    @details The 2026-11-10 incident: the local marker said PROTECTED while the archive
+             was gone. Two representatives of a missing archive - the whole object
+             directory deleted, and only its completion marker deleted - and one control,
+             the archive intact, which stays PROTECTED and exits 0. Without the flag the
+             same marker still reports PROTECTED, labelled as read from the marker, and no
+             remote is touched.
+    @param[in] tmp_path Pytest temporary directory.
+    @param[in] local_rclone Fake rclone object-store fixture.
+    @param[in] capsys Captures the command's output.
+    @param[in] monkeypatch Pytest monkeypatch fixture.
+    @return None.
+    """
+    objects = local_rclone / "picurv-data" / "objects"
+    runs = {}
+    for name in ("intact", "deleted", "incomplete"):
+        run = _write_run(tmp_path / "runs" / name)
+        target = storage.resolve_local_storage_targets(str(run), None)[0]
+        runs[name] = (run, storage.archive_artifact(target, _profile(tmp_path), label=name)["archive_id"])
+    shutil.rmtree(objects / runs["deleted"][1])
+    (objects / runs["incomplete"][1] / "COMPLETE").unlink()
+    capsys.readouterr()
+
+    assert _status_exit_code(tmp_path, runs["intact"][0], "text") == 0
+    out = capsys.readouterr()
+    assert " PROTECTED " in out.out and "MISSING" not in out.out
+
+    for name, detail in (("deleted", "No archive"), ("incomplete", "no valid completion marker")):
+        assert _status_exit_code(tmp_path, runs[name][0], "text") == 1
+        out = capsys.readouterr()
+        assert " MISSING " in out.out and "PROTECTED" not in out.out
+        assert detail in out.err
+        assert _status_exit_code(tmp_path, runs[name][0], "json") == 1
+        payload = json.loads(capsys.readouterr().out)
+        assert payload[0]["remote_check"]["state"] == "MISSING"
+        assert payload[0]["remote_check"]["archive_id"] == runs[name][1]
+        assert payload[0]["storage"]["state"] == "PROTECTED"
+
+    def no_remote(*arguments, **keywords):
+        """!
+        @brief Fail the test if status reaches the remote without `--check-remote`.
+        @param[in] arguments Positional arguments of the remote call.
+        @param[in] keywords Keyword arguments of the remote call.
+        @throws AssertionError always.
+        """
+        raise AssertionError(f"status without --check-remote reached the remote: {arguments}")
+
+    monkeypatch.setattr(storage.transport, "_run_rclone", no_remote)
+    monkeypatch.setattr(storage.transport, "_read_remote_bytes", no_remote)
+    assert _status_exit_code(tmp_path, runs["deleted"][0], "text", check_remote=False) == 0
+    out = capsys.readouterr()
+    assert " PROTECTED " in out.out
+    assert "read from the local storage marker" in out.err
+
+
+def test_status_check_remote_does_not_call_an_unreadable_remote_missing(tmp_path, local_rclone, capsys, monkeypatch):
+    """!
+    @brief A remote that cannot be read gives UNVERIFIED, never MISSING, and the command fails.
+    @param[in] tmp_path Pytest temporary directory.
+    @param[in] local_rclone Fake rclone object-store fixture.
+    @param[in] capsys Captures the command's output.
+    @param[in] monkeypatch Pytest monkeypatch fixture.
+    @return None.
+    """
+    run = _write_run(tmp_path / "runs" / "unreachable")
+    target = storage.resolve_local_storage_targets(str(run), None)[0]
+    storage.archive_artifact(target, _profile(tmp_path))
+
+    def unreachable(remote_path):
+        """!
+        @brief Fail every remote read as an rclone transport error does.
+        @param[in] remote_path Remote object path.
+        @throws StorageError always.
+        """
+        raise storage.StorageError(f"Unable to read remote object {remote_path}: connection refused")
+
+    monkeypatch.setattr(storage.transport, "_read_remote_bytes", unreachable)
+    capsys.readouterr()
+    assert _status_exit_code(tmp_path, run, "json") == 1
+    check = json.loads(capsys.readouterr().out)[0]["remote_check"]
+    assert check["state"] == "UNVERIFIED" and "connection refused" in check["detail"]

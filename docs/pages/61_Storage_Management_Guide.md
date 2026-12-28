@@ -60,17 +60,36 @@ what is uploaded. A run or study archive always holds the whole artifact, checkp
 included, and `restore` can later fetch selected checkpoints from it. Only a workspace
 archive leaves anything out: its runs and studies, and `inputs/` unless asked for.
 
-The local state shown by `status` and `summarize` is:
+The local state shown by `status` and `summarize` is read from the artifact's local storage
+marker, `.picurv-storage.json`, which `protect` and `offload` write after the archive verified:
 
 - `LOCAL`: no PICurv archive marker exists;
-- `PROTECTED`: a verified archive exists and all local files remain; files written after it
-  was made, such as new post output, are not in it until the next `protect` (an `offload`
-  of a changed artifact archives it again before pruning);
+- `PROTECTED`: the marker names an archive that verified when it was made, and all local
+  files remain; files written after it was made, such as new post output, are not in it
+  until the next `protect` (an `offload` of a changed artifact archives it again before
+  pruning);
 - `COLD`: heavy local payload was pruned;
 - `PARTIAL`: selected checkpoints were restored, but the complete archive is not local;
 - `BUSY`: a known local stage or Slurm job is active;
 - `BROKEN`: the local storage marker exists but is unreadable, or names no archive; this
   means the artifact claims a remote copy nobody can locate, not that data was lost.
+
+The marker is not proof that the archive is still on the remote. `status --check-remote`
+reads, on the profile's remote, the manifest and completion marker of each archive a marker
+names, once per archive (chunk checksums are left to `verify`), and shows two more states:
+
+- `MISSING`: the remote answered and holds no complete archive under that ID;
+- `UNVERIFIED`: the remote could not be read, or the manifest is invalid.
+
+It prints the reason for each and exits non-zero when any archive is not confirmed; in JSON
+output each such artifact carries `remote_check` with `state`, `archive_id`, `remote`, and
+`detail`, and `storage.state` keeps the marker's state. `BUSY` still takes precedence in the
+state column. Check the remote, or run `verify`, before pruning anything on the strength of a
+`PROTECTED` or `COLD` marker:
+
+```bash
+picurv storage status --run-dir runs/channel_20260824-143000 --check-remote
+```
 
 @section p61_setup_sec 2. One-Time Setup
 
@@ -551,7 +570,7 @@ picurv storage show --archive-id 0123456789abcdef0123456789abcdef
 
 ```text
 picurv storage setup    configure and verify a non-secret rclone profile
-picurv storage status   inspect local lifecycle/storage state
+picurv storage status   inspect local lifecycle/storage state; --check-remote confirms archives
 picurv storage plan     preview chunks, compression, dependencies, and safety
 picurv storage protect  upload and verify; retain all local files
 picurv storage offload  upload and verify; prune verified heavy payload

@@ -21,7 +21,7 @@
         "36_Cluster_Run_Guide",
         "37_Sweep_Studies_Guide"
       ],
-      "attested_digest": "sha256:28f24e913b5029fc082e41207a7eaf262ec95d3bd07362feeda74610740505c5",
+      "attested_digest": "sha256:e2ed499d9bcceaab0f7f4ba9129f01db953b4632eb11ca4b8437e5304902d10b",
       "note": "Normalized argparse structure, so a comment or docstring change in cli.py does not fire this fingerprint."
     },
     {

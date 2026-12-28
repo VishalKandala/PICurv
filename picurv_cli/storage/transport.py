@@ -30,6 +30,7 @@ from .models import (
     REMOTE_MANIFEST_FILENAME,
     REMOTE_OBJECTS_DIRECTORY,
     STORAGE_SCHEMA_VERSION,
+    ArchiveMissingError,
     StorageError,
     _sha256_file,
 )
@@ -230,24 +231,27 @@ def _load_remote_manifest(profile: dict, archive_id: str, require_complete: bool
     @param[in] archive_id Value supplied through the `archive_id` argument.
     @param[in] require_complete Value supplied through the `require_complete` argument.
     @return Result produced by this operation.
+    @throws ArchiveMissingError when the remote holds no manifest, or (with
+            `require_complete`) no completion marker bound to it, under that ID.
+    @throws StorageError when the remote cannot be read or the manifest is invalid.
     """
     if not ARCHIVE_ID_PATTERN.fullmatch(str(archive_id)):
         raise StorageError(f"Invalid archive ID: {archive_id!r}.")
     try:
         manifest_bytes = _read_remote_bytes(_object_remote(profile, archive_id, REMOTE_MANIFEST_FILENAME))
     except FileNotFoundError:
-        raise StorageError(
+        raise ArchiveMissingError(
             f"No archive {archive_id} on {profile['remote']}; 'picurv storage list' shows the archives there."
         ) from None
     if require_complete:
         try:
             complete = _read_remote_bytes(_object_remote(profile, archive_id, REMOTE_COMPLETE_FILENAME))
         except FileNotFoundError:
-            raise StorageError(f"Archive {archive_id} has no valid completion marker.") from None
+            raise ArchiveMissingError(f"Archive {archive_id} has no valid completion marker.") from None
         recorded = complete.decode("ascii", "replace").strip().lower()
         actual = hashlib.sha256(manifest_bytes).hexdigest()
         if recorded != actual:
-            raise StorageError(f"Archive {archive_id} has no valid completion marker.")
+            raise ArchiveMissingError(f"Archive {archive_id} has no valid completion marker.")
     try:
         manifest = json.loads(manifest_bytes.decode("utf-8"))
     except (UnicodeDecodeError, ValueError) as exc:

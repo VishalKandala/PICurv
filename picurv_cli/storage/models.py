@@ -140,6 +140,14 @@ class StorageError(RuntimeError):
     """! @brief User-facing storage workflow failure. """
 
 
+class ArchiveMissingError(StorageError):
+    """!
+    @brief The remote answered and holds no complete archive under the ID asked for.
+    @details Raised when the manifest or its completion marker is absent or does not
+             match, as distinct from a remote that could not be read at all.
+    """
+
+
 def _utc_now() -> str:
     """!
     @brief Return a stable UTC timestamp for storage metadata.
