@@ -1729,7 +1729,7 @@ static PetscErrorCode TestRuntimeWalltimeGuardEstimatorHelpers(void)
     ewma_slow = RuntimeWalltimeGuardUpdateEWMA(PETSC_TRUE, ewma_fast, 12.0, 0.5);
     conservative_fast = RuntimeWalltimeGuardConservativeEstimate(5.0, ewma_fast, 6.0);
     conservative_slow = RuntimeWalltimeGuardConservativeEstimate(5.0, ewma_slow, 12.0);
-    required_headroom = RuntimeWalltimeGuardRequiredHeadroom(8.0, 2.0, conservative_slow);
+    required_headroom = RuntimeWalltimeGuardRequiredHeadroom(8.0, 2.0, conservative_slow, 0.0);
 
     PetscCall(PicurvAssertRealNear(5.0, ewma_fast, 1.0e-12, "EWMA after moderate step"));
     PetscCall(PicurvAssertRealNear(8.5, ewma_slow, 1.0e-12, "EWMA after newer slow step"));
@@ -1748,18 +1748,70 @@ static PetscErrorCode TestRuntimeWalltimeGuardTriggerDecision(void)
     PetscReal required_headroom = 0.0;
 
     PetscFunctionBeginUser;
-    should_trigger = RuntimeWalltimeGuardShouldTrigger(9, 10, 15.0, 5.0, 2.0, 6.0, 6.0, 6.0, &required_headroom);
+    should_trigger = RuntimeWalltimeGuardShouldTrigger(9, 10, 15.0, 5.0, 2.0, 6.0, 6.0, 6.0, 0.0, &required_headroom);
     PetscCall(PicurvAssertBool((PetscBool)!should_trigger, "guard should not trigger before warmup completes"));
 
-    should_trigger = RuntimeWalltimeGuardShouldTrigger(10, 10, 40.0, 5.0, 2.0, 10.0, 12.0, 14.0, &required_headroom);
+    should_trigger = RuntimeWalltimeGuardShouldTrigger(10, 10, 40.0, 5.0, 2.0, 10.0, 12.0, 14.0, 0.0, &required_headroom);
     PetscCall(PicurvAssertBool((PetscBool)!should_trigger, "guard should not trigger when remaining walltime exceeds required headroom"));
     PetscCall(PicurvAssertRealNear(28.0, required_headroom, 1.0e-12, "required headroom after warmup"));
 
-    should_trigger = RuntimeWalltimeGuardShouldTrigger(10, 10, 28.0, 5.0, 2.0, 10.0, 12.0, 14.0, &required_headroom);
+    should_trigger = RuntimeWalltimeGuardShouldTrigger(10, 10, 28.0, 5.0, 2.0, 10.0, 12.0, 14.0, 0.0, &required_headroom);
     PetscCall(PicurvAssertBool(should_trigger, "guard should trigger when remaining walltime reaches required headroom"));
     PetscCall(PicurvAssertRealNear(28.0, required_headroom, 1.0e-12, "required headroom remains unchanged at trigger threshold"));
     PetscFunctionReturn(0);
 }
+/**
+ * @brief Tests that the walltime guard reserves the last measured checkpoint write.
+ *
+ * The guard's shutdown writes a full bundle after the last step it allows, so the measured
+ * write time, times PICURV_WALLTIME_GUARD_WRITE_MARGIN, is added on top of the step allowance.
+ * Covered: the step estimate dominating the floor, the floor dominating the estimate (the
+ * reserve is outside the max, so a floor sized for steps does not swallow it), the warmup
+ * gate, and the control without a measured write (zero or negative), which must give the
+ * headroom the guard used before any write was reserved.
+ */
+static PetscErrorCode TestRuntimeWalltimeGuardReservesMeasuredWrite(void)
+{
+    const PetscReal margin = PICURV_WALLTIME_GUARD_WRITE_MARGIN;
+    PetscBool should_trigger = PETSC_FALSE;
+    PetscReal required_headroom = 0.0;
+
+    PetscFunctionBeginUser;
+    /* Control: no measured write leaves both regimes as they were. */
+    PetscCall(PicurvAssertRealNear(28.0, RuntimeWalltimeGuardRequiredHeadroom(5.0, 2.0, 14.0, 0.0), 1.0e-12,
+                                   "no measured write: headroom is the step allowance"));
+    PetscCall(PicurvAssertRealNear(60.0, RuntimeWalltimeGuardRequiredHeadroom(60.0, 2.0, 14.0, 0.0), 1.0e-12,
+                                   "no measured write: headroom is the floor"));
+    PetscCall(PicurvAssertRealNear(28.0, RuntimeWalltimeGuardRequiredHeadroom(5.0, 2.0, 14.0, -3.0), 1.0e-12,
+                                   "a negative write time reserves nothing"));
+
+    /* Estimate-dominated: 2 x 14 s plus 1.5 x 10 s. */
+    PetscCall(PicurvAssertRealNear(28.0 + margin * 10.0, RuntimeWalltimeGuardRequiredHeadroom(5.0, 2.0, 14.0, 10.0),
+                                   1.0e-12, "the write reserve adds to the step allowance"));
+    /* Floor-dominated: the floor does not absorb the reserve. */
+    PetscCall(PicurvAssertRealNear(60.0 + margin * 10.0, RuntimeWalltimeGuardRequiredHeadroom(60.0, 2.0, 14.0, 10.0),
+                                   1.0e-12, "the write reserve adds to the floor"));
+
+    /* 40 s left exceeds the 28 s step allowance, so without the reserve the guard would let
+     * another step start and the 10 s write would not fit afterwards. */
+    should_trigger = RuntimeWalltimeGuardShouldTrigger(10, 10, 40.0, 5.0, 2.0, 10.0, 12.0, 14.0, 0.0, &required_headroom);
+    PetscCall(PicurvAssertBool((PetscBool)!should_trigger, "control: 40 s left does not stop without a measured write"));
+    should_trigger = RuntimeWalltimeGuardShouldTrigger(10, 10, 40.0, 5.0, 2.0, 10.0, 12.0, 14.0, 10.0, &required_headroom);
+    PetscCall(PicurvAssertBool(should_trigger, "a measured write makes the guard stop earlier by its reserve"));
+    PetscCall(PicurvAssertRealNear(28.0 + margin * 10.0, required_headroom, 1.0e-12, "reported headroom includes the write reserve"));
+    should_trigger = RuntimeWalltimeGuardShouldTrigger(10, 10, 28.0 + margin * 10.0 + 0.5, 5.0, 2.0, 10.0, 12.0, 14.0, 10.0, &required_headroom);
+    PetscCall(PicurvAssertBool((PetscBool)!should_trigger, "time beyond the reserved headroom still runs another step"));
+
+    /* Floor-dominated trigger: 70 s left is above the 60 s floor but within floor + reserve. */
+    should_trigger = RuntimeWalltimeGuardShouldTrigger(10, 10, 70.0, 60.0, 2.0, 10.0, 12.0, 14.0, 10.0, &required_headroom);
+    PetscCall(PicurvAssertBool(should_trigger, "the reserve applies when the floor sets the allowance"));
+
+    /* The warmup gate is unchanged by a measured write. */
+    should_trigger = RuntimeWalltimeGuardShouldTrigger(9, 10, 1.0, 5.0, 2.0, 6.0, 6.0, 6.0, 100.0, &required_headroom);
+    PetscCall(PicurvAssertBool((PetscBool)!should_trigger, "no stop before warmup completes, even with a measured write"));
+    PetscFunctionReturn(0);
+}
+
 /**
  * @brief Runs the unit-runtime PETSc test binary.
  */
@@ -1810,6 +1862,7 @@ int main(int argc, char **argv)
         {"runtime-walltime-guard-parses-positive-seconds", TestRuntimeWalltimeGuardParsesPositiveSeconds},
         {"runtime-walltime-guard-estimator-helpers", TestRuntimeWalltimeGuardEstimatorHelpers},
         {"runtime-walltime-guard-trigger-decision", TestRuntimeWalltimeGuardTriggerDecision},
+        {"runtime-walltime-guard-reserves-measured-write", TestRuntimeWalltimeGuardReservesMeasuredWrite},
     };
 
     ierr = PetscInitialize(&argc, &argv, NULL, "PICurv runtime-kernel tests");

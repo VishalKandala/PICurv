@@ -2511,6 +2511,8 @@ PetscErrorCode WriteCheckpointBundle(SimCtx *simCtx, const char *reason)
     PetscBool final_exists = PETSC_FALSE;
     PetscInt particle_count = 0;
     PetscMPIInt writer_pid = 0;
+    PetscReal write_start_seconds = 0.0;
+    PetscReal write_elapsed_local = 0.0;
 
     PetscFunctionBeginUser;
     PROFILE_FUNCTION_BEGIN;
@@ -2550,6 +2552,9 @@ PetscErrorCode WriteCheckpointBundle(SimCtx *simCtx, const char *reason)
         PetscFunctionReturn(0);
     }
 
+    // Only a bundle actually written is timed: the skipped and already-committed paths above
+    // return without touching lastCheckpointWriteSeconds, so they never read as a fast write.
+    write_start_seconds = MPI_Wtime();
     if (simCtx->rank == 0) writer_pid = (PetscMPIInt)getpid();
     PetscCallMPI(MPI_Bcast(&writer_pid, 1, MPI_INT, 0, PETSC_COMM_WORLD));
     PetscCall(PetscSNPrintf(temporary_directory, sizeof(temporary_directory),
@@ -2619,9 +2624,15 @@ PetscErrorCode WriteCheckpointBundle(SimCtx *simCtx, const char *reason)
                    "Unable to commit checkpoint '%s': %s", final_directory, strerror(errno));
     }
     PetscCallMPI(MPI_Barrier(PETSC_COMM_WORLD));
+    // The slowest rank's time, as for the step timer, so every rank's walltime guard reserves
+    // the same write.
+    write_elapsed_local = MPI_Wtime() - write_start_seconds;
+    PetscCallMPI(MPI_Allreduce(&write_elapsed_local, &simCtx->lastCheckpointWriteSeconds, 1,
+                               MPIU_REAL, MPI_MAX, PETSC_COMM_WORLD));
     LOG_ALLOW(GLOBAL, LOG_INFO,
-              "Committed checkpoint step %" PetscInt_FMT " at t=%.17g (%s): %s\n",
-              simCtx->step, (double)simCtx->ti, reason, final_directory);
+              "Committed checkpoint step %" PetscInt_FMT " at t=%.17g (%s) in %.1f s: %s\n",
+              simCtx->step, (double)simCtx->ti, reason,
+              (double)simCtx->lastCheckpointWriteSeconds, final_directory);
     PROFILE_FUNCTION_END;
     PetscFunctionReturn(0);
 }

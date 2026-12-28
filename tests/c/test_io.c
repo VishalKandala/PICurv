@@ -92,10 +92,15 @@ static PetscErrorCode TestBoundaryCheckpointsCanBeSkipped(void)
     PetscCall(PetscSNPrintf(path, sizeof(path), "%s/checkpoints/step_000000000001/COMMITTED", tmpdir));
     PetscCall(PetscTestFile(path, 'r', &exists));
     PetscCall(PicurvAssertBool((PetscBool)!exists, "turned-off boundary checkpoints write no bundle"));
+    /* The walltime guard reserves the last measured write; a skipped bundle is not one. */
+    PetscCall(PicurvAssertRealNear(0.0, simCtx->lastCheckpointWriteSeconds, 0.0,
+                                   "a skipped checkpoint records no write time"));
 
     PetscCall(WriteCheckpointBundle(simCtx, "cadence"));
     PetscCall(PetscTestFile(path, 'r', &exists));
     PetscCall(PicurvAssertBool(exists, "a cadence checkpoint is written regardless"));
+    PetscCall(PicurvAssertBool((PetscBool)(simCtx->lastCheckpointWriteSeconds > 0.0),
+                               "a written checkpoint records its write time"));
 
     if (simCtx->rank == 0) PetscCall(PicurvRemoveTempDir(tmpdir));
     PetscCall(PicurvDestroyMinimalContexts(&simCtx, &user));
@@ -711,6 +716,7 @@ static PetscErrorCode TestCheckpointSameStepRewriteIsRejected(void)
     struct stat first_stat;
     struct stat second_stat;
     PetscErrorCode mismatch_ierr = 0;
+    PetscReal first_write_seconds = 0.0;
 
     PetscFunctionBeginUser;
     PetscCall(PicurvCreateMinimalContexts(&simCtx, &user, 4, 4, 4));
@@ -733,10 +739,17 @@ static PetscErrorCode TestCheckpointSameStepRewriteIsRejected(void)
                             "%s/checkpoints/step_000000000001/eulerian/block_0000/Ucat.dat", tmpdir));
     PetscCall(PicurvAssertBool((PetscBool)(stat(payload_path, &first_stat) == 0),
                                "first checkpoint write should produce a Ucat payload"));
+    first_write_seconds = simCtx->lastCheckpointWriteSeconds;
+    PetscCall(PicurvAssertBool((PetscBool)(first_write_seconds > 0.0),
+                               "a committed write records its wall time"));
 
     /* Diverge the in-memory state so a rewrite would be observable in the payload bytes. */
     PetscCall(VecSet(user->Ucat, 99.0));
     PetscCall(WriteCheckpointBundle(simCtx, "cadence"));
+    /* A --continue revalidates its start bundle through this path; that is not a write, so
+     * it must leave the walltime guard's measured write alone. */
+    PetscCall(PicurvAssertBool((PetscBool)(simCtx->lastCheckpointWriteSeconds == first_write_seconds),
+                               "revalidating a committed step leaves the measured write time unchanged"));
 
     PetscCall(PicurvAssertBool((PetscBool)(stat(payload_path, &second_stat) == 0),
                                "repeated checkpoint write should leave the Ucat payload in place"));

@@ -60,14 +60,29 @@ PetscReal RuntimeWalltimeGuardUpdateEWMA(PetscBool has_previous, PetscReal previ
 PetscReal RuntimeWalltimeGuardConservativeEstimate(PetscReal warmup_average_seconds, PetscReal ewma_seconds, PetscReal latest_step_seconds);
 
 /**
- * @brief Compute the required shutdown headroom from timestep estimate and floor.
+ * @brief Margin applied to the last measured checkpoint-bundle write in the walltime-guard headroom.
  *
- * @param[in] min_seconds                   Absolute minimum shutdown headroom.
+ * The guard's own shutdown write is a full bundle, so the time it needs is reserved on top of
+ * the step allowance. Bundle writes of the same size vary between jobs by up to about 2x, so the
+ * running job's own measured write is used, with this margin, rather than a constant. The value
+ * matches the 1.5x-a-measured-write rule for `walltime_guard.min_seconds` in the case-design guidance.
+ */
+#define PICURV_WALLTIME_GUARD_WRITE_MARGIN 1.5
+
+/**
+ * @brief Compute the required shutdown headroom from the timestep estimate, the floor, and the last write.
+ *
+ * The headroom is `max(min_seconds, multiplier * conservative_estimate_seconds)` plus
+ * `PICURV_WALLTIME_GUARD_WRITE_MARGIN * checkpoint_write_seconds`. A non-positive
+ * @p checkpoint_write_seconds means no write has been measured yet and reserves nothing.
+ *
+ * @param[in] min_seconds                   Absolute minimum headroom for the step allowance.
  * @param[in] multiplier                    Safety multiplier applied to the timestep estimate.
  * @param[in] conservative_estimate_seconds Conservative timestep estimate in seconds.
+ * @param[in] checkpoint_write_seconds      Last measured checkpoint-bundle write in seconds (0 if none).
  * @return PetscReal Required headroom in seconds.
  */
-PetscReal RuntimeWalltimeGuardRequiredHeadroom(PetscReal min_seconds, PetscReal multiplier, PetscReal conservative_estimate_seconds);
+PetscReal RuntimeWalltimeGuardRequiredHeadroom(PetscReal min_seconds, PetscReal multiplier, PetscReal conservative_estimate_seconds, PetscReal checkpoint_write_seconds);
 
 /**
  * @brief Decide whether the runtime walltime guard should stop before another step.
@@ -75,15 +90,16 @@ PetscReal RuntimeWalltimeGuardRequiredHeadroom(PetscReal min_seconds, PetscReal 
  * @param[in]  completed_steps                Number of completed timesteps observed so far.
  * @param[in]  warmup_steps                   Minimum completed timesteps required before guarding.
  * @param[in]  remaining_seconds              Remaining walltime in seconds.
- * @param[in]  min_seconds                    Absolute minimum shutdown headroom.
+ * @param[in]  min_seconds                    Absolute minimum headroom for the step allowance.
  * @param[in]  multiplier                     Safety multiplier applied to timestep estimate.
  * @param[in]  warmup_average_seconds         Average duration across warmup steps.
  * @param[in]  ewma_seconds                   Current EWMA duration estimate.
  * @param[in]  latest_step_seconds            Latest completed timestep duration.
+ * @param[in]  checkpoint_write_seconds       Last measured checkpoint-bundle write in seconds (0 if none).
  * @param[out] required_headroom_seconds_out  Computed required headroom in seconds.
  * @return PetscBool `PETSC_TRUE` when shutdown should be requested.
  */
-PetscBool RuntimeWalltimeGuardShouldTrigger(PetscInt completed_steps, PetscInt warmup_steps, PetscReal remaining_seconds, PetscReal min_seconds, PetscReal multiplier, PetscReal warmup_average_seconds, PetscReal ewma_seconds, PetscReal latest_step_seconds, PetscReal *required_headroom_seconds_out);
+PetscBool RuntimeWalltimeGuardShouldTrigger(PetscInt completed_steps, PetscInt warmup_steps, PetscReal remaining_seconds, PetscReal min_seconds, PetscReal multiplier, PetscReal warmup_average_seconds, PetscReal ewma_seconds, PetscReal latest_step_seconds, PetscReal checkpoint_write_seconds, PetscReal *required_headroom_seconds_out);
 
 /**
  * @brief Copies the current time step's solution fields into history vectors
