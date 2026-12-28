@@ -17415,9 +17415,14 @@ def generate_solver_control_file(run_dir, run_id, configs, num_procs, monitor_fi
                 "Restart data was not materialized in the canonical run input: "
                 f"expected {expected_restart}, got {restart_source_dir}."
             )
+    # configs["statistics_state"] is None when --statistics-state was not given: a
+    # continuation carries its windows by default and a branch resets them.
+    statistics_state = configs.get("statistics_state")
     if continue_mode:
         control_lines.append("-continue_mode true")
-    elif str(configs.get("statistics_state", "reset")).lower() == "carry":
+        if str(statistics_state or "carry").lower() == "reset":
+            control_lines.append("-field_statistics_continue false")
+    elif str(statistics_state or "reset").lower() == "carry":
         control_lines.append("-field_statistics_continue true")
 
     # Emitted last, and always: PETSc takes the final occurrence of an option, so a
@@ -20775,7 +20780,7 @@ def run_workflow(args):
             'solver': read_yaml_file(args.solver), 'solver_path': os.path.abspath(args.solver),
             'monitor': read_yaml_file(args.monitor), 'monitor_path': os.path.abspath(args.monitor),
             'walltime_guard_policy': walltime_guard_policy,
-            'statistics_state': getattr(args, "statistics_state", None) or "reset",
+            'statistics_state': getattr(args, "statistics_state", None),
             'decomposition': getattr(args, "decomposition", None),
             'cluster_cfg': cluster_cfg if cluster_mode else None,
         }
@@ -20966,7 +20971,9 @@ def run_workflow(args):
         solver_args = build_petsc_diagnostics_args(configs["monitor"], run_dir, "Solver") + ["-control_file", control_file]
         if source_grid_inputs is not None:
             warn_on_restart_grid_change(source_grid_inputs, restart_grid_inputs(run_dir, configs["case"]))
-        carries_statistics = is_continue or str(configs.get("statistics_state", "reset")).lower() == "carry"
+        statistics_state = configs.get("statistics_state")
+        carries_statistics = (str(statistics_state or "carry").lower() == "carry" if is_continue
+                              else str(statistics_state or "reset").lower() == "carry")
         if carries_statistics and normalize_field_statistics_config(configs["monitor"])["enabled"]:
             refusal = check_restart_continuation(solver_exe, solver_args, run_dir,
                                                  config_search_anchor=configs["case_path"])

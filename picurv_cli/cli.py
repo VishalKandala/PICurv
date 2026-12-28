@@ -105,7 +105,8 @@ def _add_run_parser(subparsers):
         default=None,
         help="For a branched restart with field statistics enabled, this is required:\n"
              "'reset' discards the parent's accumulated windows, 'carry' resumes compatible\n"
-             "saved window state. Ignored when field statistics are disabled.",
+             "saved window state. With --continue the default is 'carry'; 'reset' starts\n"
+             "every window over. Ignored when field statistics are disabled.",
     )
     solver_group.add_argument(
         "--require-precomputed",

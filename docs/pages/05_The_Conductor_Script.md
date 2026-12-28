@@ -441,7 +441,7 @@ for recipe compatibility and @ref 04_Visualization_Tutorial for opening the resu
 
 Graceful shutdown note:
 
-- generated Slurm solver jobs enable a runtime walltime guard by default; after 10 completed warmup steps, PICurv estimates timestep cost and requests the same graceful final-write path before remaining walltime gets too tight.
+- generated Slurm solver jobs enable a runtime walltime guard by default; after 10 completed warmup steps, PICurv estimates timestep cost, reserves the job's last measured checkpoint write, and requests the same graceful final-write path before remaining walltime gets too tight.
 - if `cluster.yml -> execution.sbatch_passthrough.signal` requests an early warning signal, PICurv also traps `SIGUSR1`, `SIGTERM`, and `SIGINT`, then writes one last snapshot at the next safe checkpoint even when the normal recording interval has not been reached.
 - tune the automatic estimator in `cluster.yml -> execution.walltime_guard`; keep `execution.sbatch_passthrough.signal` as fallback protection for preemption/manual termination or jobs that may not reach the warmup window.
 - use `signal: "USR1@300"` for `srun`-launched jobs, or `signal: "B:USR1@300"` plus `exec mpirun ...` for direct `mpirun` batch launches.
@@ -747,7 +747,7 @@ above is hand-written and complements it; this section is the exhaustive referen
 - restart and asset selection:
   - `--restart-from <run-dir|latest>` (alias `--from`; `latest` picks the newest
     compatible workspace run)
-  - `--statistics-state {reset,carry}` (branched restart only; entries at
+  - `--statistics-state {reset,carry}` (required for a branch with field statistics; with `--continue`, `reset` starts the windows over; entries at
     @ref p52_cap_restart_stats_sec)
   - `--require-precomputed` (refuse to build a missing or stale workspace asset)
   - `--fetch-missing` (try the configured storage profile before rebuilding one)

@@ -1126,6 +1126,7 @@ typedef struct SimCtx {
     PetscBool runtimeMemoryLogHasPrevious;           /**< True after the first process-memory sample. */
     PetscReal runtimeMemoryLogPreviousProcessMB;     /**< Previous local process memory sample in MB. */
     PetscReal lastStepWallSeconds;                   /**< Slowest rank's wall time of the last completed step (0 before one). */
+    PetscReal lastCheckpointWriteSeconds;            /**< Slowest rank's wall time of the last checkpoint bundle actually written (0 before one); the walltime guard reserves it. */
     //================ Group 12: Post-Processing =================================================
     char      PostprocessingControlFile[PETSC_MAX_PATH_LEN];
     PostProcessParams *pps;

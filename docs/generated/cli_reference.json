@@ -733,7 +733,7 @@
             "flags": [
               "--statistics-state"
             ],
-            "help": "For a branched restart with field statistics enabled, this is required:\n'reset' discards the parent's accumulated windows, 'carry' resumes compatible\nsaved window state. Ignored when field statistics are disabled.",
+            "help": "For a branched restart with field statistics enabled, this is required:\n'reset' discards the parent's accumulated windows, 'carry' resumes compatible\nsaved window state. With --continue the default is 'carry'; 'reset' starts\nevery window over. Ignored when field statistics are disabled.",
             "is_flag": false,
             "nargs": null,
             "required": false

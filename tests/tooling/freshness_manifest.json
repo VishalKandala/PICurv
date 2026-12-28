@@ -21,7 +21,7 @@
         "36_Cluster_Run_Guide",
         "37_Sweep_Studies_Guide"
       ],
-      "attested_digest": "sha256:28f24e913b5029fc082e41207a7eaf262ec95d3bd07362feeda74610740505c5",
+      "attested_digest": "sha256:ac4f315840ae3477061a5f7543142e2d2eacd3b3a0c95b08e98b8de57aa2fa5f",
       "note": "Normalized argparse structure, so a comment or docstring change in cli.py does not fire this fingerprint."
     },
     {
@@ -131,7 +131,7 @@
         "39_Common_Fatal_Errors",
         "09_Monitor_Reference"
       ],
-      "attested_digest": "sha256:ba1e0bba9615912014f9fe537a8ba6bfe7d3945841f95437c691ede739b6e876",
+      "attested_digest": "sha256:7a298d95952e8591e922226ec5b24757e1f69fed6d7752f6a749cd2c10359356",
       "enforcement": "blocking",
       "promotion_reason": "The guard decides whether a directory is recursively deleted. A change to either side of it must be reviewed against the documented contract before the site can certify."
     },

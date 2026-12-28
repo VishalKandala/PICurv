@@ -62,6 +62,13 @@ effective bounds, sample count, total weight, represented physical time,
 schedule position, last accepted event and time, resolved definition hash, and
 restart lineage.
 
+A window is identified by its name, not by its position in the list. A continued run
+picks up each saved window under its name, so windows may be reordered, and a window
+can be added when a run is continued: one the checkpoint does not hold starts fresh,
+`pending` with no samples, and becomes `active` at the first state it accepts after the
+continue step. A window declared at staging for a later start stays `pending` until
+then. A saved window cannot be dropped from a continued run (@ref p58_checkpoint_sec).
+
 @subsection p58_cadence_sub 2.1 Cadence
 
 Exactly one cadence is selected per window.
@@ -393,12 +400,20 @@ while still reporting a plausible sample count.
 
 Restart rules:
 
-- `--continue` resumes in place and continues a window when its hash matches, with
-  a permitted `end_time` extension checked separately.
+- `--continue` resumes in place and continues each saved window when its hash matches,
+  with a permitted `end_time` extension checked separately. `--continue
+  --statistics-state reset` starts every window over instead; the bundle at the continue
+  step is not rewritten, so it keeps the earlier state until the next checkpoint.
 - `--restart-from` continues statistics only when the physical case identity and
   the definition hash both still match and continuation was explicitly requested.
   Otherwise the flow may restart while statistics reset under a new window name.
-- Missing state for a requested continuation is fatal; it is never silently zeroed.
+- Saved windows are matched to configured windows by name. A configured window the
+  checkpoint does not hold starts fresh, with a warning naming it; it claims no samples,
+  so no average is reported over samples it lacks. This includes a checkpoint written
+  with no window at all.
+- A saved window the continuing run no longer configures is fatal, and so is a rename,
+  which leaves the old name unconfigured; `--statistics-state reset` starts over
+  instead. Missing state for a saved window is fatal; it is never silently zeroed.
 - A hash mismatch is fatal, naming the window and the first differing property.
 - A different MPI rank count is permitted, because statistics payloads use the
   same natural ordering Eulerian payloads do.
@@ -630,7 +645,7 @@ the map from behaviour to test is recorded here.
 | Storage shape, accumulation, covariances, fixed and moving masks, derived quantities, spatial means | `tests/c/test_statistics_accumulator.c` |
 | Cell, node, and face layouts; periodic duplicate-plane handling; fluid-mask threshold | `tests/c/test_statistics_target.c` |
 | Control resolution, malformed configuration, console cadence independence | `tests/c/test_statistics_config.c` |
-| Checkpoint round trip, continuation guards, payload validation, absence when disabled | `tests/c/test_io.c` |
+| Checkpoint round trip, continuation guards, payload validation, absence when disabled, restore by window name | `tests/c/test_io.c` |
 | Console snapshot gate and content, silence when disabled, startup banner in every state | `tests/c/test_logging.c` |
 | End-to-end accumulation and derived output, silence below `LOG_INFO`, equivalence across a changed MPI rank count | `tests/smoke/run_smoke.sh` |
 

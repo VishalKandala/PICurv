@@ -1,0 +1,1 @@
+- EXPERIMENTAL: the walltime guard adds 1.5 times the job's last measured checkpoint-bundle write to its stop headroom, so its own final write is reserved; before any write is measured (a `--continue` job until its first cadence write) the headroom is unchanged (#54).

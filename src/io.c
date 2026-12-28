@@ -1468,7 +1468,7 @@ PetscErrorCode ReadSimulationFields(UserCtx *user,PetscInt ti)
 }
 
 
-/** @brief Restore one window's scalar bookkeeping from a validated manifest. */
+/** @brief Restore one window's scalar bookkeeping from a validated manifest; @p window is its index in the checkpoint. */
 static PetscErrorCode ReadStatisticsWindowState(PetscOptions options, PetscInt window,
                                                 const char *metadata_path, PetscReal checkpoint_time,
                                                 PetscReal step_size, ExecutionMode exec_mode,
@@ -1504,8 +1504,7 @@ static PetscErrorCode ReadStatisticsWindowState(PetscOptions options, PetscInt w
                metadata_path, window);
     PetscCall(PetscStrcmp(saved_name, state->definition.name, &name_matches));
     PetscCheck(name_matches, PETSC_COMM_WORLD, PETSC_ERR_ARG_INCOMP,
-               "Statistics window %" PetscInt_FMT " is '%s' in the checkpoint but '%s' in this run. "
-               "Window order and names must match to continue.",
+               "Statistics window %" PetscInt_FMT " is '%s' in the checkpoint but was matched to '%s' in this run.",
                window, saved_name, state->definition.name);
 
     PetscCall(PetscSNPrintf(option_name, sizeof(option_name),
@@ -1609,6 +1608,8 @@ PetscErrorCode RestoreFieldStatisticsState(SimCtx *simCtx, PetscInt ti)
     char metadata_path[PETSC_MAX_PATH_LEN];
     const char *source_path = NULL;
     PetscInt saved_window_count = 0;
+    PetscInt *saved_index = NULL;
+    PetscInt fresh_count = 0;
     PetscReal checkpoint_time = 0.0;
     PetscBool found = PETSC_FALSE;
 
@@ -1646,25 +1647,63 @@ PetscErrorCode RestoreFieldStatisticsState(SimCtx *simCtx, PetscInt ti)
     PetscCall(PetscOptionsInsertFile(PETSC_COMM_WORLD, options, metadata_path, PETSC_TRUE));
     PetscCall(PetscOptionsGetInt(options, NULL, "-checkpoint_statistics_window_count",
                                  &saved_window_count, &found));
-    /* Missing state for a requested continuation is fatal and never silently
-     * zeroed: resuming from zero would report a converged average built from a
-     * fraction of the samples its metadata claims. */
-    PetscCheck(found && saved_window_count == simCtx->fieldStatisticsWindowCount,
-               PETSC_COMM_WORLD, PETSC_ERR_ARG_INCOMP,
-               "Statistics continuation requested, but checkpoint '%s' holds %" PetscInt_FMT
-               " window(s) and this run configures %" PetscInt_FMT ".",
-               checkpoint_directory, found ? saved_window_count : 0,
-               simCtx->fieldStatisticsWindowCount);
+    /* A bundle that does not say how many windows it holds cannot be told apart from a
+     * damaged one, so it is fatal rather than read as "no windows". */
+    PetscCheck(found, PETSC_COMM_WORLD, PETSC_ERR_FILE_UNEXPECTED,
+               "Statistics continuation requested, but '%s' records no statistics window count.",
+               metadata_path);
+
+    /* Saved windows are matched to configured ones by name, the window's identity (page 58
+     * section 6), so the configured order may change. A configured window the checkpoint does
+     * not hold has no saved samples and starts fresh; its metadata then claims none, so no
+     * average is reported over samples it lacks. A saved window this run no longer configures
+     * is refused: continuing would silently stop carrying state the checkpoint holds. */
+    PetscCall(PetscMalloc1((size_t)simCtx->fieldStatisticsWindowCount, &saved_index));
+    for (PetscInt window = 0; window < simCtx->fieldStatisticsWindowCount; ++window) saved_index[window] = -1;
+    for (PetscInt saved = 0; saved < saved_window_count; ++saved) {
+        char option_name[128];
+        char saved_name[PICURV_WINDOW_NAME_LENGTH] = "";
+        PetscInt configured = -1;
+
+        PetscCall(PetscSNPrintf(option_name, sizeof(option_name),
+                                "-checkpoint_statistics_window_%" PetscInt_FMT "_name", saved));
+        PetscCall(PetscOptionsGetString(options, NULL, option_name, saved_name, sizeof(saved_name), &found));
+        PetscCheck(found, PETSC_COMM_WORLD, PETSC_ERR_FILE_UNEXPECTED,
+                   "Statistics continuation requested, but '%s' records no name for window %" PetscInt_FMT ".",
+                   metadata_path, saved);
+        for (PetscInt window = 0; window < simCtx->fieldStatisticsWindowCount && configured < 0; ++window) {
+            if (!strcmp(saved_name, simCtx->fieldStatisticsWindows[window].definition.name)) configured = window;
+        }
+        PetscCheck(configured >= 0, PETSC_COMM_WORLD, PETSC_ERR_ARG_INCOMP,
+                   "Statistics window '%s' is in checkpoint '%s' but not in this run's configuration. "
+                   "Keep it configured to continue it, or pass --statistics-state reset to start every window over.",
+                   saved_name, checkpoint_directory);
+        saved_index[configured] = saved;
+    }
 
     for (PetscInt window = 0; window < simCtx->fieldStatisticsWindowCount; ++window) {
-        PetscCall(ReadStatisticsWindowState(options, window, metadata_path, checkpoint_time,
-                                            simCtx->dt, simCtx->exec_mode,
-                                            &simCtx->fieldStatisticsWindows[window]));
+        PicurvWindow *state = &simCtx->fieldStatisticsWindows[window];
+
+        if (saved_index[window] >= 0) {
+            PetscCall(ReadStatisticsWindowState(options, saved_index[window], metadata_path, checkpoint_time,
+                                                simCtx->dt, simCtx->exec_mode, state));
+        } else {
+            /* Reset explicitly: the post-processor restores into the same windows once per
+             * source step, so a window absent from this bundle may still hold an earlier
+             * bundle's state. The definition is copied out first because the reset zeroes
+             * the window that holds it. */
+            const PicurvWindowDefinition definition = state->definition;
+
+            PetscCall(PicurvWindowInit(state, &definition));
+            ++fresh_count;
+        }
     }
     PetscCall(PetscOptionsDestroy(&options));
     if (!user) {
-        LOG_ALLOW(GLOBAL, LOG_INFO, "Statistics continuation check passed: %" PetscInt_FMT " window(s) can continue from '%s'.\n",
-                  simCtx->fieldStatisticsWindowCount, checkpoint_directory);
+        LOG_ALLOW(GLOBAL, LOG_INFO, "Statistics continuation check passed: %" PetscInt_FMT " window(s) can continue "
+                  "and %" PetscInt_FMT " start fresh from '%s'.\n",
+                  simCtx->fieldStatisticsWindowCount - fresh_count, fresh_count, checkpoint_directory);
+        PetscCall(PetscFree(saved_index));
         PROFILE_FUNCTION_END;
         PetscFunctionReturn(0);
     }
@@ -1677,11 +1716,22 @@ PetscErrorCode RestoreFieldStatisticsState(SimCtx *simCtx, PetscInt ti)
             const PicurvWindowStorage *storage = &user[block].fieldStatisticsStorage[window];
             PetscInt payload_count = 0;
 
-            PetscCall(FormatStatisticsPath(checkpoint_directory, window, block, NULL,
+            PetscCall(PicurvWindowStoragePayloadCount(storage, &payload_count));
+            if (saved_index[window] < 0) {
+                /* A fresh window's accumulators start at zero, as its reset scalars do. */
+                for (PetscInt index = 0; index < payload_count; ++index) {
+                    PicurvStatisticsPayload payload;
+
+                    PetscCall(PicurvWindowStoragePayload(&user[block], definition, storage, index, &payload));
+                    PetscCall(VecZeroEntries(payload.vec));
+                }
+                continue;
+            }
+            /* Payloads live under the window's index in the checkpoint, not in this run. */
+            PetscCall(FormatStatisticsPath(checkpoint_directory, saved_index[window], block, NULL,
                                            simCtx->_io_context_buffer,
                                            sizeof(simCtx->_io_context_buffer)));
             simCtx->current_io_directory = simCtx->_io_context_buffer;
-            PetscCall(PicurvWindowStoragePayloadCount(storage, &payload_count));
             for (PetscInt index = 0; index < payload_count; ++index) {
                 PicurvStatisticsPayload payload;
 
@@ -1695,6 +1745,12 @@ PetscErrorCode RestoreFieldStatisticsState(SimCtx *simCtx, PetscInt ti)
     for (PetscInt window = 0; window < simCtx->fieldStatisticsWindowCount; ++window) {
         const PicurvWindow *state = &simCtx->fieldStatisticsWindows[window];
 
+        if (saved_index[window] < 0) {
+            LOG_ALLOW(GLOBAL, LOG_WARNING,
+                      "Statistics window '%s' is not in checkpoint '%s' and starts fresh.\n",
+                      state->definition.name, checkpoint_directory);
+            continue;
+        }
         LOG_ALLOW(GLOBAL, LOG_INFO,
                   "Statistics window '%s' continued from '%s': state %s, %" PetscInt_FMT " sample(s), "
                   "total weight %.6g, represented time %.6g, restart segment %" PetscInt_FMT ".\n",
@@ -1703,6 +1759,7 @@ PetscErrorCode RestoreFieldStatisticsState(SimCtx *simCtx, PetscInt ti)
                   (double)state->total_weight, (double)state->represented_time,
                   state->restart_count);
     }
+    PetscCall(PetscFree(saved_index));
     PROFILE_FUNCTION_END;
     PetscFunctionReturn(0);
 }
@@ -2511,6 +2568,8 @@ PetscErrorCode WriteCheckpointBundle(SimCtx *simCtx, const char *reason)
     PetscBool final_exists = PETSC_FALSE;
     PetscInt particle_count = 0;
     PetscMPIInt writer_pid = 0;
+    PetscReal write_start_seconds = 0.0;
+    PetscReal write_elapsed_local = 0.0;
 
     PetscFunctionBeginUser;
     PROFILE_FUNCTION_BEGIN;
@@ -2550,6 +2609,9 @@ PetscErrorCode WriteCheckpointBundle(SimCtx *simCtx, const char *reason)
         PetscFunctionReturn(0);
     }
 
+    // Only a bundle actually written is timed: the skipped and already-committed paths above
+    // return without touching lastCheckpointWriteSeconds, so they never read as a fast write.
+    write_start_seconds = MPI_Wtime();
     if (simCtx->rank == 0) writer_pid = (PetscMPIInt)getpid();
     PetscCallMPI(MPI_Bcast(&writer_pid, 1, MPI_INT, 0, PETSC_COMM_WORLD));
     PetscCall(PetscSNPrintf(temporary_directory, sizeof(temporary_directory),
@@ -2619,9 +2681,15 @@ PetscErrorCode WriteCheckpointBundle(SimCtx *simCtx, const char *reason)
                    "Unable to commit checkpoint '%s': %s", final_directory, strerror(errno));
     }
     PetscCallMPI(MPI_Barrier(PETSC_COMM_WORLD));
+    // The slowest rank's time, as for the step timer, so every rank's walltime guard reserves
+    // the same write.
+    write_elapsed_local = MPI_Wtime() - write_start_seconds;
+    PetscCallMPI(MPI_Allreduce(&write_elapsed_local, &simCtx->lastCheckpointWriteSeconds, 1,
+                               MPIU_REAL, MPI_MAX, PETSC_COMM_WORLD));
     LOG_ALLOW(GLOBAL, LOG_INFO,
-              "Committed checkpoint step %" PetscInt_FMT " at t=%.17g (%s): %s\n",
-              simCtx->step, (double)simCtx->ti, reason, final_directory);
+              "Committed checkpoint step %" PetscInt_FMT " at t=%.17g (%s) in %.1f s: %s\n",
+              simCtx->step, (double)simCtx->ti, reason,
+              (double)simCtx->lastCheckpointWriteSeconds, final_directory);
     PROFILE_FUNCTION_END;
     PetscFunctionReturn(0);
 }

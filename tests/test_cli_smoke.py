@@ -7293,6 +7293,66 @@ def test_continue_mode_sets_continue_mode_flag(tmp_path):
     assert "-continue_mode true" in content
 
 
+@pytest.mark.parametrize("continue_mode, statistics_state, expected", [
+    (True, None, None),
+    (True, "carry", None),
+    (True, "reset", "-field_statistics_continue false"),
+    (False, None, None),
+    (False, "reset", None),
+    (False, "carry", "-field_statistics_continue true"),
+])
+def test_statistics_state_reaches_the_solver_on_continue_and_branch(tmp_path, continue_mode,
+                                                                     statistics_state, expected):
+    """!
+    @brief Test that --statistics-state is honoured by --continue as well as by a branch.
+    @details A continuation carries its windows unless reset is asked for, so only an explicit
+             reset emits `-field_statistics_continue false` after `-continue_mode true` (the
+             solver lets that option override the continue default). A branch resets unless
+             carry is asked for. Without the reset flag on continue, `--statistics-state reset`
+             would be accepted and silently ignored.
+    @param[in] tmp_path Pytest temporary-directory fixture supplied to the function.
+    @param[in] continue_mode Whether the control file is for an in-place continuation.
+    @param[in] statistics_state Value of --statistics-state, or None when it was not given.
+    @param[in] expected The `-field_statistics_continue` line expected, or None for none.
+    """
+    valid = FIXTURES / "valid"
+    picurv = load_picurv_module()
+    case_cfg = picurv.read_yaml_file(str(valid / "case.yml"))
+    solver_cfg = picurv.read_yaml_file(str(valid / "solver.yml"))
+    monitor_cfg = picurv.read_yaml_file(str(valid / "monitor.yml"))
+
+    run_dir = tmp_path / "my_run"
+    (run_dir / "config").mkdir(parents=True)
+    source_files = {
+        "Case": str(valid / "case.yml"),
+        "Solver": str(valid / "solver.yml"),
+        "Monitor": str(valid / "monitor.yml"),
+    }
+    monitor_files = picurv.prepare_monitor_files(str(run_dir), "demo_run", monitor_cfg, source_files)
+    control_file = picurv.generate_solver_control_file(
+        str(run_dir),
+        "demo_run",
+        {
+            "case": case_cfg,
+            "case_path": str(valid / "case.yml"),
+            "solver": solver_cfg,
+            "solver_path": str(valid / "solver.yml"),
+            "monitor": monitor_cfg,
+            "monitor_path": str(valid / "monitor.yml"),
+            "statistics_state": statistics_state,
+        },
+        1,
+        monitor_files,
+        continue_mode=continue_mode,
+    )
+
+    lines = Path(control_file).read_text(encoding="utf-8").splitlines()
+    emitted = [line for line in lines if line.startswith("-field_statistics_continue")]
+    assert emitted == ([expected] if expected else [])
+    if continue_mode:
+        assert lines.index("-continue_mode true") < (lines.index(expected) if expected else len(lines))
+
+
 def test_restart_from_and_continue_mutually_exclusive(tmp_path):
     """!
     @brief Test that --restart-from and --continue together raise an error.

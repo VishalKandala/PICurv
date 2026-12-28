@@ -627,16 +627,17 @@ they continue have not yet been compared against a turbulent reference profile.
 
 @anchor p52_cap_restart_stats_reset
 
-**Identity.** `picurv run --solve --restart-from ... --statistics-state reset`.
+**Identity.** `picurv run --solve --restart-from ... --statistics-state reset`, or
+`picurv run --solve --continue --run-dir ... --statistics-state reset`.
 
-**What it does.** Starts field-statistics accumulators empty in the new branched run;
-the checkpoint still seeds physical fields.
+**What it does.** Starts field-statistics accumulators empty in the new branched run, or in
+the continued run from its continue step; the checkpoint still seeds physical fields.
 
 **When to choose it.** Use `reset` for a changed case, a new measurement window, or
 whenever the new run should stand alone statistically. It is safer than `carry` when
 solver or monitoring definitions changed.
 
-Neither value is a default. Branching a run with `field_statistics.enabled: true` and
+Neither value is a default for a branch. Branching a run with `field_statistics.enabled: true` and
 no `--statistics-state` is refused, because guessing is wrong in both directions:
 resetting silently reports a shorter average than the user expects, and carrying
 averages two trajectories together. With field statistics disabled there is nothing to
@@ -644,12 +645,15 @@ decide and the flag stays optional.
 
 **Parameters it owns.** None.
 
-**Interactions.** Applies to a new run created with `--restart-from`; in-place
-`--continue` already continues the same run state. It does not change checkpoint
-selection or Eulerian restart authority.
+**Interactions.** On a branch it is one of the two required choices. On `--continue`, which
+carries windows by default, it is the way to start them over; the checkpoint at the
+continue step is not rewritten, so it still holds the earlier window state until the next
+checkpoint. It does not change checkpoint selection or Eulerian restart authority.
 
-**Diagnostics.** The generated control omits `-field_statistics_continue true`, and
-the new run's active configuration records `statistics_state: reset`.
+**Diagnostics.** On a branch the generated control omits `-field_statistics_continue true`,
+and the new run's active configuration records `statistics_state: reset`. On `--continue`
+the control writes `-field_statistics_continue false` after `-continue_mode true`, and the
+staging continuation check is skipped.
 
 **Evidence.** Unit verified — `tests/test_workspace_lifecycle.py` exercises the CLI
 choice and generated run control surface. Analytically verified - `field-statistics-tgv3d-2026-09-21`: a TGV3D run
@@ -682,13 +686,14 @@ can make the requested state unusable.
 **Diagnostics.** The generated control contains the continue flag. Before the run is
 launched or submitted, staging runs the simulator once on one rank with
 `-restart_check_only`: it reads the run's control file and the source checkpoint's
-manifest and applies every window check a restart applies (count, names and order,
-definition hash, lifecycle state, end-time rules), building no grid, so it takes about a
+manifest and applies every window check a restart applies (each saved window still
+configured, matched by name; definition hash, lifecycle state, end-time rules), building no grid, so it takes about a
 second on a login node at any production rank count. A refusal names the window and the
 changed property, such as `mask changed`, and nothing is queued; staging is undone, so a
 refused branch leaves no run directory and a refused `--continue` leaves the run's
 configuration, manifest and locks as they were. `--continue` runs the same check, since it
-carries windows by default. The check is given 120 seconds; one still running then is
+carries windows by default; a window configured now but absent from the checkpoint is not
+a refusal, and starts fresh (@ref p58_checkpoint_sec). The check is given 120 seconds; one still running then is
 treated as stuck rather than slow, staging is undone in the same way, and the refusal names
 MPI initialisation on the submit host as the likely cause. A one-rank launch on a cluster
 login node can hang there probing a network transport the node cannot open; a

@@ -220,10 +220,13 @@ PetscReal RuntimeWalltimeGuardConservativeEstimate(PetscReal warmup_average_seco
  *          the matching public header declaration.
  * @see RuntimeWalltimeGuardRequiredHeadroom()
  */
-PetscReal RuntimeWalltimeGuardRequiredHeadroom(PetscReal min_seconds, PetscReal multiplier, PetscReal conservative_estimate_seconds)
+PetscReal RuntimeWalltimeGuardRequiredHeadroom(PetscReal min_seconds, PetscReal multiplier, PetscReal conservative_estimate_seconds, PetscReal checkpoint_write_seconds)
 {
     PROFILE_HELPER_BEGIN;
-    const PetscReal headroom = PetscMax(min_seconds, multiplier * conservative_estimate_seconds);
+    /* The shutdown write follows whatever step allowance is left, so its reserve is added
+     * outside the floor: a floor sized for steps does not also cover a minutes-long write. */
+    const PetscReal write_reserve = PICURV_WALLTIME_GUARD_WRITE_MARGIN * PetscMax(checkpoint_write_seconds, 0.0);
+    const PetscReal headroom = PetscMax(min_seconds, multiplier * conservative_estimate_seconds) + write_reserve;
     PROFILE_HELPER_END;
     return headroom;
 }
@@ -234,7 +237,7 @@ PetscReal RuntimeWalltimeGuardRequiredHeadroom(PetscReal min_seconds, PetscReal 
  *          the matching public header declaration.
  * @see RuntimeWalltimeGuardShouldTrigger()
  */
-PetscBool RuntimeWalltimeGuardShouldTrigger(PetscInt completed_steps, PetscInt warmup_steps, PetscReal remaining_seconds, PetscReal min_seconds, PetscReal multiplier, PetscReal warmup_average_seconds, PetscReal ewma_seconds, PetscReal latest_step_seconds, PetscReal *required_headroom_seconds_out)
+PetscBool RuntimeWalltimeGuardShouldTrigger(PetscInt completed_steps, PetscInt warmup_steps, PetscReal remaining_seconds, PetscReal min_seconds, PetscReal multiplier, PetscReal warmup_average_seconds, PetscReal ewma_seconds, PetscReal latest_step_seconds, PetscReal checkpoint_write_seconds, PetscReal *required_headroom_seconds_out)
 {
     PROFILE_HELPER_BEGIN;
     PetscReal conservative_estimate = 0.0;
@@ -244,7 +247,7 @@ PetscBool RuntimeWalltimeGuardShouldTrigger(PetscInt completed_steps, PetscInt w
     if (completed_steps < warmup_steps) { PROFILE_HELPER_END; return PETSC_FALSE; }
 
     conservative_estimate = RuntimeWalltimeGuardConservativeEstimate(warmup_average_seconds, ewma_seconds, latest_step_seconds);
-    required_headroom     = RuntimeWalltimeGuardRequiredHeadroom(min_seconds, multiplier, conservative_estimate);
+    required_headroom     = RuntimeWalltimeGuardRequiredHeadroom(min_seconds, multiplier, conservative_estimate, checkpoint_write_seconds);
     if (required_headroom_seconds_out) *required_headroom_seconds_out = required_headroom;
     PROFILE_HELPER_END;
     return (PetscBool)(remaining_seconds <= required_headroom);
@@ -315,6 +318,7 @@ static PetscErrorCode MaybeRequestRuntimeWalltimeGuardShutdown(SimCtx *simCtx, c
             simCtx->walltimeGuardWarmupAverageSeconds,
             simCtx->walltimeGuardEWMASeconds,
             simCtx->walltimeGuardLatestStepSeconds,
+            simCtx->lastCheckpointWriteSeconds,
             &required_headroom)) {
         PROFILE_FUNCTION_END;
         PetscFunctionReturn(0);
@@ -325,7 +329,7 @@ static PetscErrorCode MaybeRequestRuntimeWalltimeGuardShutdown(SimCtx *simCtx, c
         GLOBAL,
         LOG_WARNING,
         "[T=%.4f, Step=%" PetscInt_FMT "] AUTO_WALLTIME_GUARD requested at %s: remaining walltime %.1f s <= required headroom %.1f s "
-        "(warmup avg %.1f s, ewma %.1f s, latest %.1f s).\n",
+        "(warmup avg %.1f s, ewma %.1f s, latest %.1f s, last checkpoint write %.1f s x %.1f reserved).\n",
         simCtx->ti,
         simCtx->step,
         checkpoint_name,
@@ -333,7 +337,9 @@ static PetscErrorCode MaybeRequestRuntimeWalltimeGuardShutdown(SimCtx *simCtx, c
         (double)required_headroom,
         (double)simCtx->walltimeGuardWarmupAverageSeconds,
         (double)simCtx->walltimeGuardEWMASeconds,
-        (double)simCtx->walltimeGuardLatestStepSeconds
+        (double)simCtx->walltimeGuardLatestStepSeconds,
+        (double)simCtx->lastCheckpointWriteSeconds,
+        (double)PICURV_WALLTIME_GUARD_WRITE_MARGIN
     );
 
     PROFILE_FUNCTION_END;

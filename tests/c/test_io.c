@@ -92,10 +92,15 @@ static PetscErrorCode TestBoundaryCheckpointsCanBeSkipped(void)
     PetscCall(PetscSNPrintf(path, sizeof(path), "%s/checkpoints/step_000000000001/COMMITTED", tmpdir));
     PetscCall(PetscTestFile(path, 'r', &exists));
     PetscCall(PicurvAssertBool((PetscBool)!exists, "turned-off boundary checkpoints write no bundle"));
+    /* The walltime guard reserves the last measured write; a skipped bundle is not one. */
+    PetscCall(PicurvAssertRealNear(0.0, simCtx->lastCheckpointWriteSeconds, 0.0,
+                                   "a skipped checkpoint records no write time"));
 
     PetscCall(WriteCheckpointBundle(simCtx, "cadence"));
     PetscCall(PetscTestFile(path, 'r', &exists));
     PetscCall(PicurvAssertBool(exists, "a cadence checkpoint is written regardless"));
+    PetscCall(PicurvAssertBool((PetscBool)(simCtx->lastCheckpointWriteSeconds > 0.0),
+                               "a written checkpoint records its write time"));
 
     if (simCtx->rank == 0) PetscCall(PicurvRemoveTempDir(tmpdir));
     PetscCall(PicurvDestroyMinimalContexts(&simCtx, &user));
@@ -648,7 +653,188 @@ static PetscErrorCode TestCheckpointStatisticsPayloadIsValidated(void)
     PetscFunctionReturn(0);
 }
 
-/** @brief A run without statistics writes no statistics subtree and refuses to fake one. */
+/**
+ * @brief Verifies continuation matches saved windows by name, not by index.
+ *
+ * The checkpoint holds windows [alpha, beta] with different definitions and different
+ * accumulated state; the continuing run configures [gamma, beta, alpha]. Covered: reordered
+ * windows each get their own saved state (scalars, and payloads bit for bit), so a restore
+ * by index would put beta's state into alpha's slot and fail; an added window (gamma) whose
+ * slot holds stale state is reset to a fresh pending window with zeroed accumulators; and a
+ * run that drops a saved window is refused.
+ */
+static PetscErrorCode TestCheckpointStatisticsRestoreMatchesByName(void)
+{
+    SimCtx *simCtx = NULL;
+    UserCtx *user = NULL;
+    PicurvWindowDefinition alpha = StatisticsFixtureDefinition();
+    PicurvWindowDefinition beta = StatisticsFixtureDefinition();
+    PicurvWindowDefinition gamma = StatisticsFixtureDefinition();
+    PicurvWindow saved_windows[2];
+    PicurvWindowStorage saved_storage[2];
+    PicurvWindow windows[3];
+    PicurvWindowStorage storage[3];
+    Vec *reference[2] = {NULL, NULL};
+    PetscInt reference_count[2] = {0, 0};
+    char tmpdir[PETSC_MAX_PATH_LEN];
+    PetscErrorCode bad = 0;
+
+    PetscFunctionBeginUser;
+    strncpy(alpha.name, "alpha", PICURV_WINDOW_NAME_LENGTH - 1);
+    strncpy(beta.name, "beta", PICURV_WINDOW_NAME_LENGTH - 1);
+    beta.step_cadence = 2;
+    beta.field_count = 1;
+    beta.fields[0].field_id = FIELD_ID_P;
+    beta.fields[0].want_second = PETSC_TRUE;
+    strncpy(gamma.name, "gamma", PICURV_WINDOW_NAME_LENGTH - 1);
+
+    PetscCall(PicurvCreateMinimalContexts(&simCtx, &user, 4, 4, 4));
+    tmpdir[0] = '\0';
+    if (simCtx->rank == 0) PetscCall(PicurvMakeTempDir(tmpdir, sizeof(tmpdir)));
+    PetscCallMPI(MPI_Bcast(tmpdir, sizeof(tmpdir), MPI_CHAR, 0, PETSC_COMM_WORLD));
+    PetscCall(PetscStrncpy(simCtx->output_dir, tmpdir, sizeof(simCtx->output_dir)));
+    PetscCall(PetscStrncpy(simCtx->restart_dir, tmpdir, sizeof(simCtx->restart_dir)));
+    PetscCall(PicurvPopulateIdentityMetrics(user));
+    PetscCall(VecSet(user->Nvert, 0.0));
+
+    PetscCall(PicurvWindowInit(&saved_windows[0], &alpha));
+    PetscCall(PicurvWindowInit(&saved_windows[1], &beta));
+    PetscCall(PicurvWindowStorageCreate(user, &alpha, &saved_storage[0]));
+    PetscCall(PicurvWindowStorageCreate(user, &beta, &saved_storage[1]));
+    simCtx->fieldStatisticsEnabled = PETSC_TRUE;
+    simCtx->fieldStatisticsWindowCount = 2;
+    simCtx->fieldStatisticsWindows = saved_windows;
+    user->fieldStatisticsStorage = saved_storage;
+
+    /* States P = 1, 2, 6 at steps 0..2: alpha samples steps 1 and 2 (mean 4), beta only
+     * step 2 (mean 6), so the two windows' saved states differ in every quantity. */
+    {
+        const PetscReal scalars[3] = {1.0, 2.0, 6.0};
+
+        for (PetscInt s = 0; s < 3; ++s) {
+            PetscCall(VecSet(user->P, scalars[s]));
+            PetscCall(VecSet(user->Ucat, scalars[s]));
+            for (PetscInt w = 0; w < 2; ++w) {
+                PetscBool accepted = PETSC_FALSE;
+                PetscReal weight = 0.0;
+
+                PetscCall(PicurvWindowOfferState(&saved_windows[w], s, (PetscReal)s, &accepted, &weight));
+                if (accepted) PetscCall(PicurvWindowAccumulate(user, &saved_windows[w].definition,
+                                                              &saved_storage[w], weight));
+            }
+        }
+    }
+    PetscCall(PicurvAssertIntEqual(2, saved_windows[0].sample_count, "alpha accumulates two samples"));
+    PetscCall(PicurvAssertIntEqual(1, saved_windows[1].sample_count, "beta accumulates one sample"));
+    PetscCall(WriteCheckpointBundle(simCtx, "test"));
+
+    for (PetscInt w = 0; w < 2; ++w) {
+        PetscCall(PicurvWindowStoragePayloadCount(&saved_storage[w], &reference_count[w]));
+        PetscCall(PetscCalloc1((size_t)reference_count[w], &reference[w]));
+        for (PetscInt index = 0; index < reference_count[w]; ++index) {
+            PicurvStatisticsPayload payload;
+
+            PetscCall(PicurvWindowStoragePayload(user, &saved_windows[w].definition, &saved_storage[w], index, &payload));
+            PetscCall(VecDuplicate(payload.vec, &reference[w][index]));
+            PetscCall(VecCopy(payload.vec, reference[w][index]));
+        }
+    }
+
+    /* The continuing run: an added window first, then the saved two in reverse order.
+     * gamma's slot is given stale state, as a post-processor restoring step after step has. */
+    PetscCall(PicurvWindowInit(&windows[0], &gamma));
+    PetscCall(PicurvWindowInit(&windows[1], &beta));
+    PetscCall(PicurvWindowInit(&windows[2], &alpha));
+    PetscCall(PicurvWindowStorageCreate(user, &gamma, &storage[0]));
+    PetscCall(PicurvWindowStorageCreate(user, &beta, &storage[1]));
+    PetscCall(PicurvWindowStorageCreate(user, &alpha, &storage[2]));
+    windows[0].sample_count = 9;
+    windows[0].state = PICURV_WINDOW_ACTIVE;
+    {
+        PetscInt count = 0;
+
+        PetscCall(PicurvWindowStoragePayloadCount(&storage[0], &count));
+        for (PetscInt index = 0; index < count; ++index) {
+            PicurvStatisticsPayload payload;
+
+            PetscCall(PicurvWindowStoragePayload(user, &gamma, &storage[0], index, &payload));
+            PetscCall(VecSet(payload.vec, 7.0));
+        }
+    }
+    simCtx->fieldStatisticsWindowCount = 3;
+    simCtx->fieldStatisticsWindows = windows;
+    user->fieldStatisticsStorage = storage;
+    simCtx->fieldStatisticsContinue = PETSC_TRUE;
+    PetscCall(RestoreFieldStatisticsState(simCtx, simCtx->step));
+
+    PetscCall(PicurvAssertIntEqual(2, windows[2].sample_count, "alpha's state follows its name to slot 2"));
+    PetscCall(PicurvAssertIntEqual(1, windows[1].sample_count, "beta's state follows its name to slot 1"));
+    PetscCall(PicurvAssertIntEqual(saved_windows[0].last_event_step, windows[2].last_event_step,
+                                   "alpha's schedule state is restored"));
+    PetscCall(PicurvAssertIntEqual(1, windows[2].restart_count, "a continued window advances its lineage"));
+    PetscCall(PicurvAssertIntEqual(0, windows[0].sample_count, "the added window starts with no samples"));
+    PetscCall(PicurvAssertBool((PetscBool)(windows[0].state == PICURV_WINDOW_PENDING),
+                               "the added window starts pending"));
+    PetscCall(PicurvAssertIntEqual(0, windows[0].restart_count, "a fresh window has no restart lineage"));
+
+    /* Saved slot 0 (alpha) is now slot 2, saved slot 1 (beta) is now slot 1. */
+    {
+        const PetscInt now[2] = {2, 1};
+
+        for (PetscInt w = 0; w < 2; ++w) {
+            for (PetscInt index = 0; index < reference_count[w]; ++index) {
+                PicurvStatisticsPayload payload;
+                PetscReal difference = 0.0;
+                char context[192];
+
+                PetscCall(PicurvWindowStoragePayload(user, &windows[now[w]].definition, &storage[now[w]], index, &payload));
+                PetscCall(VecAXPY(reference[w][index], -1.0, payload.vec));
+                PetscCall(VecNorm(reference[w][index], NORM_INFINITY, &difference));
+                PetscCall(PetscSNPrintf(context, sizeof(context), "window '%s' payload '%s' is restored bit for bit",
+                                        windows[now[w]].definition.name, payload.name));
+                PetscCall(PicurvAssertBool((PetscBool)(difference == 0.0), context));
+                PetscCall(VecDestroy(&reference[w][index]));
+            }
+            PetscCall(PetscFree(reference[w]));
+        }
+    }
+    {
+        PetscInt count = 0;
+
+        PetscCall(PicurvWindowStoragePayloadCount(&storage[0], &count));
+        for (PetscInt index = 0; index < count; ++index) {
+            PicurvStatisticsPayload payload;
+            PetscReal norm = -1.0;
+
+            PetscCall(PicurvWindowStoragePayload(user, &gamma, &storage[0], index, &payload));
+            PetscCall(VecNorm(payload.vec, NORM_INFINITY, &norm));
+            PetscCall(PicurvAssertBool((PetscBool)(norm == 0.0), "the added window's accumulators are zeroed"));
+        }
+    }
+
+    /* Control outside the added-window case: dropping saved window beta is refused. */
+    PetscCall(PicurvWindowInit(&windows[0], &alpha));
+    simCtx->fieldStatisticsWindowCount = 1;
+    user->fieldStatisticsStorage = &storage[2];
+    PetscCall(PetscPushErrorHandler(PetscIgnoreErrorHandler, NULL));
+    bad = RestoreFieldStatisticsState(simCtx, simCtx->step);
+    PetscCall(PetscPopErrorHandler());
+    PetscCall(PicurvAssertIntEqual(PETSC_ERR_ARG_INCOMP, bad, "a saved window missing from the run is refused"));
+
+    PetscCallMPI(MPI_Barrier(PETSC_COMM_WORLD));
+    if (simCtx->rank == 0) PetscCall(PicurvRemoveTempDir(tmpdir));
+    PetscCallMPI(MPI_Barrier(PETSC_COMM_WORLD));
+    simCtx->fieldStatisticsEnabled = PETSC_FALSE;
+    simCtx->fieldStatisticsWindowCount = 0;
+    simCtx->fieldStatisticsWindows = NULL;
+    user->fieldStatisticsStorage = NULL;
+    for (PetscInt w = 0; w < 2; ++w) PetscCall(PicurvWindowStorageDestroy(&saved_storage[w]));
+    for (PetscInt w = 0; w < 3; ++w) PetscCall(PicurvWindowStorageDestroy(&storage[w]));
+    PetscCall(PicurvDestroyMinimalContexts(&simCtx, &user));
+    PetscFunctionReturn(0);
+}
+
+/** @brief A run without statistics writes no statistics subtree; a window added later starts fresh. */
 static PetscErrorCode TestCheckpointStatisticsAbsentWhenDisabled(void)
 {
     SimCtx *simCtx = NULL;
@@ -676,14 +862,33 @@ static PetscErrorCode TestCheckpointStatisticsAbsentWhenDisabled(void)
     PetscCall(PicurvAssertBool((PetscBool)!exists,
                                "a run without statistics writes no statistics subtree"));
 
-    /* Continuing from that bundle must fail loudly rather than resume from zero. */
+    /* That bundle records zero windows, so a window configured now is absent from it and
+     * starts fresh: it claims no samples, so no average is reported over samples it lacks. */
     PetscCall(AttachStatisticsFixture(simCtx, user, &window, &storage, &definition));
+    window.sample_count = 5;
     simCtx->fieldStatisticsContinue = PETSC_TRUE;
+    PetscCall(RestoreFieldStatisticsState(simCtx, simCtx->step));
+    PetscCall(PicurvAssertIntEqual(0, window.sample_count,
+                                   "a window absent from the checkpoint starts with no samples"));
+    PetscCall(PicurvAssertBool((PetscBool)(window.state == PICURV_WINDOW_PENDING),
+                               "a window absent from the checkpoint starts pending"));
+
+    /* A window the bundle does hold still has to be configured to be continued: a bundle
+     * with a window this run does not configure is refused. */
+    {
+        PicurvWindowDefinition other = definition;
+
+        strncpy(other.name, "other", PICURV_WINDOW_NAME_LENGTH - 1);
+        PetscCall(PicurvWindowInit(&window, &other));
+    }
+    simCtx->step = 2;
+    PetscCall(WriteCheckpointBundle(simCtx, "test"));
+    PetscCall(PicurvWindowInit(&window, &definition));
     PetscCall(PetscPushErrorHandler(PetscIgnoreErrorHandler, NULL));
     bad = RestoreFieldStatisticsState(simCtx, simCtx->step);
     PetscCall(PetscPopErrorHandler());
     PetscCall(PicurvAssertIntEqual(PETSC_ERR_ARG_INCOMP, bad,
-                                   "missing statistics state is fatal, never silently zeroed"));
+                                   "a saved window this run does not configure is refused"));
 
     PetscCallMPI(MPI_Barrier(PETSC_COMM_WORLD));
     if (simCtx->rank == 0) PetscCall(PicurvRemoveTempDir(tmpdir));
@@ -711,6 +916,7 @@ static PetscErrorCode TestCheckpointSameStepRewriteIsRejected(void)
     struct stat first_stat;
     struct stat second_stat;
     PetscErrorCode mismatch_ierr = 0;
+    PetscReal first_write_seconds = 0.0;
 
     PetscFunctionBeginUser;
     PetscCall(PicurvCreateMinimalContexts(&simCtx, &user, 4, 4, 4));
@@ -733,10 +939,17 @@ static PetscErrorCode TestCheckpointSameStepRewriteIsRejected(void)
                             "%s/checkpoints/step_000000000001/eulerian/block_0000/Ucat.dat", tmpdir));
     PetscCall(PicurvAssertBool((PetscBool)(stat(payload_path, &first_stat) == 0),
                                "first checkpoint write should produce a Ucat payload"));
+    first_write_seconds = simCtx->lastCheckpointWriteSeconds;
+    PetscCall(PicurvAssertBool((PetscBool)(first_write_seconds > 0.0),
+                               "a committed write records its wall time"));
 
     /* Diverge the in-memory state so a rewrite would be observable in the payload bytes. */
     PetscCall(VecSet(user->Ucat, 99.0));
     PetscCall(WriteCheckpointBundle(simCtx, "cadence"));
+    /* A --continue revalidates its start bundle through this path; that is not a write, so
+     * it must leave the walltime guard's measured write alone. */
+    PetscCall(PicurvAssertBool((PetscBool)(simCtx->lastCheckpointWriteSeconds == first_write_seconds),
+                               "revalidating a committed step leaves the measured write time unchanged"));
 
     PetscCall(PicurvAssertBool((PetscBool)(stat(payload_path, &second_stat) == 0),
                                "repeated checkpoint write should leave the Ucat payload in place"));
@@ -1210,6 +1423,7 @@ int main(int argc, char **argv)
         {"checkpoint-statistics-continuation-guards", TestCheckpointStatisticsContinuationGuards},
         {"checkpoint-statistics-payload-is-validated", TestCheckpointStatisticsPayloadIsValidated},
         {"checkpoint-statistics-absent-when-disabled", TestCheckpointStatisticsAbsentWhenDisabled},
+        {"checkpoint-statistics-restore-matches-by-name", TestCheckpointStatisticsRestoreMatchesByName},
         {"checkpoint-sha256-known-vector", TestCheckpointSHA256KnownVector},
         {"parse-post-processing-settings", TestParsePostProcessingSettings},
         {"trim-whitespace", TestTrimWhitespace},

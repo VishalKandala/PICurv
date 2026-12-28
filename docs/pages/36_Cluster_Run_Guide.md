@@ -128,7 +128,14 @@ This allows consistent local dry-run and cluster production flow from the same i
 - Generated Slurm solver jobs enable a runtime walltime guard by default:
   - warmup: first 10 completed steps
   - estimator: `max(warmup_avg, ewma, latest_step)`
-  - cutoff: `max(60 s, 2.0 * estimator)`
+  - cutoff: `max(60 s, 2.0 * estimator) + 1.5 * last_write`, where `last_write` is the
+    slowest rank's wall time of the last checkpoint bundle this job actually wrote (initial,
+    cadence or branch-start). It reserves the guard's own final write, which is a full
+    bundle. Until the job has written one it is 0: a `--continue` job revalidates its start
+    bundle instead of writing it, so it has no measurement before its first cadence write,
+    and `min_seconds` must cover a write until then. The 1.5 margin is fixed
+    (`PICURV_WALLTIME_GUARD_WRITE_MARGIN`, [runloop.h](../../include/runloop.h)), not a
+    `walltime_guard` key.
   - only the solver evaluates it; the post job reads the same control file but exports no
     job clock and does not warn about one.
 - Override that policy in `cluster.yml -> execution.walltime_guard` only when the defaults do not fit your timestep variability or filesystem overhead.
