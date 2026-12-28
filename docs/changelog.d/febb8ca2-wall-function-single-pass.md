@@ -1,0 +1,1 @@
+- EXPERIMENTAL: a wall function no longer forces three boundary passes per call; the count follows the faces' handlers alone, so a wall-modelled periodic channel runs one pass, with byte-identical results (#37).
