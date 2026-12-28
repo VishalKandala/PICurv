@@ -1,0 +1,1 @@
+- EXPERIMENTAL: `picurv run --continue` matches saved statistics windows by name, starts a window the checkpoint does not hold fresh, still refuses a saved window the run no longer configures, and honours `--statistics-state reset` (#52).
