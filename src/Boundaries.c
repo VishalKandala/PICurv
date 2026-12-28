@@ -2893,9 +2893,12 @@ static PetscErrorCode ApplyBoundaryPass(UserCtx *user, PetscBool any_periodic)
 {
     PetscErrorCode ierr;
     const FieldId staggered_fields[] = {FIELD_ID_UCONT};
+    PetscBool      periodic[3], all_periodic;
 
     PetscFunctionBeginUser;
     PROFILE_HELPER_BEGIN;
+    GetPeriodicAxes(user->simCtx, periodic);
+    all_periodic = (PetscBool)(periodic[0] && periodic[1] && periodic[2]);
     // (a) Execute the boundary system. This phase calculates fluxes across
     //     the domain and then applies the physical logic for each non-periodic
     //     handler, setting the `ubcs` (boundary value) array.
@@ -2934,7 +2937,10 @@ static PetscErrorCode ApplyBoundaryPass(UserCtx *user, PetscBool any_periodic)
     // that sets the absolute constraints for the rest of the solve.
     // There is a Ghost update happening inside this function. Its last cell-field update
     // is left to (j): (h) and the staggered transfers do not read local Ucat, P or Nvert.
-    ierr = ApplyPeriodicBCs(user, PETSC_FALSE); CHKERRQ(ierr);
+    // Periodic on every axis, (h) writes nothing, so (g) is the pass's final cell-field
+    // synchronisation and (j) is skipped: repeating a periodic transfer with no write to
+    // its field since copies the same values again.
+    ierr = ApplyPeriodicBCs(user, all_periodic); CHKERRQ(ierr);
 
     // (h) Update the corner and edge ghost nodes. This routine calculates
     // values for corners/edges by averaging their neighbors, which have been
@@ -2946,19 +2952,23 @@ static PetscErrorCode ApplyBoundaryPass(UserCtx *user, PetscBool any_periodic)
     //     consistency before the next iteration or finalization.
     //     Ucont was last written before (g)'s synchronization, or, with no periodic
     //     face, before (b)'s update unless the wall function wrote it since. With a
-    //     periodic face, (j) updates P and Ucat first, so they are not updated here.
+    //     periodic face, (j) updates P and Ucat first, so they are not updated here, and
+    //     (g)'s staggered synchronization already followed Ucont's last write, so it is
+    //     not repeated.
     if (!any_periodic) {
         ierr = UpdateLocalGhosts(user, FIELD_ID_P); CHKERRQ(ierr);
         ierr = UpdateLocalGhosts(user, FIELD_ID_UCAT); CHKERRQ(ierr);
+        ierr = SynchronizePeriodicStaggeredFieldsFrom(user, 1, staggered_fields,
+                   (PetscBool)!user->simCtx->wallfunction); CHKERRQ(ierr);
     }
-    ierr = SynchronizePeriodicStaggeredFieldsFrom(user, 1, staggered_fields,
-               (PetscBool)(any_periodic || !user->simCtx->wallfunction)); CHKERRQ(ierr);
 
     // (j) Ensure All the corners are synchronized with  a well defined protocol  in case of Periodic boundary conditions
     // To avoid race conditions.
     //     Its leading update also completes (g)'s, which was left to it.
-    const FieldId all_fields[] = {FIELD_ID_UCAT, FIELD_ID_P, FIELD_ID_NVERT};
-    ierr = SynchronizePeriodicCellFieldsFrom(user, 3, all_fields, PETSC_FALSE, PETSC_TRUE); CHKERRQ(ierr);
+    if (!all_periodic) {
+        const FieldId all_fields[] = {FIELD_ID_UCAT, FIELD_ID_P, FIELD_ID_NVERT};
+        ierr = SynchronizePeriodicCellFieldsFrom(user, 3, all_fields, PETSC_FALSE, PETSC_TRUE); CHKERRQ(ierr);
+    }
 
     PROFILE_HELPER_END;
     PetscFunctionReturn(0);
@@ -3005,7 +3015,6 @@ static PetscErrorCode VerifySinglePassIsFinal(UserCtx *user, PetscBool any_perio
 PetscErrorCode ApplyBoundaryConditions(UserCtx *user)
 {
     PetscErrorCode ierr;
-    const FieldId staggered_fields[] = {FIELD_ID_UCONT};
     PetscBool periodic[3], any_periodic;
     PetscInt  passes = user->simCtx->wallfunction ? 3 : 1;
     PetscFunctionBeginUser;
@@ -3029,11 +3038,8 @@ PetscErrorCode ApplyBoundaryConditions(UserCtx *user)
         ierr = VerifySinglePassIsFinal(user, any_periodic); CHKERRQ(ierr);
     }
 
-    // STEP 2: Final staggered periodic synchronization. The last pass already left Ucat, P
-    // and Ucont's local vectors current with their global ones, so only the transfers run: a
-    // ghost update depends only on its global vector, and one that repeats an update with no
-    // write to that vector since changes nothing.
-    ierr = SynchronizePeriodicStaggeredFieldsFrom(user, 1, staggered_fields, PETSC_TRUE); CHKERRQ(ierr);
+    // STEP 2: The last pass's staggered synchronization, at (g) with a periodic face or at
+    // (i) without one, already followed Ucont's last write, so none is repeated here.
     ierr = VerifyBoundaryPassFinite(user); CHKERRQ(ierr);
 
     PROFILE_FUNCTION_END;
