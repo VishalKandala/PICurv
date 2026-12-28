@@ -146,6 +146,7 @@ Representative named cases by suite (exact strings used in `PicurvTestCase` arra
   - `outlet-conservation-handler-behavior`
   - `outlet-conservation-backflow-clip`
   - `outlet-conservation-clip-frozen-per-step`
+  - `boundary-pressure-csv-records-outlet-backflow-clip`
 - `test_periodic_dev.c`:
   - `periodic-geometric-factory-assignment`
   - `periodic-face-center-coordinate-synchronization`
@@ -159,6 +160,7 @@ Representative named cases by suite (exact strings used in `PicurvTestCase` arra
   - `compute-body-forces-dispatcher`
   - `compute-eulerian-diffusivity-molecular-only`
   - `convection-zero-field`
+  - `convection-uniform-flow-beside-walls-and-outlet`
   - `viscous-uniform-field`
   - `compute-rhs-zero-field-no-forcing`
   - `compute-eulerian-diffusivity-gradient-constant-field`

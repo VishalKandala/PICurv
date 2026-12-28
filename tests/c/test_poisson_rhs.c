@@ -189,6 +189,161 @@ static PetscErrorCode TestConvectionZeroField(void)
     PetscFunctionReturn(0);
 }
 /**
+ * @brief Global maxima of |Conv| over the owned interior cells beside a wall (i or j at its first
+ *        or last interior index) and beside the +zeta outlet (k = mz - 2), as {wall, outlet}.
+ */
+static PetscErrorCode MaxConvectionBesideWallsAndOutlet(UserCtx *user, Vec conv, PetscReal peak[2])
+{
+    const DMDALocalInfo *info = &user->info;
+    const Cmpnts      ***c = NULL;
+    PetscInt             lo[3], hi[3];
+    PetscReal            local[2] = {0.0, 0.0};
+
+    PetscFunctionBeginUser;
+    GetOwnedInteriorCellBounds(info, lo, hi);
+    PetscCall(DMDAVecGetArrayRead(user->fda, conv, (void *)&c));
+    for (PetscInt k = lo[2]; k < hi[2]; k++)
+        for (PetscInt j = lo[1]; j < hi[1]; j++)
+            for (PetscInt i = lo[0]; i < hi[0]; i++) {
+                const PetscReal v = PetscMax(PetscAbsReal(c[k][j][i].x),
+                                             PetscMax(PetscAbsReal(c[k][j][i].y), PetscAbsReal(c[k][j][i].z)));
+                if (i == 1 || i == info->mx - 2 || j == 1 || j == info->my - 2) local[0] = PetscMax(local[0], v);
+                if (k == info->mz - 2) local[1] = PetscMax(local[1], v);
+            }
+    PetscCall(DMDAVecRestoreArrayRead(user->fda, conv, (void *)&c));
+    PetscCallMPI(MPI_Allreduce(local, peak, 2, MPIU_REAL, MPI_MAX, PETSC_COMM_WORLD));
+    PetscFunctionReturn(0);
+}
+
+/**
+ * @brief Adds @p delta to the w component of the owned outlet dummy cells (k = mz - 1) or of the
+ *        owned -xi wall dummy cells (i = 0) in the local Ucat, leaving edges and corners alone.
+ */
+static PetscErrorCode PerturbLocalDummyW(UserCtx *user, PetscBool outlet, PetscReal delta)
+{
+    const DMDALocalInfo *info = &user->info;
+    Cmpnts            ***u = NULL;
+    PetscInt             lo[3], hi[3];
+
+    PetscFunctionBeginUser;
+    GetOwnedInteriorCellBounds(info, lo, hi);
+    PetscCall(DMDAVecGetArray(user->fda, user->lUcat, &u));
+    if (outlet && info->zs + info->zm == info->mz) {
+        for (PetscInt j = lo[1]; j < hi[1]; j++)
+            for (PetscInt i = lo[0]; i < hi[0]; i++) u[info->mz - 1][j][i].z += delta;
+    } else if (!outlet && info->xs == 0) {
+        for (PetscInt k = lo[2]; k < hi[2]; k++)
+            for (PetscInt j = lo[1]; j < hi[1]; j++) u[k][j][0].z += delta;
+    }
+    PetscCall(DMDAVecRestoreArray(user->fda, user->lUcat, &u));
+    PetscFunctionReturn(0);
+}
+
+/**
+ * @brief Tests that convection of uniform axial flow leaves no source beside the no-slip walls
+ *        or the conservation outlet, for central differencing and for QUICK (issue #38).
+ * @details The tiny runtime fixture (noslip walls on xi and eta, a uniform prescribed inlet on
+ *          -zeta, a conservation outlet on +zeta, w = 1.5) goes through the real fresh-start
+ *          boundary path and ComputeRHS's own Ucat refresh. The premises are checked first:
+ *          interior w = 1.5, zero flux on every wall face, the no-slip image -1.5 in the wall
+ *          dummy cells, the last cell's velocity in the outlet dummy cells and a positive outlet
+ *          flux. Then, per scheme, Conv must vanish in the wall- and outlet-adjacent cells.
+ *          Two controls show what the zero means: a perturbed outlet dummy must produce an
+ *          outlet source, since the outlet-face stencil reads it; a perturbed wall dummy must
+ *          not produce a wall source, since in parallel flow every wall-normal face flux is
+ *          zero and each stencil term is weighted by it. Fails if the outlet dummy stops holding
+ *          the last cell's velocity, or if a wall face carries flux.
+ */
+static PetscErrorCode TestConvectionUniformFlowBesideWallsAndOutlet(void)
+{
+    SimCtx              *simCtx = NULL;
+    UserCtx             *user = NULL;
+    char                 tmpdir[PETSC_MAX_PATH_LEN];
+    const FieldId        cell_fields[] = {FIELD_ID_UCAT};
+    const PetscReal      w = 1.5;
+    Vec                  conv = NULL;
+    PetscReal            peak[2], tol;
+
+    PetscFunctionBeginUser;
+    PetscCall(PicurvBuildTinyRuntimeContext(NULL, PETSC_FALSE, &simCtx, &user, tmpdir, sizeof(tmpdir)));
+    PetscCall(InitializeEulerianState(simCtx));
+    /* ComputeRHS's own prologue, so Conv sees the Ucat the momentum residual sees. */
+    PetscCall(Contra2Cart(user));
+    PetscCall(SynchronizePeriodicCellFields(user, 1, cell_fields));
+    PetscCall(UpdateLocalGhosts(user, FIELD_ID_UCAT));
+
+    {
+        const DMDALocalInfo *info = &user->info;
+        const Cmpnts      ***u = NULL, ***f = NULL;
+        PetscInt             lo[3], hi[3];
+        PetscReal            local[5] = {0.0, 0.0, 0.0, 0.0, PETSC_MAX_REAL}, global[5];
+
+        GetOwnedInteriorCellBounds(info, lo, hi);
+        PetscCall(DMDAVecGetArrayRead(user->fda, user->lUcat, (void *)&u));
+        PetscCall(DMDAVecGetArrayRead(user->fda, user->lUcont, (void *)&f));
+        for (PetscInt k = lo[2]; k < hi[2]; k++)
+            for (PetscInt j = lo[1]; j < hi[1]; j++)
+                for (PetscInt i = lo[0]; i < hi[0]; i++) {
+                    local[0] = PetscMax(local[0], PetscAbsReal(u[k][j][i].x) + PetscAbsReal(u[k][j][i].y) +
+                                                  PetscAbsReal(u[k][j][i].z - w));
+                    if (i == 1) local[1] = PetscMax(local[1], PetscAbsReal(f[k][j][0].x));
+                    if (i == info->mx - 2) local[1] = PetscMax(local[1], PetscAbsReal(f[k][j][i].x));
+                    if (j == 1) local[1] = PetscMax(local[1], PetscAbsReal(f[k][0][i].y));
+                    if (j == info->my - 2) local[1] = PetscMax(local[1], PetscAbsReal(f[k][j][i].y));
+                    if (i == 1) local[2] = PetscMax(local[2], PetscAbsReal(u[k][j][0].z + w));
+                    if (j == info->my - 2) local[2] = PetscMax(local[2], PetscAbsReal(u[k][j + 1][i].z + w));
+                    if (k == info->mz - 2) {
+                        local[3] = PetscMax(local[3], PetscAbsReal(u[k + 1][j][i].z - u[k][j][i].z));
+                        local[4] = PetscMin(local[4], f[k][j][i].z);
+                    }
+                }
+        PetscCall(DMDAVecRestoreArrayRead(user->fda, user->lUcont, (void *)&f));
+        PetscCall(DMDAVecRestoreArrayRead(user->fda, user->lUcat, (void *)&u));
+        PetscCallMPI(MPI_Allreduce(local, global, 4, MPIU_REAL, MPI_MAX, PETSC_COMM_WORLD));
+        PetscCallMPI(MPI_Allreduce(&local[4], &global[4], 1, MPIU_REAL, MPI_MIN, PETSC_COMM_WORLD));
+        PetscCall(PicurvAssertRealNear(0.0, global[0], 1.0e-12, "interior Ucat should be the uniform (0, 0, 1.5)"));
+        PetscCall(PicurvAssertRealNear(0.0, global[1], 1.0e-14, "every wall face should carry zero flux"));
+        PetscCall(PicurvAssertRealNear(0.0, global[2], 1.0e-12, "a wall dummy cell should hold the no-slip image -w"));
+        PetscCall(PicurvAssertRealNear(0.0, global[3], 1.0e-14, "an outlet dummy cell should hold the last cell's velocity"));
+        PetscCall(PicurvAssertBool((PetscBool)(global[4] > 0.0), "every outlet face should carry outflow"));
+        /* Each face flux is about Ucont * w; round-off in the differences is far below this. */
+        tol = 1.0e-12 * global[4] * w;
+    }
+
+    PetscCall(VecDuplicate(user->lUcont, &conv));
+    for (PetscInt scheme = 0; scheme < 2; scheme++) {
+        const char *name = scheme ? "central" : "QUICK";
+        char        msg[256];
+
+        simCtx->central = scheme;
+        PetscCall(ComputeConvection(user, user->lUcont, user->lUcat, conv));
+        PetscCall(MaxConvectionBesideWallsAndOutlet(user, conv, peak));
+        PetscCall(PetscSNPrintf(msg, sizeof(msg), "%s: uniform flow should leave no source beside a wall", name));
+        PetscCall(PicurvAssertRealNear(0.0, peak[0], tol, msg));
+        PetscCall(PetscSNPrintf(msg, sizeof(msg), "%s: uniform outflow should leave no source beside the outlet", name));
+        PetscCall(PicurvAssertRealNear(0.0, peak[1], tol, msg));
+
+        /* Controls. The wall image is never weighted in parallel flow; the outlet dummy is. */
+        PetscCall(PerturbLocalDummyW(user, PETSC_FALSE, 0.5));
+        PetscCall(ComputeConvection(user, user->lUcont, user->lUcat, conv));
+        PetscCall(MaxConvectionBesideWallsAndOutlet(user, conv, peak));
+        PetscCall(PetscSNPrintf(msg, sizeof(msg), "%s: the wall image should not enter parallel-flow convection", name));
+        PetscCall(PicurvAssertRealNear(0.0, peak[0], tol, msg));
+        PetscCall(PerturbLocalDummyW(user, PETSC_FALSE, -0.5));
+        PetscCall(PerturbLocalDummyW(user, PETSC_TRUE, 0.5));
+        PetscCall(ComputeConvection(user, user->lUcont, user->lUcat, conv));
+        PetscCall(MaxConvectionBesideWallsAndOutlet(user, conv, peak));
+        PetscCall(PetscSNPrintf(msg, sizeof(msg), "%s: the outlet-face flux should read the outlet dummy cell", name));
+        PetscCall(PicurvAssertBool((PetscBool)(peak[1] > 1.0e6 * tol), msg));
+        PetscCall(PerturbLocalDummyW(user, PETSC_TRUE, -0.5));
+    }
+
+    PetscCall(VecDestroy(&conv));
+    PetscCall(PicurvDestroyRuntimeContext(&simCtx));
+    PetscCall(PicurvRemoveTempDir(tmpdir));
+    PetscFunctionReturn(0);
+}
+/**
  * @brief Tests that viscous terms vanish for a uniform field.
  */
 
@@ -1160,6 +1315,7 @@ int main(int argc, char **argv)
         {"compute-body-forces-dispatcher", TestComputeBodyForcesDispatcher},
         {"compute-eulerian-diffusivity-molecular-only", TestComputeEulerianDiffusivityMolecularOnly},
         {"convection-zero-field", TestConvectionZeroField},
+        {"convection-uniform-flow-beside-walls-and-outlet", TestConvectionUniformFlowBesideWallsAndOutlet},
         {"viscous-uniform-field", TestViscousUniformField},
         {"clark-gradient-model-scales-with-filter-width-squared", TestClarkGradientModelScalesWithFilterWidthSquared},
         {"compute-rhs-zero-field-no-forcing", TestComputeRHSZeroFieldNoForcing},

@@ -139,4 +139,26 @@ PetscErrorCode Create_WallMoving(BoundaryCondition *bc);
  */
 PetscErrorCode LogPrescribedFlowDiagnostics(UserCtx *user);
 
+/** @brief What a conservation outlet's backflow clip decided and applied in the current step. */
+typedef struct OutletBackflowRecord {
+    PetscInt  reversed_faces; /**< Faces the uniform correction would leave with flux into the domain. */
+    PetscReal reversed_area;  /**< Their area, in solver units. */
+    PetscInt  clipped_faces;  /**< Faces the clip zeroed: copied flux into the domain; 0 unless clip_active. */
+    PetscBool clip_active;    /**< The step's last Apply wrote the clip rule rather than the uniform rule. */
+    PetscReal psi;            /**< The factor that Apply scaled the unclipped faces by; 1 when it did not clip. */
+} OutletBackflowRecord;
+
+/**
+ * @brief Reads the backflow-clip record of one face for the current step (`simCtx->step`).
+ * @details Every value is global over the face, reduced by the handler's own decision pass, so
+ *          any rank may read it and the call communicates nothing. A face without a
+ *          conservation outlet, or one whose handler has not decided this step, gives zeros
+ *          and `psi = 1`.
+ * @param[in]  user   Block.
+ * @param[in]  face   Face to read.
+ * @param[out] record The step's record.
+ * @return PetscErrorCode 0 on success.
+ */
+PetscErrorCode GetOutletBackflowRecord(const UserCtx *user, BCFace face, OutletBackflowRecord *record);
+
 #endif // BC_HANDLERS_H

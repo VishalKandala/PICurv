@@ -2804,13 +2804,21 @@ PetscErrorCode LogBoundaryPressureDiagnostics(UserCtx *user)
 
         PetscCall(PicurvPhysicalTime(simCtx, simCtx->ti, &physical_time));
         PetscCall(PicurvOpenDiagnosticsCsv(simCtx, simCtx->analysis_dir, "boundary_pressure.csv",
-                                           "step,physical_time,face,type,area,mean_pressure", &file));
+                                           "step,physical_time,face,type,area,mean_pressure,"
+                                           "reversed_faces,reversed_area_fraction,clipped_faces,clip_active,psi",
+                                           &file));
         for (PetscInt face = 0; face < 6; face++) {
+            OutletBackflowRecord backflow;
+
             if (!selected[face] || global[2 * face + 1] <= 0.0) continue;
-            fprintf(file, "%d,%.10e,%s,%s,%.10e,%.10e\n", (int)simCtx->step, (double)physical_time,
+            /* The conservation outlet's backflow clip this step; zeros and psi = 1 on any other face. */
+            PetscCall(GetOutletBackflowRecord(user, (BCFace)face, &backflow));
+            fprintf(file, "%d,%.10e,%s,%s,%.10e,%.10e,%d,%.10e,%d,%d,%.10e\n", (int)simCtx->step, (double)physical_time,
                     BCFaceToString((BCFace)face), BCTypeToString(user->boundary_faces[face].mathematical_type),
                     (double)(global[2 * face + 1] * L_ref * L_ref),
-                    (double)(global[2 * face] / global[2 * face + 1] * P_ref));
+                    (double)(global[2 * face] / global[2 * face + 1] * P_ref),
+                    (int)backflow.reversed_faces, (double)(backflow.reversed_area / global[2 * face + 1]),
+                    (int)backflow.clipped_faces, backflow.clip_active ? 1 : 0, (double)backflow.psi);
         }
         PetscCheck(fclose(file) == 0, PETSC_COMM_SELF, PETSC_ERR_FILE_WRITE,
                    "Unable to close the boundary-pressure diagnostics file.");

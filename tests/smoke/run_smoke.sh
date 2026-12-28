@@ -1991,6 +1991,8 @@ for row in wall:
     assert row["u_tau_max_face"] and int(row["u_tau_max_k"]) >= 1, row
 pressure = rows("boundary_pressure.csv")
 assert {row["type"] for row in pressure} == {"INLET", "OUTLET"} and len(pressure) == 8, pressure
+for row in pressure:   # an attached duct outflow reverses no outlet face, so the clip stays off
+    assert int(row["reversed_faces"]) == 0 and int(row["clip_active"]) == 0 and float(row["psi"]) == 1.0, row
 inlet = rows("inlet_flow.csv")
 for row in inlet:   # no fluctuations: the applied flux is the mean profile's
     assert abs(float(row["applied_flow_rate"]) - float(row["flow_rate"])) <= 1e-12 * abs(float(row["flow_rate"])), row

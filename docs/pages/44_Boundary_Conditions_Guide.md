@@ -565,10 +565,18 @@ conserve against.
 first thing to check when mass appears not to be conserved. A step that zeroes
 reversed elements logs a warning with the face, the step, the number of
 elements the uniform rule would have reversed, the number zeroed, and the
-factor. Warnings on most steps mean the flow is reversing at the outlet.
-Lengthen the domain downstream of the region of interest.
+factor. The same numbers are recorded every step on the outlet's row of
+`boundary_pressure.csv` (@ref p09_logging_sec): `reversed_faces` and
+`reversed_area_fraction` for the elements the uniform rule would have reversed,
+`clipped_faces` for those zeroed, `clip_active` (1 when the clip wrote the face)
+and `psi` for the factor, 1 when it did not. A step whose rule was chosen but
+which had no outward flux left to scale writes the uniform rule and records
+`clip_active = 0`. Warnings, or nonzero `reversed_faces`, on most steps mean the
+flow is reversing at the outlet. Lengthen the domain downstream of the region of
+interest.
 
-**Evidence.** Unit verified - `make unit-boundaries`. Production exercised in
+**Evidence.** Unit verified - `make unit-boundaries`, including the per-step clip record
+(`boundary-pressure-csv-records-outlet-backflow-clip`). Production exercised in
 `examples/flat_channel`. Analytically verified - `duct-poiseuille-picard-2026-09-18`: outflow matched inflow to 1e-9 in a laminar square duct.
 
 **Limitations.** Zeroing reversed elements stops inflow through the outlet. It does
