@@ -1044,7 +1044,9 @@ never modified, so the momentum equation, the subgrid closure, the dummy cells a
 other boundary condition read the same near-wall field. A cell along an edge of the domain,
 beside two walls, has one element on each, with its own reference cell and stress. A rank
 must own at least three nodes normal to each wall it serves, so the reference cell is in its
-block; a layout that does not is refused at the first wall pass.
+block. `picurv validate` and `picurv run` refuse such a layout before launch, and the
+automatic decomposition avoids one (@ref p05_decomposition_ssec); the solver also stops at the
+first wall pass if one reaches it.
 
 @anchor p07_wall_restart
 

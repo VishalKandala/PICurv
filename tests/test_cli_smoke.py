@@ -7239,6 +7239,165 @@ def test_da_layout_check_matches_the_coarsest_multigrid_widths():
     assert picurv.da_processor_layout_problems(grid, 48, dims, semi, True) == []
 
 
+_UNCOARSENED_I = {"poisson_solver": {"multigrid": {"levels": 3, "semi_coarsening": {"i": True}}}}
+
+
+def test_wall_model_layout_check_refuses_a_rank_short_of_the_reference_cell():
+    """!
+    @brief With the wall model on, a rank needs 3 finest-level points normal to a modelled wall.
+    @details `ApplyWallFunction()` reads the cell two nodes from the wall out of the owning
+             rank's block, and stops the run when that rank owns fewer than 3 points. Five
+             i nodes give 6 DMDA points, so 3 ranks on i get 2 each: enough for the
+             non-periodic stencil width 2, short of the wall model's 3. The class is any
+             axis the stencil check leaves at 2 points per rank - one multigrid level, or a
+             semi-coarsened axis - that carries a modelled wall; a coarsened axis already
+             gets at least 3. Controls: the wall model off, and the walls on other axes.
+    @return None.
+    """
+    picurv = load_picurv_module()
+    dims = [(5, 33, 33)]
+    grid = {"da_processors_x": 3, "da_processors_y": 1, "da_processors_z": 1}
+    one_level = {"poisson_solver": {"multigrid": {"levels": 1}}}
+    for solver in (one_level, _UNCOARSENED_I):
+        refused = picurv.da_processor_layout_problems(grid, 3, dims, solver, False, wall_axes=[{0}])
+        assert len(refused) == 1
+        assert "grid.da_processors_x = 3 is too many ranks for block 0's i axis with the wall model on" in refused[0]
+        assert "a rank gets 2, below the 3" in refused[0] and "at most 2 rank(s)" in refused[0]
+        assert picurv.da_processor_layout_problems(grid, 3, dims, solver, False) == []
+        assert picurv.da_processor_layout_problems(grid, 3, dims, solver, False, wall_axes=[{1, 2}]) == []
+    # Two ranks give 3 points each, which the wall model accepts.
+    two = {"da_processors_x": 2, "da_processors_y": 1, "da_processors_z": 1}
+    assert picurv.da_processor_layout_problems(two, 2, dims, one_level, False, wall_axes=[{0}]) == []
+    # A second block's walls apply to that block only.
+    assert picurv.da_processor_layout_problems(grid, 3, dims * 2, one_level, False,
+                                               wall_axes=[set(), {0}])[0].startswith(
+        "grid.da_processors_x = 3 is too many ranks for block 1's i axis")
+
+
+def test_wall_modelled_axes_are_the_faces_the_wall_model_visits():
+    """!
+    @brief The axes checked are those with a WALL face whose handler is not free_slip, with the model on.
+    @details Mirrors `BoundaryFaceHasWallShear()` and the `-wallfunction` flag, whose
+             `enabled` defaults to true. The fixture has no-slip walls on i and j and an
+             inlet and outlet on k.
+    @return None.
+    """
+    picurv = load_picurv_module()
+    case_cfg = yaml.safe_load((FIXTURES / "valid" / "case.yml").read_text(encoding="utf-8"))
+    assert picurv.case_wall_modelled_axes(case_cfg) is None
+    turbulence = case_cfg["models"]["physics"].setdefault("turbulence", {})
+    turbulence["wall_function"] = {"model": "log_law"}
+    assert picurv.case_wall_modelled_axes(case_cfg) == [{0, 1}]
+    turbulence["wall_function"]["enabled"] = False
+    assert picurv.case_wall_modelled_axes(case_cfg) is None
+    turbulence["wall_function"]["enabled"] = True
+    # One modelled wall is enough to constrain its axis; two free-slip walls do not.
+    case_cfg["boundary_conditions"][1]["handler"] = "free_slip"
+    assert picurv.case_wall_modelled_axes(case_cfg) == [{0, 1}]
+    case_cfg["boundary_conditions"][0]["handler"] = "free_slip"
+    assert picurv.case_wall_modelled_axes(case_cfg) == [{1}]
+
+
+def test_auto_decomposition_skips_layouts_the_wall_model_refuses():
+    """!
+    @brief choose_decomposition passes over a split that leaves a rank 2 points normal to a modelled wall.
+    @details On 7 x 6 x 4 nodes at one multigrid level, 3 ranks on i (8 points, 2 each)
+             cut the least area and win without the wall model. With a modelled wall on
+             i they are skipped for 3 ranks on j; with the walls on j only, i still wins.
+             When no layout fits, the refusal names the wall model's requirement.
+    @return None.
+    """
+    picurv = load_picurv_module()
+    dims = [(7, 6, 4)]
+    solver = {"poisson_solver": {"multigrid": {"levels": 1}}}
+    assert picurv.choose_decomposition(3, dims, solver, False) == (3, 1, 1)
+    assert picurv.choose_decomposition(3, dims, solver, False, [{0}]) == (1, 3, 1)
+    assert picurv.choose_decomposition(3, dims, solver, False, [{1}]) == (3, 1, 1)
+    assert picurv.resolve_decomposition(3, {}, dims, solver, False, wall_axes=[{0}])["layout"] == (1, 3, 1)
+    refused = picurv.resolve_decomposition(3, {}, dims, solver, False, wall_axes=[{0, 1}])
+    assert refused["layout"] is None
+    assert "3 on the finest level normal to a modelled wall" in refused["problems"][0]
+    given = picurv.resolve_decomposition(3, {}, dims, solver, False, (3, 1, 1), wall_axes=[{0}])
+    assert given["problems"][0].startswith("--ni = 3 is too many ranks for block 0's i axis with the wall model on")
+
+
+def _write_wall_modelled_case(directory: Path, enabled: bool) -> tuple:
+    """!
+    @brief Write the fixture case with LES and a log-law wall model, and a solver leaving i uncoarsened.
+    @details The fixture's 9 i nodes give 10 points; with i semi-coarsened, 4 ranks on i get
+             2 each at every level, which grid setup accepts and `ApplyWallFunction()` refuses.
+             The density gives Reynolds number 2000, above the wall model's laminar refusal.
+    @param[in] directory Directory to write case.yml and solver.yml into.
+    @param[in] enabled `wall_function.enabled`.
+    @return (case path, solver path).
+    """
+    picurv = load_picurv_module()
+    valid = FIXTURES / "valid"
+    solver_cfg = picurv.read_yaml_file(str(valid / "solver.yml"))
+    solver_cfg["poisson_solver"]["multigrid"]["semi_coarsening"]["i"] = True
+    case_cfg = picurv.read_yaml_file(str(valid / "case.yml"))
+    case_cfg["properties"]["fluid"]["density"] = 2000.0
+    case_cfg["models"]["physics"]["turbulence"] = {
+        "les": {"model": "constant_smagorinsky"},
+        "wall_function": {"enabled": enabled, "model": "log_law"}}
+    directory.mkdir(parents=True, exist_ok=True)
+    picurv.write_yaml_file(str(directory / "case.yml"), case_cfg)
+    picurv.write_yaml_file(str(directory / "solver.yml"), solver_cfg)
+    return directory / "case.yml", directory / "solver.yml"
+
+
+def test_validate_refuses_a_rank_layout_the_wall_model_cannot_use(tmp_path):
+    """!
+    @brief validate refuses 4 ranks on an uncoarsened 10-point i axis with the wall model on, and accepts them off.
+    @param[in] tmp_path Pytest temporary-directory fixture supplied to the function.
+    @return None.
+    """
+    picurv = load_picurv_module()
+    outcomes = {}
+    for enabled in (True, False):
+        case_path, solver_path = _write_wall_modelled_case(tmp_path / str(enabled), enabled)
+        case_cfg = picurv.read_yaml_file(str(case_path))
+        case_cfg["grid"]["da_processors_x"] = 4
+        picurv.write_yaml_file(str(case_path), case_cfg)
+        outcomes[enabled] = run_picurv(["validate", "--case", str(case_path), "--solver", str(solver_path),
+                                        "--monitor", str(FIXTURES / "valid" / "monitor.yml")])
+    refused = outcomes[True]
+    assert refused.returncode != 0
+    assert "grid.da_processors_x = 4 is too many ranks for block 0's i axis with the wall model on" in (
+        refused.stdout + refused.stderr)
+    assert outcomes[False].returncode == 0, outcomes[False].stdout + outcomes[False].stderr
+
+
+def test_run_plan_and_staging_refuse_a_layout_the_wall_model_cannot_use(tmp_path):
+    """!
+    @brief `run --dry-run` blocks the solve's layout and a real run is refused at staging; the post layout is not checked.
+    @details The postprocessor never applies the wall model, so the same layout is no
+             problem for it. The real run leaves no run directory behind.
+    @param[in] tmp_path Pytest temporary-directory fixture supplied to the function.
+    @return None.
+    """
+    workspace = make_workspace(tmp_path)
+    case_path, solver_path = _write_wall_modelled_case(workspace / "cfg", True)
+    valid = FIXTURES / "valid"
+    base = ["run", "--solve", "--case", str(case_path), "--solver", str(solver_path),
+            "--monitor", str(valid / "monitor.yml"), "--ni", "4", "--nj", "1", "--nk", "1"]
+    message = "--ni = 4 is too many ranks for block 0's i axis with the wall model on"
+    plan = run_picurv(base + ["--post-process", "--post", str(valid / "post.yml"), "--dry-run", "--format", "json"],
+                      cwd=workspace)
+    assert plan.returncode != 0
+    payload = json.loads(plan.stdout)
+    assert [problem for problem in payload["blocking"] if message in problem]
+    assert payload["post_decomposition"]["layout"] == [4, 1, 1]
+    refused = run_picurv(base, cwd=workspace)
+    assert refused.returncode == 1
+    assert "Traceback" not in refused.stderr
+    assert message in refused.stderr
+    assert not list((workspace / "runs").glob("*"))
+    _write_wall_modelled_case(workspace / "cfg", False)
+    accepted = run_picurv(base + ["--dry-run", "--format", "json"], cwd=workspace)
+    assert accepted.returncode == 0, accepted.stdout + accepted.stderr
+
+
 def test_grid_gen_dimensions_resolve_without_building_the_grid(tmp_path):
     """!
     @brief A grid.gen case's node counts come from grid.gen's own parameter precedence.

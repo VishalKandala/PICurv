@@ -365,7 +365,13 @@ first source that sets one wins:
 The automatic choice enumerates every ordered `(ni, nj, nk)` whose product is the rank
 count and keeps those grid setup accepts: on the coarsest multigrid level each rank must
 hold at least the stencil width of points along every axis, 3 when any face is
-`PERIODIC` and 2 otherwise, and an axis under `semi_coarsening` is not halved. Among
+`PERIODIC` and 2 otherwise, and an axis under `semi_coarsening` is not halved. For the
+solve, with `wall_function` on, each rank must also hold at least 3 finest-level points
+along every axis that has a modelled wall (a `WALL` face whose handler is not
+`free_slip`), because the wall model reads the cell two nodes from the wall from the rank
+that owns it (@ref p07_wall_laws_sec); on an axis coarsened at least once the stencil
+rule already gives that. The postprocessor does not apply the wall model, so its layout is
+not held to this. Among
 those it takes the one with the least grid area between ranks, summed over blocks as
 `(n_a - 1)` times the cell cross-section normal to axis `a`; ties go to the most even
 split, then to more ranks on k, then on j. A thin axis therefore stays whole when
