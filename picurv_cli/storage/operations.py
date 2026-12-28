@@ -922,7 +922,7 @@ def _render_status(inventory: dict) -> None:
     target = inventory["target"]
     storage = inventory["storage"]
     remote = inventory.get("remote_check") or {}
-    state = remote["state"] if remote.get("state") in ("MISSING", "UNVERIFIED") else storage["state"]
+    state = storage["state"] if remote.get("state", "PRESENT") == "PRESENT" else remote["state"]
     activity = "BUSY" if inventory["active_locks"] or inventory["slurm"]["active"] else state
     identity = (
         target.get("case_id") or target.get("run_id") or target.get("study_id")

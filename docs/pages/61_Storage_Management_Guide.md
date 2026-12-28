@@ -61,7 +61,8 @@ included, and `restore` can later fetch selected checkpoints from it. Only a wor
 archive leaves anything out: its runs and studies, and `inputs/` unless asked for.
 
 The local state shown by `status` and `summarize` is read from the artifact's local storage
-marker, `.picurv-storage.json`, which `protect` and `offload` write after the archive verified:
+marker, `.picurv-storage.json`, which `protect` and `offload` write after the archive verified
+and `restore` writes for what it restored:
 
 - `LOCAL`: no PICurv archive marker exists;
 - `PROTECTED`: the marker names an archive that verified when it was made, and all local
@@ -81,10 +82,14 @@ names, once per archive (chunk checksums are left to `verify`), and shows two mo
 - `MISSING`: the remote answered and holds no complete archive under that ID;
 - `UNVERIFIED`: the remote could not be read, or the manifest is invalid.
 
-It prints the reason for each and exits non-zero when any archive is not confirmed; in JSON
-output each such artifact carries `remote_check` with `state`, `archive_id`, `remote`, and
-`detail`, and `storage.state` keeps the marker's state. `BUSY` still takes precedence in the
-state column. Check the remote, or run `verify`, before pruning anything on the strength of a
+It prints the reason for each and exits non-zero when any archive is not confirmed. In JSON
+output every artifact whose marker names an archive carries `remote_check` with `state`
+(`PRESENT`, `MISSING` or `UNVERIFIED`), `archive_id`, `remote`, and `detail`, and
+`storage.state` keeps the marker's state. `BUSY` still takes precedence in the state column.
+The remote checked is the selected profile's, as for `verify`, not the `remote` the marker
+recorded, so an archive made through another profile can read as `MISSING` here; select that
+profile with `--profile` or `--storage-config`. Check the remote, or run `verify`, before
+pruning anything on the strength of a
 `PROTECTED` or `COLD` marker:
 
 ```bash
