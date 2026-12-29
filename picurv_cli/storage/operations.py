@@ -638,6 +638,7 @@ def restore_missing_workspace_assets(workspace_root: str, provider_spec_hashes) 
         "grid": "grids",
         "initial-condition": "initial_conditions",
         "inlet-profiles": "inlet_profiles",
+        "immersed-surfaces": "surfaces",
     }
     for group in by_archive.values():
         with tempfile.TemporaryDirectory(prefix=".asset-restore-", dir=workspace / "assets") as temporary:

@@ -285,6 +285,7 @@
               {
                 "choices": [
                   "grid",
+                  "immersed-surface",
                   "initial-condition",
                   "inlet-profile",
                   "reference-field"
@@ -350,7 +351,7 @@
             "flags": [
               "--only"
             ],
-            "help": "Comma-separated asset kinds (grid, initial-condition, inlet-profiles), or all.",
+            "help": "Comma-separated asset kinds (grid, initial-condition, inlet-profiles, immersed-surfaces), or all.",
             "is_flag": false,
             "nargs": null,
             "required": false

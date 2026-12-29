@@ -1,6 +1,6 @@
 {
   "description": "Census of public choice sets in the CLI. A surface must either be covered by a registered capability family or be classified here with a reason. Discovery is over `normalize_*` functions and module-level constants whose names end in one of audit_family_census.CHOICE_SET_SUFFIXES - which is why a closed choice set must be a named constant rather than a literal inline at its point of use. This exists because a registry that only checks itself cannot report a family nobody registered: the original failure mode, recreated at the registry boundary.",
-  "status": "All 39 public capability families are registered with enforced Tier-2 coverage; no family is public_pending. Every other discovered choice set carries a typed classification and a reason below.",
+  "status": "All 41 public capability families are registered with enforced Tier-2 coverage; no family is public_pending. Every other discovered choice set carries a typed classification and a reason below.",
   "acknowledged_uncovered": {
     "picurv_cli.core::normalize_post_paraview_series_config": {
       "classification": "parameter_of_entry",
@@ -225,6 +225,15 @@
     "picurv_cli.core::PETSC_INDEX_BITS_CHOICES": {
       "classification": "cli_inventory_sufficient",
       "reason": "`--petsc-index-bits 32|64` on run and sweep (also PICURV_PETSC_INDEX_BITS) picks which executable pair, simulator or simulator64, a run launches. It selects a build of the same code, not a model or method: results are identical within PETSc's own index range. The generated CLI reference lists the flag and its choices, and Installation section 5.1 gives the when-to-use answer (the conductor already chooses 64 when a field outgrows 32-bit indices)."
+    },
+    "picurv_cli.core::IMMERSED_BODY_TRANSFORM_KINDS": {
+      "classification": "parameter_of_entry",
+      "reason": "The operations of the grid.transform family an immersed body accepts; page 48 documents each one and page 07 names the subset.",
+      "owner": "grid.transform"
+    },
+    "picurv_cli.core::normalize_immersed_bodies": {
+      "classification": "structural",
+      "reason": "Not a menu: it checks the keys and defaults of the free-form immersed_bodies list. The choices inside it are the immersed.surface_type and grid.transform families and the two fluid sides documented on page 07."
     }
   }
 }

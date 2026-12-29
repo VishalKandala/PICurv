@@ -33,9 +33,9 @@ runs, and studies all have fixed homes beneath it:
     studies/  grids/  initial_conditions/  inlet_profiles/
     variants/
   inputs/
-    grids/  initial_conditions/  inlet_profiles/  reference_fields/
+    grids/  initial_conditions/  inlet_profiles/  surfaces/  reference_fields/
   assets/
-    objects/{grids,initial_conditions,inlet_profiles}/
+    objects/{grids,initial_conditions,inlet_profiles,surfaces}/
     sets/
     catalog.yml
   runs/
@@ -134,6 +134,7 @@ file explicitly so its checksum and ownership mode are catalogued:
 ```bash
 picurv inputs import grid /archive/mesh.picgrid --mode copy
 picurv inputs import initial-condition /archive/ufield.dat --mode reflink
+picurv inputs import immersed-surface /archive/body.stl
 picurv inputs import reference-field /shared/baseline.dat --mode reference
 ```
 
@@ -221,7 +222,7 @@ runs/<title>_<timestamp>/
     bin/{simulator,postprocessor}        (when staged with pinned executables)
     history/<revision>/
     post-recipes/<recipe-id>/{post.yml,post.run,state.json}
-  inputs/{grid,initial_condition,inlet_profiles,restart}/
+  inputs/{grid,initial_condition,inlet_profiles,surfaces,restart}/
   output/
     checkpoints/
     analysis/{metrics,statistics,spectra,plots}/

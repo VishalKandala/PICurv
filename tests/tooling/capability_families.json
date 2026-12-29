@@ -1472,6 +1472,35 @@
       }
     },
     {
+      "id": "immersed.surface_type",
+      "title": "Immersed Body Surface Types",
+      "selector": "case.yml -> immersed_bodies[].surface.type",
+      "public_surface": {
+        "kind": "python_constant",
+        "module": "picurv_cli.core",
+        "symbol": "IMMERSED_SURFACE_TYPES"
+      },
+      "parity_sources": [],
+      "family_page": "07_Case_Reference",
+      "entry_anchor_prefix": "p07_cap_surface_",
+      "coverage_enforced": true,
+      "value_metadata": {
+        "file": {
+          "status": "experimental",
+          "canonical": true,
+          "evidence": {
+            "integration": [
+              "make:unit-immersed-boundary"
+            ],
+            "unit": [
+              "file:tests/test_immersed_bodies.py",
+              "file:tests/c/test_immersed_boundary.c"
+            ]
+          }
+        }
+      }
+    },
+    {
       "id": "particle.restart_mode",
       "title": "Particle Restart Modes",
       "selector": "case.yml -> models.physics.particles.restart_mode",

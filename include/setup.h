@@ -435,6 +435,16 @@ PetscErrorCode SetDMDAProcLayout(DM dm, UserCtx *user);
 PetscErrorCode SetupDomainRankInfo(SimCtx *simCtx);
 
 /**
+ * @brief Locate the immersed bodies on the grid: read their surfaces, then set the surface
+ *        distance, the cell types on every level and the donors of the cells next to a body.
+ * @details Runs once, after the metrics (it reads the cell centres) and before any field is
+ *          initialized. Does nothing in a case without bodies. Collective.
+ * @param[in,out] simCtx Simulation context after SetupBoundaryConditions().
+ * @return PetscErrorCode 0 on success.
+ */
+PetscErrorCode SetupImmersedBodies(SimCtx *simCtx);
+
+/**
  * @brief Reconstructs Cartesian velocity (Ucat) at cell centers from contravariant
  *        velocity (Ucont) defined on cell faces.
  *

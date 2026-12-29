@@ -584,7 +584,7 @@ Common `run` use cases:
 @section p05_precompute_sec 5a. precompute: Generate Deterministic Artifacts
 
 ```bash
-picurv precompute --case config/case.yml [--only grid,initial-condition,inlet-profiles]
+picurv precompute --case config/case.yml [--only grid,initial-condition,inlet-profiles,immersed-surfaces]
 ```
 
 `precompute` creates immutable, content-addressed workspace assets without launching
@@ -781,7 +781,7 @@ above is hand-written and complements it; this section is the exhaustive referen
 - required:
   - `--case <path>`
 - optional:
-  - `--only <grid,initial-condition,inlet-profiles>` (defaults to all configured providers)
+  - `--only <grid,initial-condition,inlet-profiles,immersed-surfaces>` (defaults to all configured providers)
 
 `summarize`:
 - required:
@@ -1174,7 +1174,7 @@ Single run (`run`):
   `whitelist.run` / `profile.run` sidecars when enabled
 - `<run.config.history>/<revision>/` (new active config snapshots for continuation)
 - `<run.post_recipes>/<recipe-id>/{post.yml,post.run,state.json}`
-- `<run.inputs>/{grid,initial_condition,inlet_profiles,restart}/` and `<run.asset_lock>`
+- `<run.inputs>/{grid,initial_condition,inlet_profiles,surfaces,restart}/` and `<run.asset_lock>`
 - `<run.checkpoints>/`, `<run.analysis>/`, and `<run.visualization>/`
 - `<run.runtime_logs>/` and `<run.scheduler>/` (scripts, stream logs, and submission state)
 - `runs/<run_id>/manifest.json`

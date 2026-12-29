@@ -703,6 +703,61 @@ PetscErrorCode ReadGridFile(UserCtx *user)
     PetscFunctionReturn(0);
 }
 
+/**
+ * @brief Implementation of \ref ReadImmersedSurface().
+ * @see ReadImmersedSurface()
+ */
+PetscErrorCode ReadImmersedSurface(const char *filename, ImmersedSurface *surface)
+{
+    PetscMPIInt rank;
+    PetscBool   exists;
+    PetscInt    counts[2] = {0, 0};
+    FILE       *fd = NULL;
+
+    PetscFunctionBeginUser;
+    PROFILE_FUNCTION_BEGIN;
+    PetscCallMPI(MPI_Comm_rank(PETSC_COMM_WORLD, &rank));
+    PetscCall(VerifyPathExistence(filename, PETSC_FALSE, PETSC_FALSE, "Immersed-body surface", &exists));
+    if (rank == 0) {
+        char magic[32] = {0};
+        fd = fopen(filename, "r");
+        PetscCheck(fd, PETSC_COMM_SELF, PETSC_ERR_FILE_OPEN, "Cannot open surface file: %s", filename);
+        PetscCheck(fscanf(fd, "%31s", magic) == 1 && !strcmp(magic, "PICSURF"), PETSC_COMM_SELF, PETSC_ERR_FILE_READ,
+                   "Surface file %s must begin with PICSURF header.", filename);
+        PetscCheck(fscanf(fd, "%" PetscInt_FMT " %" PetscInt_FMT, &counts[0], &counts[1]) == 2 && counts[0] > 0 && counts[1] > 0,
+                   PETSC_COMM_SELF, PETSC_ERR_FILE_READ, "Surface file %s needs its vertex and triangle counts.", filename);
+    }
+    PetscCallMPI(MPI_Bcast(counts, 2, MPIU_INT, 0, PETSC_COMM_WORLD));
+    surface->num_vertices = counts[0];
+    surface->num_triangles = counts[1];
+    PetscCall(PetscMalloc1(counts[0], &surface->vertices));
+    PetscCall(PetscMalloc1(counts[1], &surface->triangles));
+    if (rank == 0) {
+        char extra[64];
+        for (PetscInt n = 0; n < counts[0]; ++n) {
+            Cmpnts *p = &surface->vertices[n];
+            PetscCheck(fscanf(fd, "%le %le %le", &p->x, &p->y, &p->z) == 3, PETSC_COMM_SELF, PETSC_ERR_FILE_READ,
+                       "Surface file %s ends before vertex %" PetscInt_FMT " of %" PetscInt_FMT ".", filename, n, counts[0]);
+        }
+        for (PetscInt n = 0; n < counts[1]; ++n) {
+            PetscInt *v = surface->triangles[n];
+            PetscCheck(fscanf(fd, "%" PetscInt_FMT " %" PetscInt_FMT " %" PetscInt_FMT, &v[0], &v[1], &v[2]) == 3, PETSC_COMM_SELF,
+                       PETSC_ERR_FILE_READ, "Surface file %s ends before triangle %" PetscInt_FMT " of %" PetscInt_FMT ".", filename, n, counts[1]);
+            for (int c = 0; c < 3; ++c)
+                PetscCheck(v[c] >= 0 && v[c] < counts[0], PETSC_COMM_SELF, PETSC_ERR_FILE_UNEXPECTED,
+                           "Surface file %s: triangle %" PetscInt_FMT " names vertex %" PetscInt_FMT ", outside 0 to %" PetscInt_FMT ".",
+                           filename, n, v[c], counts[0] - 1);
+        }
+        PetscCheck(fscanf(fd, "%63s", extra) != 1, PETSC_COMM_SELF, PETSC_ERR_FILE_UNEXPECTED,
+                   "Surface file %s has content after its last triangle: %s", filename, extra);
+        fclose(fd);
+    }
+    PetscCallMPI(MPI_Bcast(surface->vertices, 3 * counts[0], MPIU_SCALAR, 0, PETSC_COMM_WORLD));
+    PetscCallMPI(MPI_Bcast(surface->triangles, 3 * counts[1], MPIU_INT, 0, PETSC_COMM_WORLD));
+    PROFILE_FUNCTION_END;
+    PetscFunctionReturn(0);
+}
+
 
 //================================================================================
 //
@@ -1415,6 +1470,40 @@ static PetscErrorCode RestoreDrivenFluxTarget(SimCtx *simCtx, UserCtx *user,
 }
 
 /**
+ * @brief Count the interior cells whose saved type differs from the one this run has set,
+ *        and warn if there are any.
+ */
+static PetscErrorCode CountChangedCellTypes(UserCtx *user, const char *saved_name)
+{
+    SimCtx            *simCtx = user->simCtx;
+    const PetscReal ***saved = NULL, ***current = NULL;
+    PetscInt           lo[3], hi[3];
+    PetscInt64         changed = 0;
+    Vec                saved_types;
+
+    PetscFunctionBeginUser;
+    PROFILE_HELPER_BEGIN;
+    GetOwnedInteriorCellBounds(&user->info, lo, hi);
+    PetscCall(VecDuplicate(user->CellType, &saved_types));
+    PetscCall(ReadFieldData(user, saved_name, saved_types, "dat"));
+    PetscCall(DMDAVecGetArrayRead(user->da, saved_types, (void *)&saved));
+    PetscCall(DMDAVecGetArrayRead(user->da, user->CellType, (void *)&current));
+    for (PetscInt k = lo[2]; k < hi[2]; ++k)
+        for (PetscInt j = lo[1]; j < hi[1]; ++j)
+            for (PetscInt i = lo[0]; i < hi[0]; ++i) changed += (saved[k][j][i] != current[k][j][i]);
+    PetscCall(DMDAVecRestoreArrayRead(user->da, user->CellType, (void *)&current));
+    PetscCall(DMDAVecRestoreArrayRead(user->da, saved_types, (void *)&saved));
+    PetscCall(VecDestroy(&saved_types));
+    PetscCallMPI(MPI_Allreduce(MPI_IN_PLACE, &changed, 1, MPIU_INT64, MPI_SUM, PETSC_COMM_WORLD));
+    simCtx->immersedCellTypesChanged = changed;
+    if (changed > 0) LOG_ALLOW(GLOBAL, LOG_WARNING, "Block %" PetscInt_FMT ": this case's immersed bodies, or their absence, give "
+                               "%" PetscInt64_FMT " cell(s) another type than the restart checkpoint saved. The run follows the "
+                               "case, and starts with no flow through its bodies.\n", user->_this, changed);
+    PROFILE_HELPER_END;
+    PetscFunctionReturn(0);
+}
+
+/**
  * @brief Implementation of \ref ReadSimulationFields().
  * @see ReadSimulationFields()
  */
@@ -1485,6 +1574,12 @@ PetscErrorCode ReadSimulationFields(UserCtx *user,PetscInt ti)
         if (descriptor->availability & FIELD_AVAILABILITY_INFLOW_FLUCTUATION) simCtx->inflowFluctuationsRestored = PETSC_TRUE;
         PetscCall(FieldGetView(user, descriptor->id, &view));
         PetscCall(SelectCheckpointFieldName(simCtx, descriptor, &saved_name));
+        /* A solver run sets the cell types from its own bodies, or has none: loading the types of a
+           checkpoint would leave the bodies of the run that wrote it standing in the flow. */
+        if (descriptor->id == FIELD_ID_CELL_TYPE && simCtx->exec_mode == EXEC_MODE_SOLVER) {
+            if (ti == simCtx->StartStep) PetscCall(CountChangedCellTypes(user, saved_name));
+            continue;
+        }
         PetscCall(ReadFieldData(user, saved_name, view.global_vec, "dat"));
         /* A dimensionalizing post-processor scales each field as it is loaded, so a field
            is scaled exactly once per load: one that this step skipped keeps its earlier,
@@ -2867,6 +2962,19 @@ PetscErrorCode DisplayBanner(SimCtx *simCtx) // bboxlist is only valid on rank 0
                         ierr = PetscPrintf(PETSC_COMM_SELF, " Face %-*s : %s - %s\n", 
                                 face_name_width, face_str, bc_type_str,bc_handler_type_str); CHKERRQ(ierr);
                     }
+            }
+        }
+        if (simCtx->immersedBodyCount > 0) {
+            ierr = PetscPrintf(PETSC_COMM_SELF, "---------------------- Immersed Bodies ----------------------\n"); CHKERRQ(ierr);
+            for (PetscInt n = 0; n < simCtx->immersedBodyCount; ++n) {
+                const struct ImmersedBody *body = &simCtx->immersedBodies[n];
+                ierr = PetscPrintf(PETSC_COMM_SELF, " Body %-17s : fluid %s - %" PetscInt_FMT " triangles - %s\n", body->name,
+                                   ImmersedBodyFluidSideToString(body->fluid_side), body->surface.num_triangles,
+                                   body->surface_file); CHKERRQ(ierr);
+                ierr = PetscPrintf(PETSC_COMM_SELF, "   Solid cells %" PetscInt64_FMT ", next to the body %" PetscInt64_FMT
+                                   " (%" PetscInt64_FMT " in pockets, %" PetscInt64_FMT " with reduced donors)\n",
+                                   body->solid_cells, body->boundary_cells, body->pocket_cells,
+                                   body->reduced_donor_cells); CHKERRQ(ierr);
             }
         }
         ierr = PetscPrintf(PETSC_COMM_SELF, "-------------------------------------------------------------\n"); CHKERRQ(ierr);

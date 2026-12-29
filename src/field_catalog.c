@@ -108,6 +108,12 @@ static const FieldDescriptor gFieldCatalog[FIELD_ID_COUNT] = {
                 FIELD_CAPABILITY_GHOST_UPDATE | FIELD_CAPABILITY_PERIODIC_CELL_SYNC |
                 FIELD_CAPABILITY_CHECKPOINT, CellType, lCellType,
                 FIELD_DIM_DIMENSIONLESS),
+    /* Signed distance from the cell centre to the nearest immersed body, positive in the fluid.
+       Setup rebuilds it from the surfaces, so it is not checkpointed. */
+    FIELD_ENTRY(FIELD_ID_SURFACE_DISTANCE, "SurfaceDistance", NULL, NULL, 1, FIELD_DM_DA, FIELD_LAYOUT_CELL_CENTERED,
+                FIELD_SYNC_STANDARD, FIELD_AVAILABILITY_FINEST_LEVEL | FIELD_AVAILABILITY_IMMERSED_BODY,
+                FIELD_CAPABILITY_GHOST_UPDATE | FIELD_CAPABILITY_PERIODIC_CELL_SYNC, SurfaceDistance, lSurfaceDistance,
+                FIELD_DIM_LENGTH),
     FIELD_ENTRY(FIELD_ID_AJ, "Aj", NULL, NULL, 1, FIELD_DM_DA, FIELD_LAYOUT_CELL_CENTERED,
                 FIELD_SYNC_STANDARD, FIELD_AVAILABILITY_ALWAYS,
                 FIELD_CAPABILITY_GHOST_UPDATE | FIELD_CAPABILITY_PERIODIC_CELL_SYNC, Aj, lAj,

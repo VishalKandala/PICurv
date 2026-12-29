@@ -50,7 +50,7 @@ use 'picurv run --pin-executables'.</td></tr>
 <h4 id="cli_inputs_import"><code>picurv inputs import</code></h4>
 <p><b>positional arguments</b></p>
 <table class="markdownTable"><tr><th class="markdownTableHeadNone">Flag</th><th class="markdownTableHeadNone">Required</th><th class="markdownTableHeadNone">Choices</th><th class="markdownTableHeadNone">Default</th><th class="markdownTableHeadNone">Description</th></tr>
-<tr><td class="markdownTableBodyNone"><code>kind</code> (positional)</td><td class="markdownTableBodyNone">yes</td><td class="markdownTableBodyNone"><code>grid</code>, <code>initial-condition</code>, <code>inlet-profile</code>, <code>reference-field</code></td><td class="markdownTableBodyNone">&#8212;</td><td class="markdownTableBodyNone"></td></tr>
+<tr><td class="markdownTableBodyNone"><code>kind</code> (positional)</td><td class="markdownTableBodyNone">yes</td><td class="markdownTableBodyNone"><code>grid</code>, <code>immersed-surface</code>, <code>initial-condition</code>, <code>inlet-profile</code>, <code>reference-field</code></td><td class="markdownTableBodyNone">&#8212;</td><td class="markdownTableBodyNone"></td></tr>
 <tr><td class="markdownTableBodyNone"><code>source</code> (positional)</td><td class="markdownTableBodyNone">yes</td><td class="markdownTableBodyNone">&#8212;</td><td class="markdownTableBodyNone">&#8212;</td><td class="markdownTableBodyNone">Existing source file.</td></tr>
 </table>
 <p><b>options</b></p>
@@ -66,7 +66,7 @@ use 'picurv run --pin-executables'.</td></tr>
 <table class="markdownTable"><tr><th class="markdownTableHeadNone">Flag</th><th class="markdownTableHeadNone">Required</th><th class="markdownTableHeadNone">Choices</th><th class="markdownTableHeadNone">Default</th><th class="markdownTableHeadNone">Description</th></tr>
 <tr><td class="markdownTableBodyNone"><code>-h</code>, <code>--help</code></td><td class="markdownTableBodyNone">no</td><td class="markdownTableBodyNone">&#8212;</td><td class="markdownTableBodyNone">&#8212;</td><td class="markdownTableBodyNone">show this help message and exit</td></tr>
 <tr><td class="markdownTableBodyNone"><code>--case</code></td><td class="markdownTableBodyNone">yes</td><td class="markdownTableBodyNone">&#8212;</td><td class="markdownTableBodyNone">&#8212;</td><td class="markdownTableBodyNone">Path to case.yml containing grid/profile/IC generator settings.</td></tr>
-<tr><td class="markdownTableBodyNone"><code>--only</code></td><td class="markdownTableBodyNone">no</td><td class="markdownTableBodyNone">&#8212;</td><td class="markdownTableBodyNone"><code>all</code></td><td class="markdownTableBodyNone">Comma-separated asset kinds (grid, initial-condition, inlet-profiles), or all.</td></tr>
+<tr><td class="markdownTableBodyNone"><code>--only</code></td><td class="markdownTableBodyNone">no</td><td class="markdownTableBodyNone">&#8212;</td><td class="markdownTableBodyNone"><code>all</code></td><td class="markdownTableBodyNone">Comma-separated asset kinds (grid, initial-condition, inlet-profiles, immersed-surfaces), or all.</td></tr>
 </table>
 <h3 id="cli_pull_source"><code>picurv pull-source</code></h3>
 <p>Legacy maintenance command; new workspaces use `picurv source update` and</p>

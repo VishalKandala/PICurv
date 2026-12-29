@@ -7,6 +7,7 @@
 
  #include "initialcondition.h"
  #include "expression.h"
+ #include "immersed_boundary.h"
  #include "Metric.h"
  #include "poisson.h"
 
@@ -176,6 +177,7 @@ static PetscErrorCode SetInitialFluidState_FreshStart(SimCtx *simCtx)
 
     // 2. Apply all boundary conditions, convert to Cartesian, and sync ghosts.
     LOG_ALLOW(GLOBAL,LOG_TRACE," Boundary condition application and state finalization initiated.\n");
+    if (simCtx->immersedBodyCount > 0) { ierr = ZeroImmersedBodyFluxes(&user_finest[bi], user_finest[bi].Ucont); CHKERRQ(ierr); }
     ierr = FinalizeBlockState(&user_finest[bi]); CHKERRQ(ierr);
 	LOG_ALLOW(GLOBAL,LOG_TRACE," Boundary condition application and state finalization complete.\n");
     }
@@ -221,6 +223,14 @@ static PetscErrorCode SetInitialFluidState_Load(SimCtx *simCtx)
         // ReadSimulationFields handles all file I/O for one block.
         ierr = ReadSimulationFields(&user_finest[bi], simCtx->StartStep); CHKERRQ(ierr);
         
+        // Where the checkpoint's bodies differ from this run's, its velocity may cross them.
+        if (simCtx->immersedCellTypesChanged > 0) {
+            ierr = ZeroImmersedBodyFluxes(&user_finest[bi], user_finest[bi].Ucont); CHKERRQ(ierr);
+            ierr = ZeroImmersedBodyFluxes(&user_finest[bi], user_finest[bi].Ucont_rm1); CHKERRQ(ierr);
+            ierr = UpdateLocalGhosts(&user_finest[bi], FIELD_ID_UCONT); CHKERRQ(ierr);
+            ierr = UpdateLocalGhosts(&user_finest[bi], FIELD_ID_UCONT_RM1); CHKERRQ(ierr);
+        }
+
         // Apply Boundary Conditions on Read fields
         ierr = ApplyBoundaryConditions(&user_finest[bi]); CHKERRQ(ierr);
         // After reading from a file, the local ghost regions MUST be updated

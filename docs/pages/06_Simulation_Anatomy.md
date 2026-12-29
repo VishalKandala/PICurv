@@ -81,6 +81,7 @@ inputs/                       user-supplied source files
 |- grids/
 |- initial_conditions/
 |- inlet_profiles/
+|- surfaces/
 `- reference_fields/
 assets/objects/               immutable content-addressed payloads
 `- assets/sets/               named selections written by precompute

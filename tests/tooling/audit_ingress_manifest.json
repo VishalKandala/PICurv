@@ -11,9 +11,11 @@
     "src/BC_Handlers.c",
     "src/initialcondition.c",
     "src/verification_sources.c",
-    "src/ParticleSwarm.c"
+    "src/ParticleSwarm.c",
+    "src/immersed_boundary.c"
   ],
   "known_petsc_options": [
+    "-immersed_body_count",
     "-TwoD",
     "-allow_unsafe_log_dir",
     "-analysis_dir",
@@ -183,6 +185,9 @@
     "-%_fluct_length",
     "-%_fluct_time",
     "-particle_inlet_%_face",
-    "-particle_inlet_%_particles_per_cell"
+    "-particle_inlet_%_particles_per_cell",
+    "-immersed_body_%_fluid_side",
+    "-immersed_body_%_name",
+    "-immersed_body_%_surface_file"
   ]
 }

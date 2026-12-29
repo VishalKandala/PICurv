@@ -21,7 +21,7 @@
         "36_Cluster_Run_Guide",
         "37_Sweep_Studies_Guide"
       ],
-      "attested_digest": "sha256:aa06203721bd9ef3688201dc2298df9f732e2d2363b62b90674c1661257929ce",
+      "attested_digest": "sha256:023a955181ec17cba67fdfd7cb34c53814ed06b2154fdaf690f2d430a2efca62",
       "note": "Normalized argparse structure, so a comment or docstring change in cli.py does not fire this fingerprint."
     },
     {
@@ -43,7 +43,7 @@
         "10_Post_Processing_Reference",
         "62_Capability_Status_Vocabulary"
       ],
-      "attested_digest": "sha256:482bc6eb3db51e8cc5d13c956097b16c68535bc0a68a15c706fc8b7f729e76d8"
+      "attested_digest": "sha256:2656b23f2ce1cbb0879488fea7bf6d8db3ee3e61c4227d95327d7ff187831034"
     },
     {
       "id": "capability.evidence_matrix",
@@ -57,7 +57,7 @@
       "dependent_pages": [
         "12_Capabilities_Summary"
       ],
-      "attested_digest": "sha256:f861d749049ad209827c01771e582c55a33a8dd9b7e4a2ba768c46630f14a703"
+      "attested_digest": "sha256:7945a77984e300f21cf8fbe685834664a288a00d6231e981f62a398a7d8f592a"
     },
     {
       "id": "artifact.topology",
@@ -73,7 +73,7 @@
         "61_Storage_Management_Guide",
         "37_Sweep_Studies_Guide"
       ],
-      "attested_digest": "sha256:58ee6e77b3fb0709a9ede0365b77bee171ca1a8bf82c0ed54f2a34803d917f3f"
+      "attested_digest": "sha256:88651524b5652c996692664f0b31f664ce5911ba2c39ca172bd3075ea8013bb1"
     },
     {
       "id": "docs.subsystem_records",
@@ -87,7 +87,7 @@
       "dependent_pages": [
         "62_Capability_Status_Vocabulary"
       ],
-      "attested_digest": "sha256:940a8ab6603e58b76bd1f715292580825bd915a99af79066de41de3cc93ec2e8"
+      "attested_digest": "sha256:1e82503ff3e5de21f29a7af2298650cbff311f82e9649b0c2fdae9f6f258600b"
     },
     {
       "id": "docs.page_types",
@@ -131,7 +131,7 @@
         "39_Common_Fatal_Errors",
         "09_Monitor_Reference"
       ],
-      "attested_digest": "sha256:ba768ca19bb8a52cb2bc9c03e7aac774afb2b135038129392cfaf7ed0a8aad45",
+      "attested_digest": "sha256:1423b07fe76a2ca419786511e5080bec8060ffc8f3dce5ed3db8db4119faf676",
       "enforcement": "blocking",
       "promotion_reason": "The guard decides whether a directory is recursively deleted. A change to either side of it must be reviewed against the documented contract before the site can certify."
     },

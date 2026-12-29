@@ -586,6 +586,21 @@ boundary_conditions:
 #     type: PERIODIC                    condition instead of a configured target. Takes no
 #     params: {}                        target_flux; enforce_seam_flux is optional.
 
+# --- Immersed Bodies (optional, experimental) ---
+# Closed, stationary surfaces in the grid; a cell is fluid only on every body's fluid side.
+# Cannot be combined with particles. See docs/pages/07_Case_Reference.md, immersed_bodies.
+#
+# immersed_bodies:
+#   - name: cylinder                             # Names the body's files. -> -immersed_body_<n>_name
+#     surface:
+#       type: file                               # An STL file, or a list of files that close together.
+#       path: inputs/surfaces/cylinder.stl       # via `picurv inputs import immersed-surface`
+#       scale: 0.001                             # File units to metres; default 1.
+#     transforms:                                # Placement [m, degrees], in order, as grid.gen's:
+#       - "rotate:axis=y,deg=90,about=origin"    #   anchor, translate, scale, rotate, mirror.
+#       - "translate:dx=0.5,dy=0.25,dz=1.0"
+#     fluid_side: outside                        # Or inside, for a surface that holds the flow.
+
 # ==============================================================================
 # 6. ADVANCED PASSTHROUGH (OPTIONAL)
 # ------------------------------------------------------------------------------

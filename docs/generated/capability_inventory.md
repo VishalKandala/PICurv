@@ -251,6 +251,14 @@ Selector: `grid.gen --transforms, or the `transforms` config key`
 | `scale` | `scale` |
 | `translate` | `translate` |
 
+### Immersed Body Surface Types
+
+Selector: `case.yml -> immersed_bodies[].surface.type`
+
+| Value | Maps to |
+|---|---|
+| `file` | `file` |
+
 ### Particle Restart Modes
 
 Selector: `case.yml -> models.physics.particles.restart_mode`

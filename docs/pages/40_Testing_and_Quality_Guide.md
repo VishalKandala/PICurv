@@ -41,6 +41,7 @@ Canonical commands:
 - `make unit-simulation`
 - `make unit-mpi`
 - `make unit-periodic`
+- `make unit-immersed-boundary` (`make unit-mpi` repeats it on several ranks)
 - `make smoke`
 - `make smoke-mpi`
 - `make smoke-mpi-matrix`
@@ -516,6 +517,7 @@ Runtime file coverage map (unit targets + runtime sequences):
 - `src/ParticlePhysics.c`: `unit-runtime`, `S2`, `S3`, `S4`, `S5`
 - `src/ParticleSwarm.c`: `unit-runtime`, `S2`, `S3`, `S4`, `S5`
 - `src/grid.c`: `unit-grid`, `unit-setup`, `S1`, `S1b`, `S2`, `S4`, `S5`, `S6`, `S8`
+- `src/immersed_boundary.c`: `unit-immersed-boundary`
 - `src/initialcondition.c`: `unit-runtime`, `S1`, `S1b`, `S2`, `S4`, `S5`, `S6`
 - `src/interpolation.c`: `unit-geometry`, `unit-runtime`, `unit-particles`, `S2`, `S2b`, `S3`, `S4`, `S5`
 - `src/io.c`: `unit-io`, `S1`, `S1b`, `S2`, `S3`, `S4`, `S5`, `S6`

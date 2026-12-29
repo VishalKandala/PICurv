@@ -5,6 +5,7 @@
 #include "AnalyticalSolutions.h"
 #include "particle_field_catalog.h"
 #include "verification_sources.h"
+#include "immersed_boundary.h"
 
 /* Maximum temporary buffer size for converting numbers to strings */
 #define TMP_BUF_SIZE 128
@@ -1936,6 +1937,51 @@ const char* CellTypeToString(CellType type)
     }
     PROFILE_HELPER_END;
     return name;
+}
+
+/**
+ * @brief Implementation of \ref ImmersedBodyFluidSideToString().
+ * @see ImmersedBodyFluidSideToString()
+ */
+const char* ImmersedBodyFluidSideToString(ImmersedBodyFluidSide side)
+{
+    PROFILE_HELPER_BEGIN;
+    const char *name;
+    switch (side) {
+        case FLUID_OUTSIDE: name = "outside"; break;
+        case FLUID_INSIDE:  name = "inside"; break;
+        default:            name = "UNKNOWN_FLUID_SIDE"; break;
+    }
+    PROFILE_HELPER_END;
+    return name;
+}
+
+/**
+ * @brief Implementation of \ref LOG_IMMERSED_BOUNDARY_CELLS().
+ * @see LOG_IMMERSED_BOUNDARY_CELLS()
+ */
+PetscErrorCode LOG_IMMERSED_BOUNDARY_CELLS(UserCtx *user)
+{
+    PetscFunctionBeginUser;
+    PROFILE_HELPER_BEGIN;
+    if (get_log_level() < LOG_VERBOSE || !is_function_allowed(__func__)) { PROFILE_HELPER_END; PetscFunctionReturn(0); }
+    PetscCall(PetscPrintf(PETSC_COMM_WORLD, "Cells next to an immersed body: i j k | body | wall point | wall distance, "
+                          "donor distance | donors (i j k weight)\n"));
+    for (PetscInt n = 0; n < user->immersed_boundary_cell_count; ++n) {
+        const struct ImmersedBoundaryCell *cell = &user->immersed_boundary_cells[n];
+        PetscCall(PetscSynchronizedPrintf(PETSC_COMM_WORLD, "%d %d %d | %s | %.6e %.6e %.6e | %.6e %.6e |",
+                                          (int)cell->i, (int)cell->j, (int)cell->k, user->simCtx->immersedBodies[cell->body].name,
+                                          (double)cell->surface_point.x, (double)cell->surface_point.y, (double)cell->surface_point.z,
+                                          (double)cell->wall_distance, (double)cell->donor_distance));
+        for (PetscInt d = 0; d < cell->num_donors; ++d)
+            PetscCall(PetscSynchronizedPrintf(PETSC_COMM_WORLD, " (%d %d %d %.4f)", (int)cell->donor_cells[d][0],
+                                              (int)cell->donor_cells[d][1], (int)cell->donor_cells[d][2],
+                                              (double)cell->donor_weights[d]));
+        PetscCall(PetscSynchronizedPrintf(PETSC_COMM_WORLD, "\n"));
+    }
+    PetscCall(PetscSynchronizedFlush(PETSC_COMM_WORLD, PETSC_STDOUT));
+    PROFILE_HELPER_END;
+    PetscFunctionReturn(0);
 }
 
 ///////// Profiling System /////////

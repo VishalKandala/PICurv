@@ -66,10 +66,13 @@ int main(int argc, char **argv)
   // 3. Setup domain decomposition info needed for particle migration.
   ierr = SetupDomainRankInfo(simCtx); CHKERRQ(ierr);
 
-  // 4. Setup Initial State of Eulerian Fields
+  // 4. Locate the immersed bodies on the grid, before any field is set around them.
+  ierr = SetupImmersedBodies(simCtx); CHKERRQ(ierr);
+
+  // 5. Setup Initial State of Eulerian Fields
   ierr = InitializeEulerianState(simCtx); CHKERRQ(ierr);
 
-  // 5. If requested, initialize the Lagrangian Particle Swarm.
+  // 6. If requested, initialize the Lagrangian Particle Swarm.
   if (ParticlesEnabled(simCtx)) {
     ierr = InitializeParticleSwarm(simCtx); CHKERRQ(ierr);
     }

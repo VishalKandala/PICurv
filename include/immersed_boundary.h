@@ -1,0 +1,169 @@
+#ifndef IMMERSED_BOUNDARY_H
+#define IMMERSED_BOUNDARY_H
+
+/**
+ * @file immersed_boundary.h
+ * @brief Stationary immersed bodies: their surfaces, the signed distance to them, the type of
+ *        every cell, and the donors of the cells next to a body.
+ *
+ * A body is a closed triangle surface the conductor stages in solver units. Setup computes the
+ * signed distance once, sets `CellType` from it, and records what the velocity step needs at
+ * each CELL_IMMERSED_BOUNDARY cell. Nothing here changes during a run.
+ */
+
+#include "variables.h"
+
+/** @brief One node of the search tree over a surface's triangles. */
+typedef struct ImmersedSurfaceNode {
+    Cmpnts   min_coords, max_coords; /**< Bounds of the node's triangles. */
+    PetscInt first, count;           /**< A leaf's range of `ImmersedSurface::triangle_order`; `count` is 0 in an inner node. */
+    PetscInt second_child;           /**< An inner node's second child; its first child is the next node. */
+} ImmersedSurfaceNode;
+
+/** @brief A closed triangle surface in solver units, wound so that its normals point out of the closed volume. */
+typedef struct ImmersedSurface {
+    PetscInt   num_vertices, num_triangles;
+    Cmpnts    *vertices;
+    PetscInt (*triangles)[3];        /**< Vertex numbers of each triangle, from 0. */
+    Cmpnts    *triangle_normals;     /**< Unit normal of each triangle. */
+    Cmpnts   (*edge_normals)[3];     /**< Sum of the two triangle normals meeting at each edge; edge e joins vertices e and e+1. */
+    Cmpnts    *vertex_normals;       /**< Angle-weighted sum of the triangle normals meeting at each vertex. */
+    PetscInt   num_nodes;
+    ImmersedSurfaceNode *nodes;      /**< Search tree, root first. */
+    PetscInt  *triangle_order;       /**< Triangle numbers in leaf order. */
+} ImmersedSurface;
+
+/** @brief One entry of the case's `immersed_bodies`, with the cell counts setup found. */
+struct ImmersedBody {
+    char                 *name;
+    char                 *surface_file;    /**< Staged PICSURF file. */
+    ImmersedBodyFluidSide fluid_side;
+    ImmersedSurface       surface;
+    PetscInt64            solid_cells;     /**< Cells whose centre is in this body, on the finest level. */
+    PetscInt64            boundary_cells;  /**< CELL_IMMERSED_BOUNDARY cells nearest this body. */
+    PetscInt64            pocket_cells;    /**< Those that touch no solid cell but sit in a pocket of the boundary. */
+    PetscInt64            reduced_donor_cells; /**< Those left with fewer than three donors. */
+};
+
+/** @brief What the velocity of one CELL_IMMERSED_BOUNDARY cell is set from. */
+struct ImmersedBoundaryCell {
+    PetscInt  i, j, k;
+    PetscInt  body;              /**< Index of the nearest body. */
+    Cmpnts    surface_point;     /**< Nearest point of that body's surface. */
+    Cmpnts    normal;            /**< Unit normal at that point, into the fluid. */
+    PetscReal wall_distance;     /**< From the surface point to the cell centre. */
+    PetscReal donor_distance;    /**< From the surface to the donor point, along the normal; at least `wall_distance`. */
+    PetscInt  num_donors;        /**< 0 to 3; 0 when every neighbour is solid, and the cell takes the wall's velocity. */
+    PetscInt  donor_cells[3][3]; /**< i, j, k of each donor, all within one cell. */
+    PetscReal donor_weights[3];  /**< Sum to 1 over the donors. */
+};
+
+/**
+ * @brief Read the immersed-body options: how many bodies, and each one's name, staged surface and fluid side.
+ * @details Reads `-immersed_body_count` and `-immersed_body_<n>_name`, `_surface_file` and
+ *          `_fluid_side`. The surfaces themselves are read by SetupImmersedBodies(). Collective.
+ * @param[in,out] simCtx Simulation context receiving the bodies.
+ * @return PetscErrorCode 0 on success.
+ */
+PetscErrorCode ImmersedBodiesCreate(SimCtx *simCtx);
+
+/**
+ * @brief Release what ImmersedBodiesCreate() and SetupImmersedBodies() allocated in the context.
+ * @param[in,out] simCtx Simulation context.
+ * @return PetscErrorCode 0 on success.
+ */
+PetscErrorCode ImmersedBodiesDestroy(SimCtx *simCtx);
+
+/**
+ * @brief Compute a surface's normals and search tree from its vertices and triangles.
+ * @details Stops if an edge is not shared by exactly two triangles that wind opposite ways
+ *          along it, because the side of such a surface is undefined.
+ * @param[in,out] surface Surface whose vertices and triangles are set.
+ * @return PetscErrorCode 0 on success.
+ */
+PetscErrorCode ImmersedSurfaceBuildSearch(ImmersedSurface *surface);
+
+/**
+ * @brief Free a surface's arrays and clear it.
+ * @param[in,out] surface Surface to free.
+ * @return PetscErrorCode 0 on success.
+ */
+PetscErrorCode ImmersedSurfaceDestroy(ImmersedSurface *surface);
+
+/**
+ * @brief The surface point nearest a location, and the signed distance to it.
+ * @details The sign comes from the pseudonormal of the triangle, edge or vertex holding the
+ *          nearest point, which is right for every closed surface. Among equally near triangles
+ *          the lowest-numbered one is used, so the result does not depend on the search order.
+ * @param[in]  surface  Surface prepared by ImmersedSurfaceBuildSearch().
+ * @param[in]  location Query location, solver units.
+ * @param[out] nearest  Nearest point of the surface.
+ * @param[out] distance Distance, positive outside the closed surface and negative inside.
+ * @return PetscErrorCode 0 on success.
+ */
+PetscErrorCode ImmersedSurfaceFindNearestPoint(const ImmersedSurface *surface, Cmpnts location,
+                                               Cmpnts *nearest, PetscReal *distance);
+
+/**
+ * @brief Fill `SurfaceDistance` at every interior cell centre: positive in the fluid, negative in a body.
+ * @details Over several bodies it is the smallest signed distance, so a cell is fluid only if
+ *          every body has it on its fluid side. A centre within round-off of a surface gets 0.
+ *          Dummy cells of a non-periodic axis stay 0.
+ *          Adds this rank's cells to each body's `solid_cells`. Collective.
+ * @param[in,out] user Block on the finest level.
+ * @return PetscErrorCode 0 on success.
+ */
+PetscErrorCode ComputeSurfaceDistance(UserCtx *user);
+
+/**
+ * @brief Set `CellType` from `SurfaceDistance` on the finest level.
+ * @details CELL_SOLID where the distance is not positive; CELL_IMMERSED_BOUNDARY where any of
+ *          the 26 neighbours is solid, and, repeated until nothing changes, where more than
+ *          three of the six face neighbours are not fluid; CELL_FLUID elsewhere, including the
+ *          dummy cells of a non-periodic axis. Collective.
+ * @param[in,out] user Block on the finest level.
+ * @return PetscErrorCode 0 on success.
+ */
+PetscErrorCode ClassifyImmersedCells(UserCtx *user);
+
+/**
+ * @brief Stop unless the fluid cells form one region connected through cell faces.
+ * @details The pressure solve removes one constant over all fluid cells, so a region cut off
+ *          from the rest would leave it singular. Collective.
+ * @param[in] user Block on the finest level, classified.
+ * @return PetscErrorCode 0 on success.
+ */
+PetscErrorCode CheckFluidIsConnected(UserCtx *user);
+
+/**
+ * @brief Set a coarser level's `CellType` from the next finer one.
+ * @details A coarse cell is CELL_SOLID where none of the fine cells it covers is fluid, or
+ *          where its six face neighbours are all blocked; otherwise CELL_FLUID. Collective.
+ * @param[in]     fine   Finer level of the block.
+ * @param[in,out] coarse Coarser level of the block.
+ * @return PetscErrorCode 0 on success.
+ */
+PetscErrorCode RestrictCellTypes(UserCtx *fine, UserCtx *coarse);
+
+/**
+ * @brief Record the wall point and donors of every CELL_IMMERSED_BOUNDARY cell this rank owns.
+ * @details The donors are the three neighbouring cell centres around the point where the normal
+ *          through the cell leaves the box of its 26 neighbours. A solid donor is dropped and
+ *          the other weights rescaled. Where the normal meets no neighbours, as beside a domain
+ *          face, one neighbour is used. Adds this rank's cells to each body's counts.
+ * @param[in,out] user Block on the finest level, classified.
+ * @return PetscErrorCode 0 on success.
+ */
+PetscErrorCode BuildImmersedBoundaryCells(UserCtx *user);
+
+/**
+ * @brief Zero a contravariant velocity on every face of a cell that is not fluid.
+ * @details Gives a velocity set without the body, by an initial condition or a checkpoint from
+ *          a run without it, no flow through the body.
+ * @param[in]     user  Block on the finest level, classified.
+ * @param[in,out] ucont Global contravariant velocity, `Ucont` or one of its time levels.
+ * @return PetscErrorCode 0 on success.
+ */
+PetscErrorCode ZeroImmersedBodyFluxes(UserCtx *user, Vec ucont);
+
+#endif /* IMMERSED_BOUNDARY_H */

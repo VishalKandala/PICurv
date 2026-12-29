@@ -13,6 +13,7 @@
 #include "ParticleInitialConditions.h"
 #include "verification_sources.h"
 #include "AnalyticalSolutions.h"
+#include "immersed_boundary.h"
 #include <unistd.h>
 #include <limits.h>
 #include <stdlib.h>
@@ -572,6 +573,9 @@ PetscErrorCode CreateSimulationContext(int argc, char **argv, SimCtx **p_simCtx)
     simCtx->wallfunction = 0; simCtx->les_gradient_model = 0;
     simCtx->inflowFluctuations = PETSC_FALSE; simCtx->inflowFluctuationsRestored = PETSC_FALSE;
     ierr = LESConfigSetDefaults(&simCtx->les_config); CHKERRQ(ierr);
+    simCtx->immersedBodies = NULL;
+    simCtx->immersedBodyCount = 0;
+    simCtx->immersedCellTypesChanged = 0;
 
     // --- Group 9: Particle / DMSwarm Data & Settings ---
     simCtx->np = 0;
@@ -1057,6 +1061,7 @@ PetscErrorCode CreateSimulationContext(int argc, char **argv, SimCtx **p_simCtx)
     }
     ierr = PetscOptionsGetInt(NULL, NULL, "-wallfunction", &simCtx->wallfunction, NULL); CHKERRQ(ierr);
     ierr = PetscOptionsGetBool(NULL, NULL, "-inflow_fluctuations", &simCtx->inflowFluctuations, NULL); CHKERRQ(ierr);
+    ierr = ImmersedBodiesCreate(simCtx); CHKERRQ(ierr);
     PetscCheck(simCtx->wallfunction >= WALL_FUNCTION_NONE && simCtx->wallfunction <= WALL_FUNCTION_CABOT,
                PETSC_COMM_WORLD, PETSC_ERR_ARG_OUTOFRANGE,
                "-wallfunction must be 0 (none), 1 (log_law), 2 (werner), or 3 (cabot); received %" PetscInt_FMT ".",
@@ -2203,6 +2208,12 @@ PetscErrorCode CreateAndInitializeAllVectors(SimCtx *simCtx)
                 ierr = DMCreateLocalVector(user->fda, &user->lInflowFluctuation); CHKERRQ(ierr);
                 ierr = VecSet(user->lInflowFluctuation, 0.0); CHKERRQ(ierr);
             }
+            if (simCtx->immersedBodyCount > 0) {
+                ierr = DMCreateGlobalVector(user->da, &user->SurfaceDistance); CHKERRQ(ierr);
+                ierr = VecSet(user->SurfaceDistance, 0.0); CHKERRQ(ierr);
+                ierr = DMCreateLocalVector(user->da, &user->lSurfaceDistance); CHKERRQ(ierr);
+                ierr = VecSet(user->lSurfaceDistance, 0.0); CHKERRQ(ierr);
+            }
 	    // --- Group H: Particle Methods 	
 	    if(ParticlesEnabled(simCtx)){
 	      ierr = DMCreateGlobalVector(user->da,&user->ParticleCount); CHKERRQ(ierr); ierr = VecSet(user->ParticleCount,0.0); CHKERRQ(ierr);
@@ -3252,6 +3263,55 @@ PetscErrorCode SetupDomainRankInfo(SimCtx *simCtx)
 }
 
 /**
+ * @brief Implementation of \ref SetupImmersedBodies().
+ * @see SetupImmersedBodies()
+ */
+PetscErrorCode SetupImmersedBodies(SimCtx *simCtx)
+{
+    UserMG  *usermg = &simCtx->usermg;
+    UserCtx *finest = usermg->mgctx[usermg->mglevels - 1].user;
+
+    PetscFunctionBeginUser;
+    PROFILE_FUNCTION_BEGIN;
+    if (simCtx->immersedBodyCount == 0) { PROFILE_FUNCTION_END; PetscFunctionReturn(0); }
+    for (PetscInt n = 0; n < simCtx->immersedBodyCount; ++n) {
+        struct ImmersedBody *body = &simCtx->immersedBodies[n];
+        PetscCall(ReadImmersedSurface(body->surface_file, &body->surface));
+        PetscCall(ImmersedSurfaceBuildSearch(&body->surface));
+        body->solid_cells = body->boundary_cells = body->pocket_cells = body->reduced_donor_cells = 0;
+        LOG_ALLOW(GLOBAL, LOG_INFO, "Immersed body '%s': read %" PetscInt_FMT " triangles from %s.\n",
+                  body->name, body->surface.num_triangles, body->surface_file);
+    }
+    for (PetscInt bi = 0; bi < simCtx->block_number; bi++) {
+        PetscCall(ComputeSurfaceDistance(&finest[bi]));
+        PetscCall(ClassifyImmersedCells(&finest[bi]));
+        PetscCall(CheckFluidIsConnected(&finest[bi]));
+        PetscCall(BuildImmersedBoundaryCells(&finest[bi]));
+        for (PetscInt level = usermg->mglevels - 1; level > 0; level--)
+            PetscCall(RestrictCellTypes(&usermg->mgctx[level].user[bi], &usermg->mgctx[level - 1].user[bi]));
+        if (get_log_level() >= LOG_DEBUG) PetscCall(LOG_FIELD_MIN_MAX(&finest[bi], FIELD_ID_SURFACE_DISTANCE));
+        PetscCall(LOG_IMMERSED_BOUNDARY_CELLS(&finest[bi]));
+    }
+    for (PetscInt n = 0; n < simCtx->immersedBodyCount; ++n) {
+        struct ImmersedBody *body = &simCtx->immersedBodies[n];
+        PetscInt64 counts[4] = {body->solid_cells, body->boundary_cells, body->pocket_cells, body->reduced_donor_cells};
+
+        PetscCallMPI(MPI_Allreduce(MPI_IN_PLACE, counts, 4, MPIU_INT64, MPI_SUM, PETSC_COMM_WORLD));
+        body->solid_cells = counts[0]; body->boundary_cells = counts[1];
+        body->pocket_cells = counts[2]; body->reduced_donor_cells = counts[3];
+        LOG_ALLOW(GLOBAL, LOG_INFO, "Immersed body '%s': %" PetscInt64_FMT " solid cells, %" PetscInt64_FMT
+                  " cells next to it (%" PetscInt64_FMT " in pockets).\n", body->name, counts[0], counts[1], counts[2]);
+        if (counts[0] == 0) LOG_ALLOW(GLOBAL, LOG_WARNING, "Immersed body '%s' holds no cell centre, so the flow does not "
+                                      "see it: it is thinner than the cells, or its scale or transforms misplace it.\n", body->name);
+        if (counts[3] > 0) LOG_ALLOW(GLOBAL, LOG_WARNING, "Immersed body '%s': %" PetscInt64_FMT " of its %" PetscInt64_FMT
+                                     " boundary cells have fewer than three donors, because solid cells or a domain face "
+                                     "are in the way.\n", body->name, counts[3], counts[1]);
+    }
+    PROFILE_FUNCTION_END;
+    PetscFunctionReturn(0);
+}
+
+/**
  * @brief Implementation of \ref Contra2Cart().
  * @see Contra2Cart()
  */
@@ -3851,6 +3911,8 @@ PetscErrorCode DestroyUserVectors(UserCtx *user)
     if (user->lP) { ierr = VecDestroy(&user->lP); CHKERRQ(ierr); }
     if (user->CellType) { ierr = VecDestroy(&user->CellType); CHKERRQ(ierr); }
     if (user->lCellType) { ierr = VecDestroy(&user->lCellType); CHKERRQ(ierr); }
+    if (user->SurfaceDistance) { ierr = VecDestroy(&user->SurfaceDistance); CHKERRQ(ierr); }
+    if (user->lSurfaceDistance) { ierr = VecDestroy(&user->lSurfaceDistance); CHKERRQ(ierr); }
 
     // --- Group A2: Derived Flow Fields (Conditional) ---
     if(user->Diffusivity) {ierr = VecDestroy(&user->Diffusivity); CHKERRQ(ierr);}
@@ -4060,6 +4122,8 @@ PetscErrorCode DestroyUserContext(UserCtx *user)
 
     // --- Step 6: Free PetscMalloc'd Arrays ---
     // Free arrays allocated with PetscMalloc1
+    ierr = PetscFree(user->immersed_boundary_cells); CHKERRQ(ierr);
+    user->immersed_boundary_cell_count = 0;
     if (user->RankCellInfoMap) {
         ierr = PetscFree(user->RankCellInfoMap); CHKERRQ(ierr);
         user->RankCellInfoMap = NULL;
@@ -4101,6 +4165,7 @@ PetscErrorCode FinalizeSimulation(SimCtx *simCtx)
     ierr = DestroyFieldStatisticsConfig(simCtx); CHKERRQ(ierr);
     ierr = ParticleFieldPlanDestroy(&simCtx->particleFieldPlan); CHKERRQ(ierr);
     ierr = ParticleInletsDestroy(simCtx); CHKERRQ(ierr);
+    ierr = ImmersedBodiesDestroy(simCtx); CHKERRQ(ierr);
     ierr = AnalyticalFieldDestroy(simCtx); CHKERRQ(ierr);
     ierr = VerificationFieldsDestroy(simCtx); CHKERRQ(ierr);
 

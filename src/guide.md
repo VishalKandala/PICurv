@@ -27,6 +27,9 @@ This directory contains the C implementation for the solver, postprocessor, and 
 - boundary system:
   - files: `Boundaries.c`, `BC_Handlers.c`, `wallfunction.c`; inlet and initial-condition velocity sources compile through `expression.c`
   - APIs: `BoundarySystem_Initialize`, `BoundaryCondition_Create`, `ApplyBoundaryConditions`, `Validate_DrivenFlowConfiguration`
+- immersed bodies:
+  - files: `immersed_boundary.c`
+  - APIs: `SetupImmersedBodies` (`setup.c`), `ReadImmersedSurface` (`io.c`), `ComputeSurfaceDistance`, `ClassifyImmersedCells`, `RestrictCellTypes`, `BuildImmersedBoundaryCells`
 - particle transport/coupling:
   - files: `ParticleSwarm.c`, `ParticleMotion.c`, `ParticlePhysics.c`, `ParticleInitialConditions.c`, `walkingsearch.c`, `interpolation.c`
   - APIs: `InitializeParticleSwarm`, `LocateAllParticlesInGrid`, `PerformMigration`, `UpdateAllParticleFields`, `InterpolateAllFieldsToSwarm`, `ParticleFieldPlanCreate`, `ParticleFieldPlanApply`, `InjectParticlesAtInlets`
@@ -139,7 +142,7 @@ honour it stay.
 | commented-out calls to `ibm_interpolation_advanced`, `InitializeImmersedBoundary` and `Calc_forces_Ogrid` | `momentumsolvers.c`, `solvers.c`, `simulator.c` | functions defined nowhere |
 | the `Immersed Boundary` banner line | `io.c`, `setup.c` | always `DISABLED` |
 
-An implementation starts from the charter on page 57, not from this history.
+The stationary bodies of `immersed_boundary.c` were written afresh, not from this code; page 57 charters the rest.
 
 ## Change-Safety Checklist
 
