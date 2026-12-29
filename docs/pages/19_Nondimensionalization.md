@@ -182,7 +182,6 @@ resolved from this record by `PicurvFieldReferenceScale()` (`src/io.c`).
 | `KZet` | Eulerian | `AREA` | L^2 |
 | `Nu_t` | Eulerian | `DIFFUSIVITY` | U L |
 | `Nvert` | Eulerian | `DIMENSIONLESS` | 1 |
-| `Nvert_o` | Eulerian | `DIMENSIONLESS` | 1 |
 | `P` | Eulerian | `PRESSURE` | rho U^2 |
 | `ParticleCount` | Eulerian | `DIMENSIONLESS` | 1 |
 | `Phi` | Eulerian | `PRESSURE` | rho U^2 |

@@ -87,7 +87,7 @@
       "dependent_pages": [
         "62_Capability_Status_Vocabulary"
       ],
-      "attested_digest": "sha256:840b7ac2ab94e6c48dfffbbdb818975f939e6dabb005225eb716a5c3803b75d2"
+      "attested_digest": "sha256:940a8ab6603e58b76bd1f715292580825bd915a99af79066de41de3cc93ec2e8"
     },
     {
       "id": "docs.page_types",
@@ -131,7 +131,7 @@
         "39_Common_Fatal_Errors",
         "09_Monitor_Reference"
       ],
-      "attested_digest": "sha256:a50f253d057ccdf549bd30f546926386fbecd3d03cc93a0e3d418c4dde689477",
+      "attested_digest": "sha256:2340616d7b5255e9387fd6ec0816b9883f5cd1d79eaf936d65eaa76a52dde755",
       "enforcement": "blocking",
       "promotion_reason": "The guard decides whether a directory is recursively deleted. A change to either side of it must be reviewed against the documented contract before the site can certify."
     },

@@ -3934,8 +3934,6 @@ def validate_post_spectra_preconditions(spectra_cfg: dict, case_cfg: dict, post_
             continue
 
         if task_cfg["task"] != "shell_spectrum":
-            if (case_cfg.get("models", {}).get("physics", {}).get("fsi", {}) or {}).get("immersed", False):
-                errors.append(f"  {post_path}: {label} does not support immersed masks.")
             names = {"i": "Xi", "j": "Eta", "k": "Zeta"}
             needed = {sign+names[a] for a in task_cfg["axes"] for sign in ("-", "+")}
             if not needed <= periodic_faces.get(block, set()):
@@ -8915,8 +8913,7 @@ _CASE_SCHEMA = {
     },
     ("models",): {"domain", "physics"},
     ("models", "domain"): {"blocks"},
-    ("models", "physics"): {"dimensionality", "fsi", "particles", "turbulence"},
-    ("models", "physics", "fsi"): {"immersed", "moving_fsi"},
+    ("models", "physics"): {"dimensionality", "particles", "turbulence"},
     ("models", "physics", "particles"): {"count", "particles_per_cell", "init_mode", "restart_mode", "point_source",
                                          "random_seed", "fields", "iem_constant"},
     ("models", "physics", "particles", "fields"): None,
@@ -9300,7 +9297,6 @@ INPUT_QUANTITIES = {
     ("case", "grid", "generator"): (LENGTH, "staging"),
     ("case", "models", "domain", "blocks"): NOT_A_QUANTITY,
     ("case", "models", "physics", "dimensionality"): NOT_A_QUANTITY,
-    ("case", "models", "physics", "fsi"): NOT_A_QUANTITY,
     ("case", "models", "physics", "particles", "count"): NOT_A_QUANTITY,
     ("case", "models", "physics", "particles", "particles_per_cell"): NOT_A_QUANTITY,
     ("case", "models", "physics", "particles", "init_mode"): NOT_A_QUANTITY,
@@ -10274,9 +10270,6 @@ def validate_simulation_configs(case_cfg: dict, solver_cfg: dict, monitor_cfg: d
                           "(streamwise and cross axes j and k) and noise.planar: true.")
     if (ic_is_authoritative and resolved_ic and
             GENERATED_IC_PROVIDERS.get(resolved_ic.get("kind"), {}).get("requires_fresh_3d")):
-        if resolved_ic["kind"] == "spectral_velocity" and resolved_ic["params"]["wall_axes"]:
-            if (case_cfg.get("models", {}).get("physics", {}).get("fsi", {}) or {}).get("immersed", False):
-                errors.append(f"  {case_path}: wall spectral ICs do not support immersed geometry.")
         dimensionality = str((((case_cfg.get("models", {}) or {}).get("physics", {}) or {})
                              .get("dimensionality", "3D"))).strip().upper()
         if dimensionality != "3D":
@@ -10409,10 +10402,8 @@ def validate_simulation_configs(case_cfg: dict, solver_cfg: dict, monitor_cfg: d
                         f"{solver_path} verification.sources.scalar, which prescribes Psi at every step.")
 
     # --- case.yml: domain and physics switches ---
-    # Multi-block coupling, immersed boundaries and moving bodies are planned, not
-    # implemented. The switches stay in the schema so that setting one fails here with a
-    # reason, rather than as an unknown key or, worse, as a run that solves a different
-    # problem: the solver would accept all three and silently ignore what they promise.
+    # Multi-block coupling is planned, not implemented. The switch stays in the schema so
+    # that setting it fails here with a reason, rather than as an unknown key.
     models_cfg = case_cfg.get('models', {}) or {}
     domain_cfg = models_cfg.get('domain', {}) or {}
     physics_cfg = models_cfg.get('physics', {}) or {}
@@ -10426,18 +10417,6 @@ def validate_simulation_configs(case_cfg: dict, solver_cfg: dict, monitor_cfg: d
             "Multi-block domains are planned, not implemented: no solver exchanges data across "
             "the faces blocks share, so each block would be solved as an isolated domain."
         )
-    fsi_cfg = physics_cfg.get('fsi', {}) or {}
-    if not isinstance(fsi_cfg, dict):
-        errors.append(f"  {case_path}: 'models.physics.fsi' must be a mapping.")
-    else:
-        for key, feature in (('immersed', 'An immersed boundary'),
-                             ('moving_fsi', 'Moving-body fluid-structure interaction')):
-            if fsi_cfg.get(key):
-                errors.append(
-                    f"  {case_path}: models.physics.fsi.{key} must be false. {feature} is planned, "
-                    "not implemented: no body geometry is loaded, and the interpolation that would "
-                    "impose one on the flow was never ported."
-                )
     dimensionality = str(physics_cfg.get('dimensionality', '3D')).strip()
     if dimensionality not in DOMAIN_DIMENSIONALITY_MODES:
         errors.append(
@@ -16796,7 +16775,6 @@ def parse_and_add_model_flags(case_cfg: dict, control_lines: list, particle_coun
     models = case_cfg.get('models', {})
     FLAG_MAP = {
         'domain': {'blocks': '-nblk'},
-        'physics.fsi': {'immersed': '-imm', 'moving_fsi': '-fsi'},
         'physics.particles': {'random_seed': '-particle_random_seed'},
     }
     for section_path, flags in FLAG_MAP.items():
@@ -22772,7 +22750,6 @@ def _build_case_overview(context: dict) -> dict:
             "periodic": periodic_axes,
         },
         "physics": {
-            "fsi": physics.get("fsi", {}),
             "particles": particles,
             "turbulence": _summarize_turbulence(physics.get("turbulence", {}) or {}),
         },
@@ -24100,7 +24077,6 @@ def _render_case_summary_text(summary: dict):
         "Physics",
         [
             ("Particles", physics.get("particles")),
-            ("FSI", physics.get("fsi")),
             ("Turbulence", physics.get("turbulence")),
             ("Statistics", physics.get("statistics")),
         ],

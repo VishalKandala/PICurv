@@ -207,15 +207,13 @@ def categorize_struct(name: str) -> str:
     """
     if name.startswith("BC") or "Boundary" in name:
         return "Boundary Condition System"
-    if name.startswith("IBM") or name in {"FSInfo", "SurfElmtInfo", "Cstart"}:
-        return "Immersed Boundary and FSI"
     if name.startswith("Particle") or name in {"MigrationInfo"}:
         return "Particle Transport and Statistics"
     if name in {"SimCtx", "UserCtx", "UserMG", "MGCtx", "ScalingCtx", "DualMonitorCtx", "ProfiledFunction"}:
         return "Runtime Control and Solver Orchestration"
     if name.startswith("VTK") or name == "PostProcessParams":
         return "I/O and Postprocessing"
-    if name in {"BoundingBox", "Cell", "Cmpnts", "Cmpnts2", "Cpt2D", "RankCellInfo", "RankNeighbors"}:
+    if name in {"BoundingBox", "Cell", "Cmpnts", "Cmpnts2", "RankCellInfo", "RankNeighbors"}:
         return "Grid and Geometry"
     return "Generic Containers and Utilities"
 

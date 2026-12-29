@@ -1,7 +1,7 @@
 #ifndef RHS_H
 #define RHS_H
 
-#include "variables.h" // Provides definitions for UserCtx, SimCtx, IBMNodes, etc.
+#include "variables.h" // Provides definitions for UserCtx, SimCtx, etc.
 #include "logging.h"
 #include "Metric.h"
 #include  "BodyForces.h"

@@ -528,8 +528,6 @@ PetscErrorCode PicurvCreateMinimalContextsWithPeriodicity(SimCtx **simCtx_out,
     PetscCall(CreateZeroedDuplicate(user->lUcont, &user->lUcont_rm1));
     PetscCall(CreateZeroedDuplicate(user->Ucat, &user->Ucat_o));
     PetscCall(CreateZeroedDuplicate(user->P, &user->P_o));
-    PetscCall(CreateZeroedDuplicate(user->Nvert, &user->Nvert_o));
-    PetscCall(CreateZeroedLocalVector(user->da, &user->lNvert_o));
     PetscCall(CreateZeroedDuplicate(user->Csi, &user->ICsi));
     PetscCall(CreateZeroedDuplicate(user->lCsi, &user->lICsi));
     PetscCall(CreateZeroedDuplicate(user->Csi, &user->IEta));
@@ -981,8 +979,6 @@ PetscErrorCode PicurvDestroyMinimalContexts(SimCtx **simCtx_ptr, UserCtx **user_
         PetscCall(DestroyVecIfSet(&user->lUcont_o));
         PetscCall(DestroyVecIfSet(&user->Ucat_o));
         PetscCall(DestroyVecIfSet(&user->P_o));
-        PetscCall(DestroyVecIfSet(&user->Nvert_o));
-        PetscCall(DestroyVecIfSet(&user->lNvert_o));
         PetscCall(DestroyVecIfSet(&user->Ucont_rm1));
         PetscCall(DestroyVecIfSet(&user->lUcont_rm1));
         PetscCall(DestroyVecIfSet(&user->Rhs));

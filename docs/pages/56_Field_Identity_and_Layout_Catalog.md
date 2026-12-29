@@ -180,7 +180,7 @@ The catalog groups fields by layout as follows:
 - node-centered: `Coordinates`, `CellScalarAtCorner`, and `CellVectorAtCorner`;
 - shifted cell-centered: `Ucat`, `P`, `Nu_t`, `CS`, `Utau`, `WallStress`, `InflowFluctuation`, `Diffusivity`,
   `DiffusivityGradient`, `Nvert`, `Aj`, `Cent`, `Phi`, `Psi`,
-  `Nvert_o`, `ParticleCount`, `PostScalar`,
+  `ParticleCount`, `PostScalar`,
   `PostVector`, `Qcrit`, `SearchCellSize`, `DualPlaneNormalI`, `DualPlaneNormalJ`,
   `DualPlaneNormalK`, `DualPlaneCentroidI`, `DualPlaneCentroidJ`, and `DualPlaneCentroidK`;
 - component-staggered: `Ucont`, `Ucont_o`, and `Ucont_rm1`;

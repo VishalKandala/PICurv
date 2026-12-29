@@ -29,19 +29,6 @@ PetscErrorCode FlowSolver(SimCtx *simCtx)
     user   = usermg->mgctx[level].user;
     LOG_ALLOW(GLOBAL, LOG_INFO, "[Step %" PetscInt_FMT "] Entering orchestrator...\n", simCtx->step);
 
-    /*
-    // ========================================================================
-    //   SECTION: O-Grid Specific Force Calculations (Legacy Feature)
-    // ========================================================================
-    // This was a specialized calculation for non-immersed O-grid cases.
-    if (simCtx->Ogrid && !simCtx->immersed) {
-        LOG_ALLOW(GLOBAL, LOG_DEBUG, "Calculating O-grid forces...\n");
-        // Calc_forces_Ogrid(&user[0], simCtx->step, 0);
-    }
-    */
-
-
-    
     // ========================================================================
     //   SECTION: Turbulence Models (LES)
     // ========================================================================
@@ -88,16 +75,13 @@ PetscErrorCode FlowSolver(SimCtx *simCtx)
     
     LOG_ALLOW(GLOBAL, LOG_INFO, "Beginning momentum step solve (Solver = %s)...\n", MomentumSolverTypeToString(simCtx->mom_solver_type));
     
-    // Since IBM is disabled, we pass NULL for ibm and fsi arguments.
-    // ierr = ImpRK(user, NULL, NULL); CHKERRQ(ierr);
     // Add new momentum solver types here only after wiring the enum, parser, docs, and tests.
     if(simCtx->mom_solver_type == MOMENTUM_SOLVER_DUALTIME_PICARD_JAMESON_RK) {
-        ierr = MomentumSolver_DualTime_Picard_JamesonRK(user,NULL,NULL); CHKERRQ(ierr);
+        ierr = MomentumSolver_DualTime_Picard_JamesonRK(user); CHKERRQ(ierr);
     } else if(simCtx->mom_solver_type == MOMENTUM_SOLVER_EXPLICIT_RK) {   
-        // Since IBM is disabled, we pass NULL for ibm and fsi arguments.
-        ierr = MomentumSolver_Explicit_RungeKutta4(user, NULL, NULL); CHKERRQ(ierr);
+        ierr = MomentumSolver_Explicit_RungeKutta4(user); CHKERRQ(ierr);
     } else if (simCtx->mom_solver_type == MOMENTUM_SOLVER_NEWTON_KRYLOV) {
-        ierr = MomentumSolver_NewtonKrylov(user, NULL, NULL); CHKERRQ(ierr);
+        ierr = MomentumSolver_NewtonKrylov(user); CHKERRQ(ierr);
     }
 
     /* A solver that commits an unconverged step keeps the run going, which is right for an
@@ -174,18 +158,6 @@ PetscErrorCode FlowSolver(SimCtx *simCtx)
         ierr = LogDrivenFlowDiagnostics(&user[bi]); CHKERRQ(ierr);
         ierr = LogPrescribedFlowDiagnostics(&user[bi]); CHKERRQ(ierr);
         ierr = LogBoundaryPressureDiagnostics(&user[bi]); CHKERRQ(ierr);
-        /*
-        // --- Immersed Boundary Interpolation (Post-Correction) ---
-        // This step would update the velocity values AT the IB nodes to match the
-        // newly corrected fluid field. Important for the next time step.
-        if (simCtx->immersed) {
-            for (PetscInt ibi = 0; ibi < simCtx->NumberOfBodies; ibi++) {
-                ibm_interpolation_advanced(&user[bi], &simCtx->ibm[ibi], ibi, 1);
-            }
-        }
-        */
-
-        // }
     }
     
     LOG_ALLOW(GLOBAL, LOG_INFO, "orchestrator finished for step %" PetscInt_FMT ".\n", simCtx->step);

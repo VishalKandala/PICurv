@@ -455,7 +455,7 @@ static PetscErrorCode TestNewtonKrylovProductionRegression(void)
      * committed step; a failed step releases it. */
     PetscCall(FpRestore(user, &entry));
     PetscCall(VecDestroy(&user->Rhs));
-    prod_ierr = MomentumSolver_NewtonKrylov_BoundaryFixedpointPrivateCopy(user, NULL, NULL);
+    prod_ierr = MomentumSolver_NewtonKrylov_BoundaryFixedpointPrivateCopy(user);
     if (!user->Rhs) PetscCall(VecDuplicate(user->Ucont, &user->Rhs));
     PetscCall(VecDuplicate(user->Ucont, &Xfinal)); PetscCall(VecCopy(user->Ucont, Xfinal));
     PetscCall(PetscPrintf(PETSC_COMM_WORLD,

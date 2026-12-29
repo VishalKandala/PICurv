@@ -20,7 +20,7 @@ says otherwise.
 | @ref 58_Field_Statistics | implemented | field catalog |
 | @ref 60_Field_Statistics_Planned_Extensions | proposed | field statistics |
 | @ref 59_Function_Identity_and_Observability_Specification | deferred, benchmark-gated | none |
-| Immersed boundaries, moving bodies, moving frames (@ref p57_ibm_sec) | planned; switches refused | none |
+| Immersed boundaries, moving bodies, moving frames (@ref p57_ibm_sec) | planned; no selector exists | none |
 | Multi-block coupling (@ref p57_multiblock_sec) | planned; `blocks` other than 1 refused | none |
 | RANS closures (@ref p57_rans_sec) | planned; `rans` block and `-rans` refused | none |
 | Pressure boundary conditions (@ref p57_pressure_bc_sec) | planned; no selector exists | boundary system |
@@ -95,32 +95,21 @@ statistics pipeline. See
 
 **Status: planned, not implemented.** The legacy CURVIB code this solver descends from
 imposed immersed bodies on the curvilinear grid, moved them, and coupled their motion to
-the flow. None of that was ported. What reached this tree is the switches and some
-dormant plumbing:
+the flow. No option, case key, type or call of that method is in this tree. What an
+implementation can build on is the cell mask `Nvert`: the momentum residual, the
+pressure-Poisson operator, right-hand side, projection and multigrid transfers, the
+boundary handlers, the LES closure and the statistics exclude or go one-sided next to a
+cell it marks. Nothing sets it to anything but fluid, so those branches are not taken in
+any run, and the coarse multigrid levels receive no mask.
 
-- `models.physics.fsi.immersed` and `moving_fsi` (`-imm`, `-fsi`), plus the
-  passthrough-only `-rfsi`, `-mframe`, `-rframe`, `-mhv` and `-lv`;
-- a Poisson pre-solve branch for immersed cases (solid-aware restriction of `Nvert`
-  through the multigrid hierarchy and a check for fully blocked regions), and `Nvert`
-  solid markers that the momentum and Poisson kernels honour;
-- commented-out calls to `ibm_interpolation_advanced`, a function defined nowhere, in
-  both momentum solvers and the flow-solver orchestration; and a commented-out
-  moving-frame convection branch in `ComputeRHS`.
-
-Each switch used to be accepted, and each ran a different problem without saying so:
-`immersed` reconfigured the Poisson solve around a body that was never loaded,
-`moving_fsi` did nothing, and `-mframe`/`-rframe` skipped the convective term
-altogether. They are now refused - the YAML switches by `picurv validate`, and the flags
-by `CreateSimulationContext` with `PETSC_ERR_SUP` - and
-`tests/c/test_setup_lifecycle.c` holds that refusal in place.
-
-**What must exist before any switch is accepted again.** Loading a body surface and
+**What must exist before a selector is added.** Loading a body surface and
 classifying cells against it into `Nvert`; the interpolation that sets velocity at the
 immersed-boundary nodes each stage, in every momentum solver that claims support;
-an end-to-end check that the dormant Poisson branch conserves mass around a real body;
+the mask on the coarse multigrid levels; an end-to-end check that the projection conserves
+mass around a real body;
 and, for moving bodies or frames, the motion model and the frame-relative convection
-term. The Newton-Krylov solver refuses all of these independently and would need its
-own treatment.
+term. The Newton-Krylov solver holds the flux on every face of a masked cell at zero, so
+it would need its own treatment.
 
 **Design owner:** the repository owner. Nothing here is scheduled.
 

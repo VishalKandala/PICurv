@@ -1281,7 +1281,6 @@ static PetscErrorCode TestDisplayBannerTracksConditionalStartupFields(void)
     PetscCall(PicurvCreateMinimalContexts(&simCtx, &user, 4, 4, 4));
     simCtx->OnlySetup = PETSC_FALSE;
     simCtx->StepsToRun = 5;
-    simCtx->immersed = PETSC_FALSE;
     PetscCall(PetscStrncpy(simCtx->eulerianSource, "solve", sizeof(simCtx->eulerianSource)));
     simCtx->particleConsoleOutputFreq = 7;
     simCtx->LoggingFrequency = 4;
@@ -1293,8 +1292,6 @@ static PetscErrorCode TestDisplayBannerTracksConditionalStartupFields(void)
                                      "DisplayBanner should include the run mode"));
     PetscCall(AssertCapturedContains(captured, "Field/Restart Cadence      : every 2 step(s)",
                                      "DisplayBanner should include field/restart cadence"));
-    PetscCall(AssertCapturedContains(captured, "Immersed Boundary          : DISABLED",
-                                     "DisplayBanner should include immersed-boundary state"));
     PetscCall(AssertCapturedContains(captured, "Periodic Axes (BC-derived)  : I=NO, J=NO, K=NO",
                                      "DisplayBanner should include BC-derived periodic axes"));
     PetscCall(AssertCapturedContains(captured, "Number of Particles         : 0",

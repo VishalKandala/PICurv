@@ -2486,7 +2486,6 @@ run_full_runtime_smoke() {
   require_count_ge "${flat_les_run}/output/visualization" "*.vts" 1 "flat LES post VTS files"
   require_file_contains "${LAST_SOLVER_LOG}" "Run Mode                   : Full Simulation" "runtime banner run mode"
   require_file_contains "${LAST_SOLVER_LOG}" "Field/Restart Cadence      : every 2 step(s)" "runtime banner field cadence"
-  require_file_contains "${LAST_SOLVER_LOG}" "Immersed Boundary          : DISABLED" "runtime banner immersed-boundary state"
   require_file_contains "${LAST_SOLVER_LOG}" "Number of Particles         : 0" "runtime banner particle count"
   require_file_not_contains "${LAST_SOLVER_LOG}" "Particle Console Cadence" "runtime banner particle console cadence omission"
   require_file_not_contains "${LAST_SOLVER_LOG}" "Particle Log Row Sampling" "runtime banner particle row sampling omission"

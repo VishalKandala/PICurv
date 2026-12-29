@@ -1520,14 +1520,14 @@
       },
       "concerns": {
         "user_selector": {
-          "not_applicable": "models.physics.fsi.immersed and moving_fsi are refused at validation when true, and -imm, -fsi, -rfsi, -mframe, -rframe, -mhv and -lv are refused at setup, so nothing is selectable until the implementation exists."
+          "not_applicable": "No option or case key selects it: an unknown models.physics key is refused at validation. A selector is added with the implementation."
         },
         "numerical_method": {
           "page": "57_Future_Architecture_Specifications",
           "anchor": "p57_ibm_sec"
         }
       },
-      "note": "Recorded on 2026-09-18. The switches were accepted before and each ran a different problem without saying so: immersed reconfigured the Poisson solve around a body that is never loaded (ibm_interpolation_advanced is called only from commented-out code and defined nowhere), moving_fsi was inert, and the passthrough-only -mframe/-rframe skipped the convective term. The dormant Poisson branch and the Nvert solid markers are retained for the implementation this record describes."
+      "note": "Recorded on 2026-09-18, when its accepted switches were found to run a different problem without saying so, and were refused. On 2026-12-29 the switches, the unused legacy types and members, the unused solver arguments and the commented-out calls were removed (src/guide.md, Removed Immersed-Boundary Leftovers). The Nvert cell mask and the branches that honour it stay for the implementation this record describes."
     },
     {
       "id": "grid.generator",
