@@ -1,0 +1,1 @@
+- EXPERIMENTAL: internal cleanup with no change in results: the conservation outlet stores its backflow record once and uses the shared boundary-face indices (#36, #30), and a checkpoint's required fields are read from the one list of checkpoint fields (#53).
