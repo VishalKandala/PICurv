@@ -1,0 +1,1 @@
+- EXPERIMENTAL: `SimCtx` members nothing read are removed, with the `-inlet` option and `CalculateInletProperties()`; the inlet centre and area are no longer logged at setup.
