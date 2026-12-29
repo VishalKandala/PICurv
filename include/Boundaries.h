@@ -124,13 +124,14 @@ PetscErrorCode BoundarySystem_Destroy(UserCtx *user);
 /**
  * @brief Determines if the current MPI rank owns any part of a specified global face.
  *
- * This function is a general utility for parallel boundary operations. It checks if the
- * local domain of the current MPI rank is adjacent to a specified global boundary face.
- * A rank "services" a face if it owns the cells adjacent to that global boundary and has
- * a non-zero extent (i.e., owns at least one cell) in the tangential dimensions of that face.
+ * A rank services a face when it owns the layer that holds the face's metric and flux - index 0
+ * on a negative face, the last node on a positive one - and at least one interior cell index
+ * along each tangential axis. This is Eulerian ownership. The rank that owns the particles in
+ * the cell beside a positive face is the one holding that cell's origin node
+ * (GetOwnedCellRange()), and can be a different rank.
  *
  * @param info              Pointer to the DMDALocalInfo for the current rank's DA.
- * @param IM_nodes_global Global number of nodes in the I-direction (e.g., user->IM + 1 if user->IM is cell count).
+ * @param IM_nodes_global Global number of nodes in the I-direction (user->IM).
  * @param JM_nodes_global Global number of nodes in the J-direction.
  * @param KM_nodes_global Global number of nodes in the K-direction.
  * @param face_id           The specific global face (e.g., BC_FACE_NEG_Z) to check.

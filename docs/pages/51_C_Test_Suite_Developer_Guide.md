@@ -132,6 +132,7 @@ Representative named cases by suite (exact strings used in `PicurvTestCase` arra
   - `characteristic-length-scale-axis-aligned`
 - `test_boundaries.c`:
   - `can-rank-service-face-matches-inlet-when-defined`
+  - `boundary-face-elements-partition-every-face`
   - `can-rank-service-inlet-face-requires-definition`
   - `boundary-condition-factory-assignments`
   - `dummy-cells-follow-each-fields-boundary-rule`

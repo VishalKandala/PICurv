@@ -283,6 +283,71 @@ static PetscErrorCode TestCanRankServiceFaceMatchesInletWhenDefined(void)
     PetscFunctionReturn(0);
 }
 /**
+ * @brief Tests that every boundary-face element belongs to exactly one rank, one that owns its layer.
+ *
+ * @details Splits a 10 x 7 x 8-point grid by fabricating each rank's index block, so all six faces
+ * are covered without MPI. The last rank along an axis holds the dummy point and the face's own
+ * layer; when it holds only those two points it owns no cell's origin node, and a predicate that
+ * counts origins gives the + face to the rank before it, which does not own the layer, and drops
+ * the last row of the other four faces. The splits put that rank along each axis, along all three
+ * at once, and nowhere (the control).
+ */
+static PetscErrorCode TestBoundaryFaceElementsPartitionEveryFace(void)
+{
+    enum { MAX_SPLIT = 4 };
+    static const PetscInt m[3] = {10, 7, 8};
+    static const PetscInt widths[5][3][MAX_SPLIT] = {
+        {{3, 3, 2, 2}, {7}, {8}},
+        {{10}, {3, 2, 2}, {8}},
+        {{10}, {7}, {3, 3, 2}},
+        {{2, 6, 2}, {5, 2}, {6, 2}},
+        {{5, 5}, {4, 3}, {4, 4}}};
+
+    PetscFunctionBeginUser;
+    for (PetscInt split = 0; split < 5; ++split) {
+        for (PetscInt face = 0; face < 6; ++face) {
+            const PetscInt normal = face / 2, a = normal == 0 ? 1 : 0, b = normal == 2 ? 1 : 2;
+            const PetscInt layer = (face % 2) ? m[normal] - 2 : 0;
+            PetscInt       owners[10][10] = {{0}}, start[3];
+            UserCtx       *user = NULL;
+            PetscInt       r[3];
+
+            PetscCall(PetscNew(&user));
+            user->info.mx = m[0]; user->info.my = m[1]; user->info.mz = m[2];
+            user->IM = m[0] - 1; user->JM = m[1] - 1; user->KM = m[2] - 1;
+            start[2] = 0;
+            for (r[2] = 0; r[2] < MAX_SPLIT && widths[split][2][r[2]] > 0; start[2] += widths[split][2][r[2]++]) {
+                start[1] = 0;
+                for (r[1] = 0; r[1] < MAX_SPLIT && widths[split][1][r[1]] > 0; start[1] += widths[split][1][r[1]++]) {
+                    start[0] = 0;
+                    for (r[0] = 0; r[0] < MAX_SPLIT && widths[split][0][r[0]] > 0; start[0] += widths[split][0][r[0]++]) {
+                        BoundaryFaceElements e;
+
+                        user->info.xs = start[0]; user->info.xm = widths[split][0][r[0]];
+                        user->info.ys = start[1]; user->info.ym = widths[split][1][r[1]];
+                        user->info.zs = start[2]; user->info.zm = widths[split][2][r[2]];
+                        PetscCall(GetBoundaryFaceElements(user, (BCFace)face, &e));
+                        if (e.n[0] * e.n[1] == 0) continue;
+                        PetscCall(PicurvAssertIntEqual(layer, e.layer, "the face's layer"));
+                        PetscCall(PicurvAssertBool((PetscBool)(layer >= start[normal] &&
+                                                               layer < start[normal] + widths[split][normal][r[normal]]),
+                                                   "a rank serves only a face whose layer it owns"));
+                        for (PetscInt q = 0; q < e.n[1]; ++q)
+                            for (PetscInt p = 0; p < e.n[0]; ++p) owners[e.lo[1] + q][e.lo[0] + p]++;
+                    }
+                }
+            }
+            for (PetscInt q = 0; q < m[b]; ++q)
+                for (PetscInt p = 0; p < m[a]; ++p) {
+                    const PetscInt interior = (p > 0 && p < m[a] - 1 && q > 0 && q < m[b] - 1) ? 1 : 0;
+                    PetscCall(PicurvAssertIntEqual(interior, owners[q][p], "ranks serving one face element"));
+                }
+            PetscCall(PetscFree(user));
+        }
+    }
+    PetscFunctionReturn(0);
+}
+/**
  * @brief Tests the boundary-condition factory assignments for representative handlers.
  */
 
@@ -2720,6 +2785,7 @@ int main(int argc, char **argv)
     PetscErrorCode ierr;
     const PicurvTestCase cases[] = {
         {"can-rank-service-face-matches-inlet-when-defined", TestCanRankServiceFaceMatchesInletWhenDefined},
+        {"boundary-face-elements-partition-every-face", TestBoundaryFaceElementsPartitionEveryFace},
         {"boundary-condition-factory-assignments", TestBoundaryConditionFactoryAssignments},
         {"boundary-condition-factory-implemented-handler-matrix", TestBoundaryConditionFactoryImplementedHandlerMatrix},
         {"boundary-condition-factory-rejects-unsupported-handler", TestBoundaryConditionFactoryRejectsUnsupportedHandler},

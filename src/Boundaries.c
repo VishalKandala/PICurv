@@ -22,79 +22,35 @@ PetscBool BoundaryFaceHasWallShear(const BoundaryFaceConfig *face)
 PetscErrorCode CanRankServiceFace(const DMDALocalInfo *info, PetscInt IM_nodes_global, PetscInt JM_nodes_global, PetscInt KM_nodes_global,
                                   BCFace face_id, PetscBool *can_service_out)
 {
-    PetscErrorCode ierr;
-    PetscMPIInt    rank_for_logging;
+    const PetscInt nodes[3] = {IM_nodes_global, JM_nodes_global, KM_nodes_global};
+    const PetscInt start[3] = {info->xs, info->ys, info->zs};
+    const PetscInt end[3] = {info->xs + info->xm, info->ys + info->ym, info->zs + info->zm};
+    const PetscInt axis = (PetscInt)face_id / 2;
+    PetscInt       lo[3], hi[3];
+
     PetscFunctionBeginUser;
-
     PROFILE_FUNCTION_BEGIN;
+    *can_service_out = PETSC_FALSE;
+    if ((PetscInt)face_id < 0 || (PetscInt)face_id > 5) {
+        LOG_ALLOW(LOCAL, LOG_WARNING, "Rank %d: Unknown face enum %d. \n", (int)PetscGlobalRank, face_id);
+        PROFILE_FUNCTION_END;
+        PetscFunctionReturn(0);
+    }
 
-    rank_for_logging = PetscGlobalRank;
-
-    *can_service_out = PETSC_FALSE; // Default to no service
-
-    // Get the range of cells owned by this rank
-    PetscInt owned_start_cell_i, num_owned_cells_on_rank_i;
-    PetscInt owned_start_cell_j, num_owned_cells_on_rank_j;
-    PetscInt owned_start_cell_k, num_owned_cells_on_rank_k;
-    ierr = GetOwnedCellRange(info, 0, &owned_start_cell_i, &num_owned_cells_on_rank_i); CHKERRQ(ierr);
-    ierr = GetOwnedCellRange(info, 1, &owned_start_cell_j, &num_owned_cells_on_rank_j); CHKERRQ(ierr);
-    ierr = GetOwnedCellRange(info, 2, &owned_start_cell_k, &num_owned_cells_on_rank_k); CHKERRQ(ierr);
-
-    // Determine the global index of the last cell (0-indexed) in each direction.
-    PetscInt last_global_cell_idx_i = (IM_nodes_global > 1) ? (IM_nodes_global - 2) : -1;
-    PetscInt last_global_cell_idx_j = (JM_nodes_global > 1) ? (JM_nodes_global - 2) : -1;
-    PetscInt last_global_cell_idx_k = (KM_nodes_global > 1) ? (KM_nodes_global - 2) : -1;
-
-    switch (face_id) {
-        case BC_FACE_NEG_X:
-            if (info->xs == 0 && num_owned_cells_on_rank_i > 0 &&
-                num_owned_cells_on_rank_j > 0 && num_owned_cells_on_rank_k > 0) {
-                *can_service_out = PETSC_TRUE;
-            }
-            break;
-        case BC_FACE_POS_X:
-            if (last_global_cell_idx_i >= 0 &&
-                (owned_start_cell_i + num_owned_cells_on_rank_i - 1) == last_global_cell_idx_i &&
-                num_owned_cells_on_rank_j > 0 && num_owned_cells_on_rank_k > 0) {
-                *can_service_out = PETSC_TRUE;
-            }
-            break;
-        case BC_FACE_NEG_Y:
-            if (info->ys == 0 && num_owned_cells_on_rank_j > 0 &&
-                num_owned_cells_on_rank_i > 0 && num_owned_cells_on_rank_k > 0) {
-                *can_service_out = PETSC_TRUE;
-            }
-            break;
-        case BC_FACE_POS_Y:
-            if (last_global_cell_idx_j >= 0 &&
-                (owned_start_cell_j + num_owned_cells_on_rank_j - 1) == last_global_cell_idx_j &&
-                num_owned_cells_on_rank_i > 0 && num_owned_cells_on_rank_k > 0) {
-                *can_service_out = PETSC_TRUE;
-            }
-            break;
-        case BC_FACE_NEG_Z:
-            if (info->zs == 0 && num_owned_cells_on_rank_k > 0 &&
-                num_owned_cells_on_rank_i > 0 && num_owned_cells_on_rank_j > 0) {
-                *can_service_out = PETSC_TRUE;
-            }
-            break;
-        case BC_FACE_POS_Z:
-            if (last_global_cell_idx_k >= 0 &&
-                (owned_start_cell_k + num_owned_cells_on_rank_k - 1) == last_global_cell_idx_k &&
-                num_owned_cells_on_rank_i > 0 && num_owned_cells_on_rank_j > 0) {
-                *can_service_out = PETSC_TRUE;
-            }
-            break;
-        default:
-             LOG_ALLOW(LOCAL, LOG_WARNING, "Rank %d: Unknown face enum %d. \n", rank_for_logging, face_id);
-            break;
+    /* The face's metric and flux sit at index 0 or at its last node. A particle's cell belongs to
+       the rank holding the cell's origin node instead (GetOwnedCellRange), which differs here when
+       the last rank along an axis holds only that node and the dummy point after it. */
+    const PetscInt layer = ((PetscInt)face_id % 2 == 0) ? 0 : nodes[axis] - 1;
+    GetOwnedInteriorCellBounds(info, lo, hi);
+    *can_service_out = (PetscBool)(nodes[axis] > 1 && layer >= start[axis] && layer < end[axis]);
+    for (PetscInt t = 0; t < 3; ++t) {
+        if (t != axis && hi[t] <= lo[t]) *can_service_out = PETSC_FALSE;
     }
 
     LOG_ALLOW(LOCAL, LOG_DEBUG, "Rank %d check for face %s: Result=%s. \n",
-        rank_for_logging, BCFaceToString((BCFace)face_id), (*can_service_out ? "TRUE" : "FALSE"));
+        (int)PetscGlobalRank, BCFaceToString(face_id), (*can_service_out ? "TRUE" : "FALSE"));
 
     PROFILE_FUNCTION_END;
-        
     PetscFunctionReturn(0);
 }
 

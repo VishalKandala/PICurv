@@ -204,10 +204,11 @@ static PetscErrorCode BuildSeedingCellTable(UserCtx *user, const Cmpnts ***coor,
     for (PetscInt d = 0; d < 3; ++d) global_cells[d] = nodes[d] - 2;
     if (face >= 0) {
         const PetscInt a = face / 2;
-        PetscBool      holds_face = PETSC_FALSE;
-        PetscCall(CanRankServiceFace(&user->info, user->IM, user->JM, user->KM, (BCFace)face, &holds_face));
         global_cells[a] = 1;
         if (face % 2) global_origin[a] = nodes[a] - 3; /* origin node of the last cell */
+        /* Particles are seeded by the rank owning the cell's origin node, not the face's layer. */
+        const PetscBool holds_face = (PetscBool)(global_origin[a] >= table->origin[a] &&
+                                                 global_origin[a] < table->origin[a] + table->n[a]);
         if (holds_face) {
             table->n[a] = 1;
             table->origin[a] = global_origin[a];
