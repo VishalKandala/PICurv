@@ -557,12 +557,12 @@ static PetscErrorCode TestAverageRatioLocalIsPointwise(void)
 
     PetscFunctionBeginUser;
     PetscCall(PicurvCreateMinimalContexts(&simCtx, &user, 6, 6, 6));
-    PetscCall(VecSet(user->lNvert, 0.0));
+    PetscCall(VecSet(user->lCellType, 0.0));
     PetscCall(VecSet(user->lAj, 1.0));
 
-    PetscCall(VecDuplicate(user->lNvert, &numerator));
-    PetscCall(VecDuplicate(user->lNvert, &denominator));
-    PetscCall(VecDuplicate(user->lNvert, &ratio));
+    PetscCall(VecDuplicate(user->lCellType, &numerator));
+    PetscCall(VecDuplicate(user->lCellType, &denominator));
+    PetscCall(VecDuplicate(user->lCellType, &ratio));
     PetscCall(FillLocalScalar(user, denominator, 4.0));
     PetscCall(FillLocalScalar(user, ratio, 0.0));
     PetscCall(FillLocalScalar(user, numerator, 0.0));
@@ -612,12 +612,12 @@ static PetscErrorCode TestAverageRatioDividesSummedFields(void)
 
     PetscFunctionBeginUser;
     PetscCall(PicurvCreateMinimalContexts(&simCtx, &user, 6, 6, 6));
-    PetscCall(VecSet(user->lNvert, 0.0));
+    PetscCall(VecSet(user->lCellType, 0.0));
     PetscCall(VecSet(user->lAj, 1.0));
 
-    PetscCall(VecDuplicate(user->lNvert, &numerator));
-    PetscCall(VecDuplicate(user->lNvert, &denominator));
-    PetscCall(VecDuplicate(user->lNvert, &ratio));
+    PetscCall(VecDuplicate(user->lCellType, &numerator));
+    PetscCall(VecDuplicate(user->lCellType, &denominator));
+    PetscCall(VecDuplicate(user->lCellType, &ratio));
     PetscCall(FillLocalScalar(user, numerator, 0.0));
     PetscCall(FillLocalScalar(user, denominator, 0.0));
     PetscCall(FillLocalScalar(user, ratio, 0.0));
@@ -672,12 +672,12 @@ static PetscErrorCode TestAverageRatioRetainsUnaveragedDirection(void)
 
     PetscFunctionBeginUser;
     PetscCall(PicurvCreateMinimalContexts(&simCtx, &user, 6, 6, 6));
-    PetscCall(VecSet(user->lNvert, 0.0));
+    PetscCall(VecSet(user->lCellType, 0.0));
     PetscCall(VecSet(user->lAj, 1.0));
 
-    PetscCall(VecDuplicate(user->lNvert, &numerator));
-    PetscCall(VecDuplicate(user->lNvert, &denominator));
-    PetscCall(VecDuplicate(user->lNvert, &ratio));
+    PetscCall(VecDuplicate(user->lCellType, &numerator));
+    PetscCall(VecDuplicate(user->lCellType, &denominator));
+    PetscCall(VecDuplicate(user->lCellType, &ratio));
     PetscCall(FillLocalScalar(user, numerator, 0.0));
     PetscCall(FillLocalScalar(user, denominator, 0.0));
     PetscCall(FillLocalScalar(user, ratio, 0.0));
@@ -732,12 +732,12 @@ static PetscErrorCode TestAverageRatioIgnoresPeriodicDuplicatePlanes(void)
                                                          PETSC_TRUE, PETSC_TRUE, PETSC_TRUE));
     DeclarePeriodicFaces(user, PETSC_TRUE, PETSC_TRUE, PETSC_TRUE);
     PetscCall(DMDAGetLocalInfo(user->da, &info));
-    PetscCall(VecSet(user->lNvert, 0.0));
+    PetscCall(VecSet(user->lCellType, 0.0));
     PetscCall(VecSet(user->lAj, 1.0));
 
-    PetscCall(VecDuplicate(user->lNvert, &numerator));
-    PetscCall(VecDuplicate(user->lNvert, &denominator));
-    PetscCall(VecDuplicate(user->lNvert, &ratio));
+    PetscCall(VecDuplicate(user->lCellType, &numerator));
+    PetscCall(VecDuplicate(user->lCellType, &denominator));
+    PetscCall(VecDuplicate(user->lCellType, &ratio));
     PetscCall(FillLocalScalar(user, numerator, 0.0));
     PetscCall(FillLocalScalar(user, denominator, 0.0));
     PetscCall(FillLocalScalar(user, ratio, 0.0));
@@ -943,7 +943,7 @@ static PetscErrorCode TestDynamicProcedureVanishesOnUniformFlow(void)
     PetscCall(DMCreateLocalVector(user->da, &user->lCs));
     PetscCall(VecSet(user->Aj, 1.0));
     PetscCall(VecSet(user->lAj, 1.0));
-    PetscCall(VecSet(user->lNvert, 0.0));
+    PetscCall(VecSet(user->lCellType, 0.0));
 
     PetscCall(DMDAVecGetArray(user->fda, user->Ucat, &ucat));
     for (PetscInt k = user->info.zs; k < user->info.zs + user->info.zm; ++k)
@@ -1005,7 +1005,7 @@ static PetscErrorCode TestDynamicProcedureGlobalAverageIsUniform(void)
     PetscCall(DMCreateLocalVector(user->da, &user->lCs));
     PetscCall(VecSet(user->Aj, 1.0));
     PetscCall(VecSet(user->lAj, 1.0));
-    PetscCall(VecSet(user->lNvert, 0.0));
+    PetscCall(VecSet(user->lCellType, 0.0));
 
     /* A divergence-free periodic shear: enough structure that both contractions are
        nonzero, and smooth enough that the coefficient stays in range. */
@@ -1071,7 +1071,7 @@ static PetscErrorCode SimpsonCoefficientOnLinearField(PetscReal width_ratio, Pet
     PetscCall(DMCreateLocalVector(user->da, &user->lCs));
     PetscCall(VecSet(user->Aj, 1.0));
     PetscCall(VecSet(user->lAj, 1.0));
-    PetscCall(VecSet(user->lNvert, 0.0));
+    PetscCall(VecSet(user->lCellType, 0.0));
 
     /* A divergence-free linear strain: the strain and both filtered strain terms are
        uniform, so the model tensor scales exactly with (alpha - 1), while the Leonard

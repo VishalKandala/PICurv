@@ -128,7 +128,7 @@ static PetscErrorCode WriteAndReadSimulationFields(PetscBool write_mpiio, PetscB
     PetscCall(PetscStrncpy(simCtx->output_dir, tmpdir, sizeof(simCtx->output_dir)));
     PetscCall(PetscStrncpy(simCtx->restart_dir, tmpdir, sizeof(simCtx->restart_dir)));
     PetscCall(VecSet(user->P, 4.5));
-    PetscCall(VecSet(user->Nvert, 0.0));
+    PetscCall(VecSet(user->CellType, 0.0));
     PetscCall(VecSet(user->Ucat, 2.0));
     PetscCall(VecSet(user->Ucont, 3.0));
     PetscCall(VecSet(user->Ucont_rm1, 1.25));
@@ -210,6 +210,87 @@ static PetscErrorCode TestFieldPayloadsAreTransportIndependent(void)
 }
 
 /**
+ * @brief Tests that a checkpoint holding the cell types under their earlier name `Nvert` is read.
+ * @details The bundle is written, then its payload, manifest and commit marker are rewritten the
+ *          way a build with the old name left them. With no payload under either name the
+ *          manifest check refuses the bundle, so the fallback cannot hide a missing field.
+ */
+static PetscErrorCode TestCheckpointFieldReadsUnderItsEarlierName(void)
+{
+    SimCtx *simCtx = NULL;
+    UserCtx *user = NULL;
+    char tmpdir[PETSC_MAX_PATH_LEN] = "";
+    char bundle[PETSC_MAX_PATH_LEN];
+    char from[PETSC_MAX_PATH_LEN];
+    char to[PETSC_MAX_PATH_LEN];
+
+    PetscFunctionBeginUser;
+    PetscCall(PicurvCreateMinimalContexts(&simCtx, &user, 4, 4, 4));
+    if (simCtx->rank == 0) PetscCall(PicurvMakeTempDir(tmpdir, sizeof(tmpdir)));
+    PetscCallMPI(MPI_Bcast(tmpdir, sizeof(tmpdir), MPI_CHAR, 0, PETSC_COMM_WORLD));
+    PetscCall(PetscStrncpy(simCtx->output_dir, tmpdir, sizeof(simCtx->output_dir)));
+    PetscCall(PetscStrncpy(simCtx->restart_dir, tmpdir, sizeof(simCtx->restart_dir)));
+    PetscCall(PicurvPopulateIdentityMetrics(user));
+    PetscCall(VecSet(user->CellType, (PetscReal)CELL_SOLID));
+    PetscCall(VecSet(user->P, 4.5));
+    PetscCall(WriteCheckpointBundle(simCtx, "test"));
+
+    PetscCall(PetscSNPrintf(bundle, sizeof(bundle), "%s/checkpoints/step_000000000001", tmpdir));
+    if (simCtx->rank == 0) {
+        char  line[PETSC_MAX_PATH_LEN];
+        char  digest[65];
+        FILE *source = NULL, *target = NULL;
+
+        PetscCall(PetscSNPrintf(from, sizeof(from), "%s/eulerian/block_0000/CellType.dat", bundle));
+        PetscCall(PetscSNPrintf(to, sizeof(to), "%s/eulerian/block_0000/Nvert.dat", bundle));
+        PetscCheck(rename(from, to) == 0, PETSC_COMM_SELF, PETSC_ERR_FILE_WRITE, "Cannot rename '%s'.", from);
+        PetscCall(PetscSNPrintf(from, sizeof(from), "%s/checkpoint.meta", bundle));
+        PetscCall(PetscSNPrintf(to, sizeof(to), "%s/checkpoint.meta.old", bundle));
+        source = fopen(from, "r");
+        target = fopen(to, "w");
+        PetscCheck(source && target, PETSC_COMM_SELF, PETSC_ERR_FILE_OPEN, "Cannot rewrite '%s'.", from);
+        while (fgets(line, sizeof(line), source)) {
+            char *name = strstr(line, "CellType");
+
+            if (name) fprintf(target, "%.*sNvert%s", (int)(name - line), line, name + strlen("CellType"));
+            else      fputs(line, target);
+        }
+        fclose(source);
+        fclose(target);
+        PetscCheck(rename(to, from) == 0, PETSC_COMM_SELF, PETSC_ERR_FILE_WRITE, "Cannot replace '%s'.", from);
+        PetscCall(PicurvSHA256File(from, digest));
+        PetscCall(PetscSNPrintf(to, sizeof(to), "%s/COMMITTED", bundle));
+        target = fopen(to, "w");
+        PetscCheck(target, PETSC_COMM_SELF, PETSC_ERR_FILE_OPEN, "Cannot rewrite '%s'.", to);
+        fprintf(target, "%s\n", digest);
+        fclose(target);
+    }
+    PetscCallMPI(MPI_Barrier(PETSC_COMM_WORLD));
+
+    PetscCall(VecZeroEntries(user->CellType));
+    PetscCall(VecZeroEntries(user->P));
+    PetscCall(ReadSimulationFields(user, simCtx->step));
+    PetscCall(PicurvAssertVecConstant(user->CellType, (PetscReal)CELL_SOLID, 0.0,
+                                      "cell types saved as Nvert should be read into CellType"));
+    PetscCall(PicurvAssertVecConstant(user->P, 4.5, 0.0, "the other fields should be read as usual"));
+
+    if (simCtx->rank == 0) {
+        PetscCall(PetscSNPrintf(to, sizeof(to), "%s/eulerian/block_0000/Nvert.dat", bundle));
+        PetscCheck(remove(to) == 0, PETSC_COMM_SELF, PETSC_ERR_FILE_WRITE, "Cannot remove '%s'.", to);
+    }
+    PetscCallMPI(MPI_Barrier(PETSC_COMM_WORLD));
+    PetscCall(PetscPushErrorHandler(PetscReturnErrorHandler, NULL));
+    PetscErrorCode read_ierr = ReadSimulationFields(user, simCtx->step);
+    PetscCall(PetscPopErrorHandler());
+    PetscCall(PicurvAssertBool((PetscBool)(read_ierr != 0), "a checkpoint without cell types must be refused"));
+
+    if (simCtx->rank == 0) PetscCall(PicurvRemoveTempDir(tmpdir));
+    PetscCallMPI(MPI_Barrier(PETSC_COMM_WORLD));
+    PetscCall(PicurvDestroyMinimalContexts(&simCtx, &user));
+    PetscFunctionReturn(0);
+}
+
+/**
  * @brief Tests that a dimensionalizing post-processor scales each loaded field once per load.
  * @details Scaling happens as a field is read, so reading the same checkpoint twice yields
  *          the same physical values both times: a field is scaled by its own catalog
@@ -231,7 +312,7 @@ static PetscErrorCode TestPostprocessorReadScalesEachLoadOnce(void)
     PetscCall(PetscStrncpy(simCtx->output_dir, tmpdir, sizeof(simCtx->output_dir)));
     PetscCall(PetscStrncpy(simCtx->restart_dir, tmpdir, sizeof(simCtx->restart_dir)));
     PetscCall(VecSet(user->P, 2.0));
-    PetscCall(VecSet(user->Nvert, 0.0));
+    PetscCall(VecSet(user->CellType, 0.0));
     PetscCall(VecSet(user->Ucat, 1.0));
     PetscCall(VecSet(user->Ucont, 1.0));
     PetscCall(VecSet(user->Ucont_rm1, 1.0));
@@ -372,7 +453,7 @@ static PetscErrorCode TestCheckpointStatisticsRoundTrip(void)
     PetscCall(PetscStrncpy(simCtx->output_dir, tmpdir, sizeof(simCtx->output_dir)));
     PetscCall(PetscStrncpy(simCtx->restart_dir, tmpdir, sizeof(simCtx->restart_dir)));
     PetscCall(PicurvPopulateIdentityMetrics(user));
-    PetscCall(VecSet(user->Nvert, 0.0));
+    PetscCall(VecSet(user->CellType, 0.0));
     PetscCall(AttachStatisticsFixture(simCtx, user, &window, &storage, &definition));
 
     /* Three accepted states at unit weight: P takes 1, 2 and 6, so its per-point
@@ -502,7 +583,7 @@ static PetscErrorCode TestCheckpointStatisticsContinuationGuards(void)
     PetscCall(PetscStrncpy(simCtx->output_dir, tmpdir, sizeof(simCtx->output_dir)));
     PetscCall(PetscStrncpy(simCtx->restart_dir, tmpdir, sizeof(simCtx->restart_dir)));
     PetscCall(PicurvPopulateIdentityMetrics(user));
-    PetscCall(VecSet(user->Nvert, 0.0));
+    PetscCall(VecSet(user->CellType, 0.0));
     PetscCall(AttachStatisticsFixture(simCtx, user, &window, &storage, &definition));
     {
         PetscBool accepted = PETSC_FALSE;
@@ -611,7 +692,7 @@ static PetscErrorCode TestCheckpointStatisticsPayloadIsValidated(void)
     PetscCall(PetscStrncpy(simCtx->output_dir, tmpdir, sizeof(simCtx->output_dir)));
     PetscCall(PetscStrncpy(simCtx->restart_dir, tmpdir, sizeof(simCtx->restart_dir)));
     PetscCall(PicurvPopulateIdentityMetrics(user));
-    PetscCall(VecSet(user->Nvert, 0.0));
+    PetscCall(VecSet(user->CellType, 0.0));
     PetscCall(AttachStatisticsFixture(simCtx, user, &window, &storage, &definition));
     {
         PetscBool accepted = PETSC_FALSE;
@@ -695,7 +776,7 @@ static PetscErrorCode TestCheckpointStatisticsRestoreMatchesByName(void)
     PetscCall(PetscStrncpy(simCtx->output_dir, tmpdir, sizeof(simCtx->output_dir)));
     PetscCall(PetscStrncpy(simCtx->restart_dir, tmpdir, sizeof(simCtx->restart_dir)));
     PetscCall(PicurvPopulateIdentityMetrics(user));
-    PetscCall(VecSet(user->Nvert, 0.0));
+    PetscCall(VecSet(user->CellType, 0.0));
 
     PetscCall(PicurvWindowInit(&saved_windows[0], &alpha));
     PetscCall(PicurvWindowInit(&saved_windows[1], &beta));
@@ -927,7 +1008,7 @@ static PetscErrorCode TestCheckpointSameStepRewriteIsRejected(void)
     PetscCall(PetscStrncpy(simCtx->output_dir, tmpdir, sizeof(simCtx->output_dir)));
     PetscCall(PetscStrncpy(simCtx->restart_dir, tmpdir, sizeof(simCtx->restart_dir)));
     PetscCall(VecSet(user->P, 4.5));
-    PetscCall(VecSet(user->Nvert, 0.0));
+    PetscCall(VecSet(user->CellType, 0.0));
     PetscCall(VecSet(user->Ucat, 2.0));
     PetscCall(VecSet(user->Ucont, 3.0));
     PetscCall(VecSet(user->Ucont_rm1, 1.25));
@@ -1411,6 +1492,7 @@ int main(int argc, char **argv)
         {"should-write-data-output", TestShouldWriteDataOutput},
         {"verify-path-existence", TestVerifyPathExistence},
         {"write-and-read-simulation-fields", TestWriteAndReadSimulationFields},
+        {"checkpoint-field-reads-under-its-earlier-name", TestCheckpointFieldReadsUnderItsEarlierName},
         {"boundary-checkpoints-can-be-skipped", TestBoundaryCheckpointsCanBeSkipped},
         {"field-payloads-are-transport-independent", TestFieldPayloadsAreTransportIndependent},
         {"postprocessor-read-scales-each-load-once", TestPostprocessorReadScalesEachLoadOnce},

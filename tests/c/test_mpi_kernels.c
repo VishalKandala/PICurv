@@ -914,7 +914,7 @@ static PetscErrorCode TestStatisticsCheckpointRoundTripMultiRank(void)
     PetscCall(PetscStrncpy(simCtx->output_dir, tmpdir, sizeof(simCtx->output_dir)));
     PetscCall(PetscStrncpy(simCtx->restart_dir, tmpdir, sizeof(simCtx->restart_dir)));
     PetscCall(PicurvPopulateIdentityMetrics(user));
-    PetscCall(VecSet(user->Nvert, 0.0));
+    PetscCall(VecSet(user->CellType, 0.0));
 
     PetscCall(PicurvWindowInit(&window, &definition));
     PetscCall(PicurvWindowStorageCreate(user, &definition, &storage));
@@ -1037,7 +1037,7 @@ static PetscErrorCode TestLESAveragingIsDecompositionIndependent(void)
     PetscFunctionBeginUser;
     PetscCall(PicurvCreateMinimalContexts(&simCtx, &user, 8, 8, 8));
     PetscCall(DMDAGetLocalInfo(user->da, &info));
-    PetscCall(VecSet(user->lNvert, 0.0));
+    PetscCall(VecSet(user->lCellType, 0.0));
     PetscCall(VecSet(user->lAj, 1.0));
 
     xs = (info.xs == 0) ? 1 : info.xs;
@@ -1047,9 +1047,9 @@ static PetscErrorCode TestLESAveragingIsDecompositionIndependent(void)
     ye = (info.ys + info.ym == info.my) ? info.my - 1 : info.ys + info.ym;
     ze = (info.zs + info.zm == info.mz) ? info.mz - 1 : info.zs + info.zm;
 
-    PetscCall(VecDuplicate(user->lNvert, &numerator));
-    PetscCall(VecDuplicate(user->lNvert, &denominator));
-    PetscCall(VecDuplicate(user->lNvert, &ratio));
+    PetscCall(VecDuplicate(user->lCellType, &numerator));
+    PetscCall(VecDuplicate(user->lCellType, &denominator));
+    PetscCall(VecDuplicate(user->lCellType, &ratio));
     PetscCall(VecSet(numerator, 0.0));
     PetscCall(VecSet(denominator, 0.0));
     PetscCall(VecSet(ratio, 0.0));

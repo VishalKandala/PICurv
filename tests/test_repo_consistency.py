@@ -366,7 +366,7 @@ def test_petsc_array_restore_regressions_stay_fixed():
         "DMDAVecRestoreArray(fda, user->lKZet, &kzet)",
         "DMDAVecRestoreArray(da, user->lKAj, &kaj)",
         "DMDAVecRestoreArray(da, user->lP, &p)",
-        "DMDAVecRestoreArray(da, user->lNvert, &nvert)",
+        "DMDAVecRestoreArray(da, user->lCellType, &cell_type)",
     ]
 
     for restore_call in leaked_rhs_restores:

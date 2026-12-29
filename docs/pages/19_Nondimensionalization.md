@@ -45,7 +45,7 @@ same triples, so input and output conversion share one vocabulary:
 | `PRESSURE` | (0, 2, 1) | `rho U^2` | `P`, `Phi` |
 | `VELOCITY_SQUARED` | (0, 2, 0) | `U^2` | an inlet's `reynolds_stress`, the wall model's `WallStress` |
 | `INVERSE_TIME_SQUARED` | (-2, 2, 0) | `U^2/L^2` | Q-criterion |
-| `DIMENSIONLESS` | (0, 0, 0) | 1 | `Psi`, `CS`, `Nvert`, model constants |
+| `DIMENSIONLESS` | (0, 0, 0) | 1 | `Psi`, `CS`, `CellType`, model constants |
 
 The Reynolds number is `Re = rho U L / mu` and is passed as `-ren`; `T = L/U` and
 `P = rho U^2` are the derived time and pressure scales.
@@ -181,7 +181,7 @@ resolved from this record by `PicurvFieldReferenceScale()` (`src/io.c`).
 | `KEta` | Eulerian | `AREA` | L^2 |
 | `KZet` | Eulerian | `AREA` | L^2 |
 | `Nu_t` | Eulerian | `DIFFUSIVITY` | U L |
-| `Nvert` | Eulerian | `DIMENSIONLESS` | 1 |
+| `CellType` | Eulerian | `DIMENSIONLESS` | 1 |
 | `P` | Eulerian | `PRESSURE` | rho U^2 |
 | `ParticleCount` | Eulerian | `DIMENSIONLESS` | 1 |
 | `Phi` | Eulerian | `PRESSURE` | rho U^2 |

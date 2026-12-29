@@ -1043,7 +1043,7 @@ typedef struct UserCtx {
     Vec       InflowFluctuation, lInflowFluctuation; ///< Inlet fluctuation filter state in the inlet faces' dummy planes.
 
     // --- Primary Flow Fields (Global & Local Views) ---
-    Vec Ucont, lUcont, Ucat, lUcat, P, lP, Phi, lPhi, Nvert, lNvert;
+    Vec Ucont, lUcont, Ucat, lUcat, P, lP, Phi, lPhi, CellType, lCellType;
 
     // --- Secondary Flow & Derived Fields ---
     Vec Diffusivity, lDiffusivity;

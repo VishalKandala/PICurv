@@ -23,7 +23,7 @@ state. The split is deliberate: derived quantities are cheap to recompute and
 expensive to store, and keeping them out of the solver means a recipe can be
 changed without re-running.
 
-Available for accumulation: `Ucat`, `P`, `Nvert`, `Phi`, `Psi`, `ParticleCount`,
+Available for accumulation: `Ucat`, `P`, `CellType`, `Phi`, `Psi`, `ParticleCount`,
 `Nu_t`, and `CS`. The last four require their subsystem to be active — particles
 for `Psi` and `ParticleCount`, a turbulence model for `Nu_t`, LES for `CS` — and
 a field whose subsystem is off is rejected at validation rather than accumulated
@@ -305,7 +305,7 @@ solver layout's boundary, dummy, and duplicate-periodic indices. On a periodic
 axis the duplicate plane is dropped, so a triply periodic box counts every cell
 exactly once.
 
-The mask is `fluid`, defined by `Nvert < 0.1`, and is not assumed constant over a
+The mask is `fluid`, the points whose `CellType` is `CELL_FLUID`, and is not assumed constant over a
 window: **every point keeps its own
 valid count and valid weight**, and a `valid_fraction` diagnostic reports the
 point's valid weight against the window's total. A point that is never valid keeps

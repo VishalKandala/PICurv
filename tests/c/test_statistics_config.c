@@ -212,7 +212,7 @@ static PetscErrorCode TestMalformedConfigurationRejected(void)
 
     /* A covariance member missing from the field list has no mean to center against. */
     PetscCall(SetValidWindow());
-    PetscCall(SetOption("-field_statistics_window_0_covariance_0", "Ucat,Nvert"));
+    PetscCall(SetOption("-field_statistics_window_0_covariance_0", "Ucat,CellType"));
     PetscCall(ParseIntoFreshContext(&simCtx, &bad));
     PetscCall(PicurvAssertIntEqual(PETSC_ERR_ARG_WRONG, bad,
                                    "a covariance member outside the field list is rejected"));

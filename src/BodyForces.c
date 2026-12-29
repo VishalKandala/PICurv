@@ -70,12 +70,12 @@ PetscErrorCode ComputeDrivenChannelFlowSource(UserCtx *user, Vec Rct)
     PetscInt lxs = lo[0], lys = lo[1], lzs = lo[2], lxe = hi[0], lye = hi[1], lze = hi[2];
 
     Cmpnts ***rct, ***csi, ***eta, ***zet;
-    PetscReal ***nvert;
+    PetscReal ***cell_type;
     ierr = DMDAVecGetArray(user->fda, Rct, &rct); CHKERRQ(ierr);
     ierr = DMDAVecGetArrayRead(user->fda, user->lCsi, (const Cmpnts***)&csi); CHKERRQ(ierr);
     ierr = DMDAVecGetArrayRead(user->fda, user->lEta, (const Cmpnts***)&eta); CHKERRQ(ierr);
     ierr = DMDAVecGetArrayRead(user->fda, user->lZet, (const Cmpnts***)&zet); CHKERRQ(ierr);
-    ierr = DMDAVecGetArrayRead(user->da, user->lNvert, (const PetscReal***)&nvert); CHKERRQ(ierr);
+    ierr = DMDAVecGetArrayRead(user->da, user->lCellType, (const PetscReal***)&cell_type); CHKERRQ(ierr);
 
     // Calculate the driving force magnitude for the current timestep, smoothed
     // with the value from the previous step for stability.
@@ -111,7 +111,7 @@ PetscErrorCode ComputeDrivenChannelFlowSource(UserCtx *user, Vec Rct)
     for (k = lzs; k < lze; k++) {
         for (j = lys; j < lye; j++) {
             for (i = lxs; i < lxe; i++) {
-                if (CellIsFluid(nvert[k][j][i])) { // Apply only to fluid cells
+                if (CellIsFluid(cell_type[k][j][i])) { // Apply only to fluid cells
                     PetscReal faceArea = 0.0;
                     PetscReal momentumSource = 0.0;
 
@@ -160,7 +160,7 @@ PetscErrorCode ComputeDrivenChannelFlowSource(UserCtx *user, Vec Rct)
     ierr = DMDAVecRestoreArrayRead(user->fda, user->lCsi, (const Cmpnts***)&csi); CHKERRQ(ierr);
     ierr = DMDAVecRestoreArrayRead(user->fda, user->lEta, (const Cmpnts***)&eta); CHKERRQ(ierr);
     ierr = DMDAVecRestoreArrayRead(user->fda, user->lZet, (const Cmpnts***)&zet); CHKERRQ(ierr);
-    ierr = DMDAVecRestoreArrayRead(user->da, user->lNvert, (const PetscReal***)&nvert); CHKERRQ(ierr);
+    ierr = DMDAVecRestoreArrayRead(user->da, user->lCellType, (const PetscReal***)&cell_type); CHKERRQ(ierr);
 
     PROFILE_HELPER_END;
     PetscFunctionReturn(0);

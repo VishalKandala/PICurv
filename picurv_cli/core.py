@@ -1649,7 +1649,7 @@ def validate_committed_checkpoint(source_dir: str, step: int, require_particles:
 
     for block in range(block_count):
         fields = {
-            item["field"] for item in payloads
+            RENAMED_EULERIAN_FIELDS.get(item["field"], item["field"]) for item in payloads
             if item["kind"] == "eulerian" and item["block"] == str(block)
         }
         missing = {name for name, _, needs in CHECKPOINT_EULERIAN_FIELDS if needs is None} - fields
@@ -9090,6 +9090,10 @@ _MONITOR_SCHEMA = {
 }
 
 
+#: Eulerian fields renamed in `src/field_catalog.c`, old name to current. Checkpoints written
+#: under the old name stay readable; a monitor.yml that uses it is told the current one.
+RENAMED_EULERIAN_FIELDS = {"Nvert": "CellType"}
+
 #: Eulerian fields a statistics window may accumulate, with the subsystem each needs.
 #:
 #: This is a curated subset of the typed catalog rather than a mirror of it. Averaging
@@ -9100,7 +9104,7 @@ _MONITOR_SCHEMA = {
 STATISTICS_ELIGIBLE_FIELDS = {
     "Ucat": {"components": 3, "requires": None},
     "P": {"components": 1, "requires": None},
-    "Nvert": {"components": 1, "requires": None},
+    "CellType": {"components": 1, "requires": None},
     "Phi": {"components": 1, "requires": None},
     "Psi": {"components": 1, "requires": "particles"},
     "ParticleCount": {"components": 1, "requires": "particles"},
@@ -12842,6 +12846,17 @@ def normalize_field_statistics_config(monitor_cfg: dict, case_cfg: dict = None) 
     return {"enabled": bool(enabled), "windows": windows}
 
 
+def _renamed_field_hint(name, eligible: dict) -> str:
+    """!
+    @brief Name the current spelling of a renamed field, for an error message.
+    @param[in] name Field name as the user wrote it.
+    @param[in] eligible Fields the owner may name.
+    @return A sentence ending in a space, or an empty string when the name was not renamed.
+    """
+    current = RENAMED_EULERIAN_FIELDS.get(name) if isinstance(name, str) else None
+    return f"It is named {current!r}. " if current in eligible else ""
+
+
 def _normalize_statistics_requests(label: str, fields_raw, covariances_raw, eligible: dict, case_cfg=None):
     """!
     @brief Validate and canonicalize the fields and covariances one window or ensemble requests.
@@ -12862,7 +12877,7 @@ def _normalize_statistics_requests(label: str, fields_raw, covariances_raw, elig
         if not isinstance(field_name, str) or field_name not in eligible:
             raise ValueError(
                 f"{label}: field {field_name!r} cannot be accumulated. "
-                f"Available fields: {sorted(eligible)}."
+                f"{_renamed_field_hint(field_name, eligible)}Available fields: {sorted(eligible)}."
             )
         requirement = eligible[field_name]["requires"]
         if case_cfg is not None and not _statistics_subsystem_available(case_cfg, requirement):
@@ -12905,7 +12920,8 @@ def _normalize_statistics_requests(label: str, fields_raw, covariances_raw, elig
             if not isinstance(member, str) or member not in eligible:
                 raise ValueError(
                     f"{label}: covariance member {member!r} cannot be "
-                    f"accumulated. Available fields: {sorted(eligible)}."
+                    f"accumulated. {_renamed_field_hint(member, eligible)}"
+                    f"Available fields: {sorted(eligible)}."
                 )
         if first == second:
             raise ValueError(
@@ -14900,7 +14916,7 @@ def particle_seed_count(case_cfg: dict, case_path: str, staged_grid: "str | None
 #: Eulerian fields a checkpoint holds, as (name, components, availability), mirroring the
 #: entries of `src/field_catalog.c` with `FIELD_CAPABILITY_CHECKPOINT`.
 CHECKPOINT_EULERIAN_FIELDS = (
-    ("Ucat", 3, None), ("Ucont", 3, None), ("Ucont_rm1", 3, None), ("P", 1, None), ("Nvert", 1, None),
+    ("Ucat", 3, None), ("Ucont", 3, None), ("Ucont_rm1", 3, None), ("P", 1, None), ("CellType", 1, None),
     ("Nu_t", 1, "TURBULENCE"), ("CS", 1, "LES_DYNAMIC"), ("Utau", 1, "WALL_MODEL"),
     ("InflowFluctuation", 3, "INFLOW_FLUCTUATION"), ("Psi", 1, "PARTICLES"), ("ParticleCount", 1, "PARTICLES"),
 )

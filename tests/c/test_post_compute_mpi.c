@@ -310,7 +310,7 @@ static PetscErrorCode TestFieldStatisticsDerivedNodalMultiRank(void)
     definition.fields[0].field_id = FIELD_ID_P;
 
     PetscCall(PicurvCreateMinimalContexts(&simCtx, &user, 8, 6, 4));
-    PetscCall(VecSet(user->Nvert, 0.0));
+    PetscCall(VecSet(user->CellType, 0.0));
     PetscCall(PicurvWindowInit(&window, &definition));
     PetscCall(PicurvWindowStorageCreate(user, &definition, &storage));
     simCtx->fieldStatisticsEnabled = PETSC_TRUE;
@@ -395,8 +395,8 @@ static PetscErrorCode TestFieldStatisticsProfileMultiRank(void)
     definition.fields[0].want_second = PETSC_TRUE;
 
     PetscCall(PicurvCreateMinimalContexts(&simCtx, &user, 8, 6, 4));
-    PetscCall(VecSet(user->Nvert, 0.0));
-    PetscCall(VecSet(user->lNvert, 0.0));
+    PetscCall(VecSet(user->CellType, 0.0));
+    PetscCall(VecSet(user->lCellType, 0.0));
     PetscCall(PicurvPopulateUniformCellCenters(user));
     PetscCall(PicurvWindowStorageCreate(user, &definition, &storage));
     PetscCall(DMDAVecGetArray(user->da, user->P, &pressure));
@@ -493,8 +493,8 @@ static PetscErrorCode TestFieldStatisticsPointVarianceProfile(void)
     definition.fields[0].want_second = PETSC_TRUE;
 
     PetscCall(PicurvCreateMinimalContexts(&simCtx, &user, 8, 6, 4));
-    PetscCall(VecSet(user->Nvert, 0.0));
-    PetscCall(VecSet(user->lNvert, 0.0));
+    PetscCall(VecSet(user->CellType, 0.0));
+    PetscCall(VecSet(user->lCellType, 0.0));
     PetscCall(PicurvPopulateUniformCellCenters(user));
     PetscCall(PicurvWindowStorageCreate(user, &definition, &storage));
     for (PetscInt state = 0; state < 2; ++state) {

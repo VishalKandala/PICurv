@@ -606,7 +606,7 @@ static PetscErrorCode ApplyFaceBoundaryVelocity(BoundaryCondition *self, BCConte
     BoundaryFaceElements e;
     Cmpnts            ***ubcs, ***ucont;
     const Cmpnts      ***metric, ***ucat;
-    const PetscReal   ***nvert;
+    const PetscReal   ***cell_type;
 
     PetscFunctionBeginUser;
     PROFILE_HELPER_BEGIN;
@@ -619,7 +619,7 @@ static PetscErrorCode ApplyFaceBoundaryVelocity(BoundaryCondition *self, BCConte
     PetscCall(DMDAVecGetArray(user->fda, user->Bcs.Ubcs, &ubcs));
     PetscCall(DMDAVecGetArray(user->fda, user->Ucont, &ucont));
     PetscCall(DMDAVecGetArrayRead(user->fda, lmetric, (void *)&metric));
-    PetscCall(DMDAVecGetArrayRead(user->da, user->lNvert, (void *)&nvert));
+    PetscCall(DMDAVecGetArrayRead(user->da, user->lCellType, (void *)&cell_type));
     PetscCall(DMDAVecGetArrayRead(user->fda, user->lUcat, (void *)&ucat));
 
     for (PetscInt q = 0; q < e.n[1]; q++)
@@ -627,7 +627,7 @@ static PetscErrorCode ApplyFaceBoundaryVelocity(BoundaryCondition *self, BCConte
         PetscInt c[3], f[3], d[3];
 
         GetBoundaryFaceElementIndices(&e, p, q, c, f, d);
-        if (!CellIsFluid(nvert[c[2]][c[1]][c[0]])) continue;
+        if (!CellIsFluid(cell_type[c[2]][c[1]][c[0]])) continue;
 
         const Cmpnts    S = metric[f[2]][f[1]][f[0]];
         const Cmpnts    velocity = rule(self, face_id, f[0], f[1], f[2], S, sign, ucat[c[2]][c[1]][c[0]]);
@@ -639,7 +639,7 @@ static PetscErrorCode ApplyFaceBoundaryVelocity(BoundaryCondition *self, BCConte
     }
 
     PetscCall(DMDAVecRestoreArrayRead(user->fda, user->lUcat, (void *)&ucat));
-    PetscCall(DMDAVecRestoreArrayRead(user->da, user->lNvert, (void *)&nvert));
+    PetscCall(DMDAVecRestoreArrayRead(user->da, user->lCellType, (void *)&cell_type));
     PetscCall(DMDAVecRestoreArrayRead(user->fda, lmetric, (void *)&metric));
     PetscCall(DMDAVecRestoreArray(user->fda, user->Ucont, &ucont));
     PetscCall(DMDAVecRestoreArray(user->fda, user->Bcs.Ubcs, &ubcs));
@@ -786,16 +786,16 @@ static PetscErrorCode PrescribedFaceSums(const InletPrescribedVelocityData *data
         const PetscInt slot = slots->elements.layer;
         const PetscInt cell = negative ? slot + 1 : slot;
         const Cmpnts ***metric_arr;
-        const PetscReal ***nvert;
+        const PetscReal ***cell_type;
         Vec metric_vec = (normal == 0) ? user->lCsi : (normal == 1) ? user->lEta : user->lZet;
         PetscCall(DMDAVecGetArrayRead(user->fda, metric_vec, &metric_arr));
-        PetscCall(DMDAVecGetArrayRead(user->da, user->lNvert, &nvert));
+        PetscCall(DMDAVecGetArrayRead(user->da, user->lCellType, &cell_type));
         for (PetscInt q = 0; q < slots->elements.n[1]; ++q)
         for (PetscInt p = 0; p < slots->elements.n[0]; ++p) {
             PetscInt s_idx[3], c_idx[3];
             s_idx[normal] = slot; s_idx[a] = slots->elements.lo[0] + p; s_idx[b] = slots->elements.lo[1] + q;
             c_idx[normal] = cell; c_idx[a] = s_idx[a]; c_idx[b] = s_idx[b];
-            if (!CellIsFluid(nvert[c_idx[2]][c_idx[1]][c_idx[0]])) continue;
+            if (!CellIsFluid(cell_type[c_idx[2]][c_idx[1]][c_idx[0]])) continue;
             const Cmpnts m = metric_arr[s_idx[2]][s_idx[1]][s_idx[0]];
             const Cmpnts v = data->velocity[p + slots->elements.n[0] * q];
             const PetscReal area = PetscSqrtReal(m.x * m.x + m.y * m.y + m.z * m.z);
@@ -814,7 +814,7 @@ static PetscErrorCode PrescribedFaceSums(const InletPrescribedVelocityData *data
                 local[3] += physical * sign * (f.x * m.x + f.y * m.y + f.z * m.z);
             }
         }
-        PetscCall(DMDAVecRestoreArrayRead(user->da, user->lNvert, &nvert));
+        PetscCall(DMDAVecRestoreArrayRead(user->da, user->lCellType, &cell_type));
         PetscCall(DMDAVecRestoreArrayRead(user->fda, metric_vec, &metric_arr));
     }
     PROFILE_HELPER_END;
@@ -1348,7 +1348,7 @@ static PetscErrorCode PreStep_OutletConservation(BoundaryCondition *self, BCCont
     UserCtx             *user = ctx->user;
     BoundaryFaceElements e;
     const Cmpnts      ***ucat, ***metric;
-    const PetscReal   ***nvert;
+    const PetscReal   ***cell_type;
     PetscReal            local_flux_out = 0.0;
 
     (void)self;
@@ -1362,7 +1362,7 @@ static PetscErrorCode PreStep_OutletConservation(BoundaryCondition *self, BCCont
     const Vec lmetric = (e.normal == 0) ? user->lCsi : (e.normal == 1) ? user->lEta : user->lZet;
 
     PetscCall(DMDAVecGetArrayRead(user->fda, user->lUcat, (void *)&ucat));
-    PetscCall(DMDAVecGetArrayRead(user->da, user->lNvert, (void *)&nvert));
+    PetscCall(DMDAVecGetArrayRead(user->da, user->lCellType, (void *)&cell_type));
     PetscCall(DMDAVecGetArrayRead(user->fda, lmetric, (void *)&metric));
 
     /* The flux the zero-gradient velocity carries: the adjacent cell's velocity through the face. */
@@ -1371,13 +1371,13 @@ static PetscErrorCode PreStep_OutletConservation(BoundaryCondition *self, BCCont
         PetscInt c[3], f[3], d[3];
 
         GetBoundaryFaceElementIndices(&e, p, q, c, f, d);
-        if (!CellIsFluid(nvert[c[2]][c[1]][c[0]])) continue;
+        if (!CellIsFluid(cell_type[c[2]][c[1]][c[0]])) continue;
         const Cmpnts u = ucat[c[2]][c[1]][c[0]], S = metric[f[2]][f[1]][f[0]];
         local_flux_out += u.x * S.x + u.y * S.y + u.z * S.z;
     }
 
     PetscCall(DMDAVecRestoreArrayRead(user->fda, lmetric, (void *)&metric));
-    PetscCall(DMDAVecRestoreArrayRead(user->da, user->lNvert, (void *)&nvert));
+    PetscCall(DMDAVecRestoreArrayRead(user->da, user->lCellType, (void *)&cell_type));
     PetscCall(DMDAVecRestoreArrayRead(user->fda, user->lUcat, (void *)&ucat));
 
     *local_outflow_contribution += local_flux_out;
@@ -1409,7 +1409,7 @@ static PetscErrorCode OutletClipPass(UserCtx *user, BCFace face_id, OutletConser
     const PetscReal      outward = ((PetscInt)face_id % 2 == 0) ? -1.0 : 1.0;
     BoundaryFaceElements e;
     Cmpnts            ***ucat, ***metric, ***ubcs = NULL, ***ucont = NULL;
-    PetscReal         ***nvert;
+    PetscReal         ***cell_type;
 
     PetscFunctionBeginUser;
     PROFILE_HELPER_BEGIN;
@@ -1427,7 +1427,7 @@ static PetscErrorCode OutletClipPass(UserCtx *user, BCFace face_id, OutletConser
 
     PetscCall(DMDAVecGetArrayRead(user->fda, user->lUcat, (const Cmpnts***)&ucat));
     PetscCall(DMDAVecGetArrayRead(user->fda, lmetric, (const Cmpnts***)&metric));
-    PetscCall(DMDAVecGetArrayRead(user->da, user->lNvert, (const PetscReal***)&nvert));
+    PetscCall(DMDAVecGetArrayRead(user->da, user->lCellType, (const PetscReal***)&cell_type));
     if (mode == OUTLET_CLIP_WRITE) {
         PetscCall(DMDAVecGetArray(user->fda, user->Bcs.Ubcs, &ubcs));
         PetscCall(DMDAVecGetArray(user->fda, user->Ucont, &ucont));
@@ -1437,7 +1437,7 @@ static PetscErrorCode OutletClipPass(UserCtx *user, BCFace face_id, OutletConser
         PetscInt c[3], f[3], d[3];
 
         GetBoundaryFaceElementIndices(&e, p, q, c, f, d);
-        if (!CellIsFluid(nvert[c[2]][c[1]][c[0]])) continue;
+        if (!CellIsFluid(cell_type[c[2]][c[1]][c[0]])) continue;
 
         const PetscInt  idx  = q * e.n[0] + p;
         const Cmpnts    S    = metric[f[2]][f[1]][f[0]];
@@ -1475,7 +1475,7 @@ static PetscErrorCode OutletClipPass(UserCtx *user, BCFace face_id, OutletConser
         PetscCall(DMDAVecRestoreArray(user->fda, user->Bcs.Ubcs, &ubcs));
         PetscCall(DMDAVecRestoreArray(user->fda, user->Ucont, &ucont));
     }
-    PetscCall(DMDAVecRestoreArrayRead(user->da, user->lNvert, (const PetscReal***)&nvert));
+    PetscCall(DMDAVecRestoreArrayRead(user->da, user->lCellType, (const PetscReal***)&cell_type));
     PetscCall(DMDAVecRestoreArrayRead(user->fda, lmetric, (const Cmpnts***)&metric));
     PetscCall(DMDAVecRestoreArrayRead(user->fda, user->lUcat, (const Cmpnts***)&ucat));
     PROFILE_HELPER_END;
@@ -1589,20 +1589,20 @@ static PetscErrorCode Apply_OutletConservation(BoundaryCondition *self, BCContex
     const Vec          lmetric = (e.normal == 0) ? user->lCsi : (e.normal == 1) ? user->lEta : user->lZet;
     Cmpnts          ***ubcs, ***ucont;
     const Cmpnts    ***metric, ***ucat;
-    const PetscReal ***nvert;
+    const PetscReal ***cell_type;
 
     PetscCall(DMDAVecGetArray(user->fda, user->Bcs.Ubcs, &ubcs));
     PetscCall(DMDAVecGetArray(user->fda, user->Ucont, &ucont));
     PetscCall(DMDAVecGetArrayRead(user->fda, user->lUcat, (void *)&ucat));
     PetscCall(DMDAVecGetArrayRead(user->fda, lmetric, (void *)&metric));
-    PetscCall(DMDAVecGetArrayRead(user->da, user->lNvert, (void *)&nvert));
+    PetscCall(DMDAVecGetArrayRead(user->da, user->lCellType, (void *)&cell_type));
 
     for (PetscInt q = 0; q < e.n[1]; q++)
     for (PetscInt p = 0; p < e.n[0]; p++) {
         PetscInt c[3], f[3], d[3];
 
         GetBoundaryFaceElementIndices(&e, p, q, c, f, d);
-        if (!CellIsFluid(nvert[c[2]][c[1]][c[0]])) continue;
+        if (!CellIsFluid(cell_type[c[2]][c[1]][c[0]])) continue;
 
         const Cmpnts    u = ucat[c[2]][c[1]][c[0]], S = metric[f[2]][f[1]][f[0]];
         const PetscReal uncorrected_flux = u.x * S.x + u.y * S.y + u.z * S.z;
@@ -1614,7 +1614,7 @@ static PetscErrorCode Apply_OutletConservation(BoundaryCondition *self, BCContex
             uncorrected_flux + velocity_correction * area;
     }
 
-    PetscCall(DMDAVecRestoreArrayRead(user->da, user->lNvert, (void *)&nvert));
+    PetscCall(DMDAVecRestoreArrayRead(user->da, user->lCellType, (void *)&cell_type));
     PetscCall(DMDAVecRestoreArrayRead(user->fda, lmetric, (void *)&metric));
     PetscCall(DMDAVecRestoreArrayRead(user->fda, user->lUcat, (void *)&ucat));
     PetscCall(DMDAVecRestoreArray(user->fda, user->Ucont, &ucont));
@@ -1635,7 +1635,7 @@ static PetscErrorCode PostStep_OutletConservation(BoundaryCondition *self, BCCon
     BCFace               face_id = ctx->face_id;
     BoundaryFaceElements e;
     const Cmpnts      ***ucont;
-    const PetscReal   ***nvert;
+    const PetscReal   ***cell_type;
     PetscReal            local_flux = 0.0;
 
     (void)self;
@@ -1647,7 +1647,7 @@ static PetscErrorCode PostStep_OutletConservation(BoundaryCondition *self, BCCon
     if (e.n[0] * e.n[1] == 0) { PROFILE_HELPER_END; PetscFunctionReturn(0); }
 
     PetscCall(DMDAVecGetArrayRead(user->fda, user->Ucont, (void *)&ucont));
-    PetscCall(DMDAVecGetArrayRead(user->da, user->lNvert, (void *)&nvert));
+    PetscCall(DMDAVecGetArrayRead(user->da, user->lCellType, (void *)&cell_type));
 
     /* The applied flux over the same fluid elements PreStep measures. */
     for (PetscInt q = 0; q < e.n[1]; q++)
@@ -1655,12 +1655,12 @@ static PetscErrorCode PostStep_OutletConservation(BoundaryCondition *self, BCCon
         PetscInt c[3], f[3], d[3];
 
         GetBoundaryFaceElementIndices(&e, p, q, c, f, d);
-        if (!CellIsFluid(nvert[c[2]][c[1]][c[0]])) continue;
+        if (!CellIsFluid(cell_type[c[2]][c[1]][c[0]])) continue;
         const Cmpnts flux = ucont[f[2]][f[1]][f[0]];
         local_flux += (e.normal == 0) ? flux.x : (e.normal == 1) ? flux.y : flux.z;
     }
 
-    PetscCall(DMDAVecRestoreArrayRead(user->da, user->lNvert, (void *)&nvert));
+    PetscCall(DMDAVecRestoreArrayRead(user->da, user->lCellType, (void *)&cell_type));
     PetscCall(DMDAVecRestoreArrayRead(user->fda, user->Ucont, (void *)&ucont));
 
     *local_outflow_contribution += local_flux;
@@ -1763,7 +1763,7 @@ PetscErrorCode Create_PeriodicGeometric(BoundaryCondition *bc){
  *    in the driven direction. It is stable and inertial, and drives the
  *    momentum source. It is also the quantity `initial_flux` latches at t=0.
  *
- * @param[in]  user              Block context supplying `lUcont`, `lNvert` and `info`.
+ * @param[in]  user              Block context supplying `lUcont`, `lCellType` and `info`.
  * @param[in]  direction         Driven direction, 'X', 'Y' or 'Z'.
  * @param[out] boundaryFlux      Globally reduced flux through the boundary plane.
  * @param[out] planarAverageFlux Globally reduced plane-averaged flux.
@@ -1782,9 +1782,9 @@ static PetscErrorCode MeasureDrivenFluxes(UserCtx *user, char direction,
 
     // --- Get read-only access to necessary field data ---
     Cmpnts ***ucont;
-    PetscReal ***nvert;
+    PetscReal ***cell_type;
     ierr = DMDAVecGetArrayRead(user->fda, user->lUcont, (const Cmpnts***)&ucont); CHKERRQ(ierr);
-    ierr = DMDAVecGetArrayRead(user->da, user->lNvert, (const PetscReal***)&nvert); CHKERRQ(ierr);
+    ierr = DMDAVecGetArrayRead(user->da, user->lCellType, (const PetscReal***)&cell_type); CHKERRQ(ierr);
 
     // --- Define local loop bounds ---
     PetscInt lo[3], hi[3];
@@ -1801,12 +1801,12 @@ static PetscErrorCode MeasureDrivenFluxes(UserCtx *user, char direction,
             if (info.xs == 0) { // Only the rank on the negative face contributes to boundary flux
                 i = 0;
                 for (k = lzs; k < lze; k++) for (j = lys; j < lye; j++) {
-                    if (CellIsFluid(nvert[k][j][i + 1])) localCurrentBoundaryFlux += ucont[k][j][i].x;
+                    if (CellIsFluid(cell_type[k][j][i + 1])) localCurrentBoundaryFlux += ucont[k][j][i].x;
                 }
             }
             for (i = info.xs; i < lxe; i++) {
                 for (k = lzs; k < lze; k++) for (j = lys; j < lye; j++) {
-                    if (CellIsFluid(nvert[k][j][i + 1])) localAveragePlanarVolumetricFluxTerm += ucont[k][j][i].x / (PetscReal)(info.mx - 1);
+                    if (CellIsFluid(cell_type[k][j][i + 1])) localAveragePlanarVolumetricFluxTerm += ucont[k][j][i].x / (PetscReal)(info.mx - 1);
                 }
             }
             break;
@@ -1814,12 +1814,12 @@ static PetscErrorCode MeasureDrivenFluxes(UserCtx *user, char direction,
             if (info.ys == 0) {
                 j = 0;
                 for (k = lzs; k < lze; k++) for (i = lxs; i < lxe; i++) {
-                    if (CellIsFluid(nvert[k][j + 1][i])) localCurrentBoundaryFlux += ucont[k][j][i].y;
+                    if (CellIsFluid(cell_type[k][j + 1][i])) localCurrentBoundaryFlux += ucont[k][j][i].y;
                 }
             }
             for (j = info.ys; j < lye; j++) {
                 for (k = lzs; k < lze; k++) for (i = lxs; i < lxe; i++) {
-                    if (CellIsFluid(nvert[k][j + 1][i])) localAveragePlanarVolumetricFluxTerm += ucont[k][j][i].y / (PetscReal)(info.my - 1);
+                    if (CellIsFluid(cell_type[k][j + 1][i])) localAveragePlanarVolumetricFluxTerm += ucont[k][j][i].y / (PetscReal)(info.my - 1);
                 }
             }
             break;
@@ -1827,12 +1827,12 @@ static PetscErrorCode MeasureDrivenFluxes(UserCtx *user, char direction,
             if (info.zs == 0) {
                 k = 0;
                 for (j = lys; j < lye; j++) for (i = lxs; i < lxe; i++) {
-                    if (CellIsFluid(nvert[k + 1][j][i])) localCurrentBoundaryFlux += ucont[k][j][i].z;
+                    if (CellIsFluid(cell_type[k + 1][j][i])) localCurrentBoundaryFlux += ucont[k][j][i].z;
                 }
             }
             for (k = info.zs; k < lze; k++) {
                 for (j = lys; j < lye; j++) for (i = lxs; i < lxe; i++) {
-                    if (CellIsFluid(nvert[k + 1][j][i])) localAveragePlanarVolumetricFluxTerm += ucont[k][j][i].z / (PetscReal)(info.mz - 1);
+                    if (CellIsFluid(cell_type[k + 1][j][i])) localAveragePlanarVolumetricFluxTerm += ucont[k][j][i].z / (PetscReal)(info.mz - 1);
                 }
             }
             break;
@@ -1843,7 +1843,7 @@ static PetscErrorCode MeasureDrivenFluxes(UserCtx *user, char direction,
 
     // --- Release array access as soon as possible ---
     ierr = DMDAVecRestoreArrayRead(user->fda, user->lUcont, (const Cmpnts***)&ucont); CHKERRQ(ierr);
-    ierr = DMDAVecRestoreArrayRead(user->da, user->lNvert, (const PetscReal***)&nvert); CHKERRQ(ierr);
+    ierr = DMDAVecRestoreArrayRead(user->da, user->lCellType, (const PetscReal***)&cell_type); CHKERRQ(ierr);
 
     // --- Perform global reductions to get the final flux values ---
     ierr = MPI_Allreduce(&localCurrentBoundaryFlux, boundaryFlux, 1, MPI_DOUBLE, MPI_SUM, PETSC_COMM_WORLD); CHKERRQ(ierr);
@@ -2121,14 +2121,14 @@ static PetscErrorCode Apply_PeriodicDrivenConstant(BoundaryCondition *self, BCCo
     // --- Get read/write access to necessary arrays ---
     DMDALocalInfo info = user->info;
     Cmpnts ***ucont, ***uch, ***csi, ***eta, ***zet;
-    PetscReal ***nvert;
+    PetscReal ***cell_type;
     
     ierr = DMDAVecGetArray(user->fda, user->Ucont, &ucont); CHKERRQ(ierr);
     ierr = DMDAVecGetArray(user->fda, user->Bcs.Uch, &uch); CHKERRQ(ierr);
     ierr = DMDAVecGetArrayRead(user->fda, user->lCsi, (const Cmpnts***)&csi); CHKERRQ(ierr);
     ierr = DMDAVecGetArrayRead(user->fda, user->lEta, (const Cmpnts***)&eta); CHKERRQ(ierr);
     ierr = DMDAVecGetArrayRead(user->fda, user->lZet, (const Cmpnts***)&zet); CHKERRQ(ierr);
-    ierr = DMDAVecGetArrayRead(user->da, user->lNvert, (const PetscReal***)&nvert); CHKERRQ(ierr);
+    ierr = DMDAVecGetArrayRead(user->da, user->lCellType, (const PetscReal***)&cell_type); CHKERRQ(ierr);
     
     PetscInt lo[3], hi[3];
     GetOwnedInteriorCellBounds(&info, lo, hi);
@@ -2138,10 +2138,10 @@ static PetscErrorCode Apply_PeriodicDrivenConstant(BoundaryCondition *self, BCCo
     switch (face_id) {
         case BC_FACE_NEG_X: case BC_FACE_POS_X: {
             PetscInt i_face = (face_id == BC_FACE_NEG_X) ? info.xs : info.mx - 2;
-            PetscInt i_nvert = (face_id == BC_FACE_NEG_X) ? info.xs + 1 : info.mx - 2;
+            PetscInt i_interior = (face_id == BC_FACE_NEG_X) ? info.xs + 1 : info.mx - 2;
 
             for (PetscInt k = lzs; k < lze; k++) for (PetscInt j = lys; j < lye; j++) {
-                if (CellIsFluid(nvert[k][j][i_nvert])) {
+                if (CellIsFluid(cell_type[k][j][i_interior])) {
                     PetscReal faceArea = sqrt(csi[k][j][i_face].x*csi[k][j][i_face].x + csi[k][j][i_face].y*csi[k][j][i_face].y + csi[k][j][i_face].z*csi[k][j][i_face].z);
                     PetscReal fluxTrim = user->simCtx->boundaryVelocityCorrection * faceArea;
                     if(data->enforceSeamFlux) ucont[k][j][i_face].x += fluxTrim;
@@ -2152,10 +2152,10 @@ static PetscErrorCode Apply_PeriodicDrivenConstant(BoundaryCondition *self, BCCo
         
         case BC_FACE_NEG_Y: case BC_FACE_POS_Y: {
             PetscInt j_face = (face_id == BC_FACE_NEG_Y) ? info.ys : info.my - 2;
-            PetscInt j_nvert = (face_id == BC_FACE_NEG_Y) ? info.ys + 1 : info.my - 2;
+            PetscInt j_interior = (face_id == BC_FACE_NEG_Y) ? info.ys + 1 : info.my - 2;
             
             for (PetscInt k = lzs; k < lze; k++) for (PetscInt i = lxs; i < lxe; i++) {
-                if (CellIsFluid(nvert[k][j_nvert][i])) {
+                if (CellIsFluid(cell_type[k][j_interior][i])) {
                     PetscReal faceArea = sqrt(eta[k][j_face][i].x*eta[k][j_face][i].x + eta[k][j_face][i].y*eta[k][j_face][i].y + eta[k][j_face][i].z*eta[k][j_face][i].z);
                     PetscReal fluxTrim = user->simCtx->boundaryVelocityCorrection * faceArea;
                     if(data->enforceSeamFlux) ucont[k][j_face][i].y += fluxTrim;
@@ -2166,10 +2166,10 @@ static PetscErrorCode Apply_PeriodicDrivenConstant(BoundaryCondition *self, BCCo
             
         case BC_FACE_NEG_Z: case BC_FACE_POS_Z: {
             PetscInt k_face = (face_id == BC_FACE_NEG_Z) ? info.zs : info.mz - 2;
-            PetscInt k_nvert = (face_id == BC_FACE_NEG_Z) ? info.zs + 1 : info.mz - 2;
+            PetscInt k_interior = (face_id == BC_FACE_NEG_Z) ? info.zs + 1 : info.mz - 2;
             
             for (PetscInt j = lys; j < lye; j++) for (PetscInt i = lxs; i < lxe; i++) {
-                if (CellIsFluid(nvert[k_nvert][j][i])) {
+                if (CellIsFluid(cell_type[k_interior][j][i])) {
                     PetscReal faceArea = sqrt(zet[k_face][j][i].x*zet[k_face][j][i].x + zet[k_face][j][i].y*zet[k_face][j][i].y + zet[k_face][j][i].z*zet[k_face][j][i].z);
                     PetscReal fluxTrim = user->simCtx->boundaryVelocityCorrection * faceArea;
                     if(data->enforceSeamFlux) ucont[k_face][j][i].z += fluxTrim;
@@ -2185,7 +2185,7 @@ static PetscErrorCode Apply_PeriodicDrivenConstant(BoundaryCondition *self, BCCo
     ierr = DMDAVecRestoreArrayRead(user->fda, user->lCsi, (const Cmpnts***)&csi); CHKERRQ(ierr);
     ierr = DMDAVecRestoreArrayRead(user->fda, user->lEta, (const Cmpnts***)&eta); CHKERRQ(ierr);
     ierr = DMDAVecRestoreArrayRead(user->fda, user->lZet, (const Cmpnts***)&zet); CHKERRQ(ierr);
-    ierr = DMDAVecRestoreArrayRead(user->da, user->lNvert, (const PetscReal***)&nvert); CHKERRQ(ierr);
+    ierr = DMDAVecRestoreArrayRead(user->da, user->lCellType, (const PetscReal***)&cell_type); CHKERRQ(ierr);
     
     PROFILE_HELPER_END;
     PetscFunctionReturn(0);

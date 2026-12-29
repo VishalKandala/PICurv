@@ -357,39 +357,39 @@ static PetscErrorCode TestPeriodicQuickStencilPreparation(void)
     SimCtx *simCtx = NULL;
     UserCtx *user = NULL;
     Cmpnts ***ucat = NULL;
-    PetscReal ***nvert = NULL;
+    PetscReal ***cell_type = NULL;
 
     PetscFunctionBeginUser;
     PetscCall(PicurvCreateMinimalContextsWithPeriodicity(&simCtx, &user, 6, 4, 4, PETSC_TRUE, PETSC_FALSE, PETSC_FALSE));
     MarkXPeriodic(user);
 
     PetscCall(DMDAVecGetArray(user->fda, user->Ucat, &ucat));
-    PetscCall(DMDAVecGetArray(user->da, user->Nvert, &nvert));
+    PetscCall(DMDAVecGetArray(user->da, user->CellType, &cell_type));
     for (PetscInt k = user->info.zs; k < user->info.zs + user->info.zm; k++) {
         for (PetscInt j = user->info.ys; j < user->info.ys + user->info.ym; j++) {
             for (PetscInt i = user->info.xs; i < user->info.xs + user->info.xm; i++) {
                 ucat[k][j][i] = (Cmpnts){100.0 + i, 200.0 + i, 300.0 + i};
-                nvert[k][j][i] = 400.0 + i;
+                cell_type[k][j][i] = 400.0 + i;
             }
         }
     }
-    PetscCall(DMDAVecRestoreArray(user->da, user->Nvert, &nvert));
+    PetscCall(DMDAVecRestoreArray(user->da, user->CellType, &cell_type));
     PetscCall(DMDAVecRestoreArray(user->fda, user->Ucat, &ucat));
     PetscCall(UpdateLocalGhosts(user, FIELD_ID_UCAT));
-    PetscCall(UpdateLocalGhosts(user, FIELD_ID_NVERT));
-    PetscCall(PreparePeriodicQuickStencilFields(user, user->lUcat, user->lNvert));
+    PetscCall(UpdateLocalGhosts(user, FIELD_ID_CELL_TYPE));
+    PetscCall(PreparePeriodicQuickStencilFields(user, user->lUcat, user->lCellType));
 
     PetscCall(DMDAVecGetArrayRead(user->fda, user->lUcat, &ucat));
-    PetscCall(DMDAVecGetArrayRead(user->da, user->lNvert, &nvert));
+    PetscCall(DMDAVecGetArrayRead(user->da, user->lCellType, &cell_type));
     PetscCall(PicurvAssertRealNear(100.0 + user->info.mx - 3, ucat[2][2][-1].x, 1.0e-12,
                                    "QUICK Ucat negative outer ghost"));
     PetscCall(PicurvAssertRealNear(102.0, ucat[2][2][user->info.mx].x, 1.0e-12,
                                    "QUICK Ucat positive outer ghost"));
-    PetscCall(PicurvAssertRealNear(400.0 + user->info.mx - 3, nvert[2][2][-1], 1.0e-12,
-                                   "QUICK Nvert negative outer ghost"));
-    PetscCall(PicurvAssertRealNear(402.0, nvert[2][2][user->info.mx], 1.0e-12,
-                                   "QUICK Nvert positive outer ghost"));
-    PetscCall(DMDAVecRestoreArrayRead(user->da, user->lNvert, &nvert));
+    PetscCall(PicurvAssertRealNear(400.0 + user->info.mx - 3, cell_type[2][2][-1], 1.0e-12,
+                                   "QUICK CellType negative outer ghost"));
+    PetscCall(PicurvAssertRealNear(402.0, cell_type[2][2][user->info.mx], 1.0e-12,
+                                   "QUICK CellType positive outer ghost"));
+    PetscCall(DMDAVecRestoreArrayRead(user->da, user->lCellType, &cell_type));
     PetscCall(DMDAVecRestoreArrayRead(user->fda, user->lUcat, &ucat));
 
     PetscCall(PicurvDestroyMinimalContexts(&simCtx, &user));
@@ -471,7 +471,7 @@ static PetscErrorCode TestSynchronizePeriodicCellFieldsCopiesMixedAxes(void)
     PetscReal ***diffusivity = NULL;
     Cmpnts ***ucat = NULL;
     PetscInt mx, my;
-    const FieldId fields[] = {FIELD_ID_UCAT, FIELD_ID_P, FIELD_ID_PHI, FIELD_ID_NVERT, FIELD_ID_NU_T, FIELD_ID_CS, FIELD_ID_DIFFUSIVITY};
+    const FieldId fields[] = {FIELD_ID_UCAT, FIELD_ID_P, FIELD_ID_PHI, FIELD_ID_CELL_TYPE, FIELD_ID_NU_T, FIELD_ID_CS, FIELD_ID_DIFFUSIVITY};
 
     PetscFunctionBeginUser;
     PetscCall(PicurvCreateMinimalContextsWithPeriodicity(&simCtx, &user, 4, 4, 4, PETSC_TRUE, PETSC_TRUE, PETSC_FALSE));
@@ -485,7 +485,7 @@ static PetscErrorCode TestSynchronizePeriodicCellFieldsCopiesMixedAxes(void)
     PetscCall(DMCreateGlobalVector(user->da, &user->CS));
     PetscCall(DMCreateLocalVector(user->da, &user->lCs));
     PetscCall(VecSet(user->Phi, 3.0));
-    PetscCall(VecSet(user->Nvert, 4.0));
+    PetscCall(VecSet(user->CellType, 4.0));
 
     PetscCall(DMDAVecGetArray(user->da, user->P, &p));
     PetscCall(DMDAVecGetArray(user->da, user->CS, &cs));

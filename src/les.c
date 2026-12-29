@@ -675,7 +675,7 @@ PetscErrorCode ComputeSmagorinskyConstant(UserCtx *user)
 
     Cmpnts    ***ucat = NULL, ***strain_diag = NULL, ***strain_off = NULL;
     Cmpnts    ***csi = NULL, ***eta = NULL, ***zet = NULL;
-    PetscReal ***strain_abs = NULL, ***nvert = NULL, ***aj = NULL;
+    PetscReal ***strain_abs = NULL, ***cell_type = NULL, ***aj = NULL;
     PetscReal ***lm = NULL, ***mm = NULL, ***csq = NULL, ***cs_out = NULL;
 
     LESDiagnosticsState diagnostics = {0.0, 0.0, 0.0, 0.0, 0.0, PETSC_TRUE};
@@ -719,10 +719,10 @@ PetscErrorCode ComputeSmagorinskyConstant(UserCtx *user)
 
     PetscCall(VecDuplicate(user->lUcat, &lStrainDiag));
     PetscCall(VecDuplicate(user->lUcat, &lStrainOff));
-    PetscCall(VecDuplicate(user->lNvert, &lStrainAbs));
-    PetscCall(VecDuplicate(user->lNvert, &lLM));
-    PetscCall(VecDuplicate(user->lNvert, &lMM));
-    PetscCall(VecDuplicate(user->lNvert, &lCsq));
+    PetscCall(VecDuplicate(user->lCellType, &lStrainAbs));
+    PetscCall(VecDuplicate(user->lCellType, &lLM));
+    PetscCall(VecDuplicate(user->lCellType, &lMM));
+    PetscCall(VecDuplicate(user->lCellType, &lCsq));
     PetscCall(VecSet(lStrainDiag, 0.0));
     PetscCall(VecSet(lStrainOff, 0.0));
     PetscCall(VecSet(lStrainAbs, 0.0));
@@ -732,7 +732,7 @@ PetscErrorCode ComputeSmagorinskyConstant(UserCtx *user)
     /* Beside a modelled wall the first interior cell lies in an unresolved wall layer whose
        wall flux is the model's stress, so it is kept out of the contraction sums. */
     if (simCtx->wallfunction) {
-        PetscCall(VecDuplicate(user->lNvert, &lWallMask));
+        PetscCall(VecDuplicate(user->lCellType, &lWallMask));
         PetscCall(BuildWallModelExclusionMask(user, lWallMask));
     }
 
@@ -747,7 +747,7 @@ PetscErrorCode ComputeSmagorinskyConstant(UserCtx *user)
     PetscCall(DMDAVecGetArrayRead(fda, user->lCsi, &csi));
     PetscCall(DMDAVecGetArrayRead(fda, user->lEta, &eta));
     PetscCall(DMDAVecGetArrayRead(fda, user->lZet, &zet));
-    PetscCall(DMDAVecGetArrayRead(da, user->lNvert, &nvert));
+    PetscCall(DMDAVecGetArrayRead(da, user->lCellType, &cell_type));
     PetscCall(DMDAVecGetArrayRead(da, user->lAj, &aj));
     PetscCall(DMDAVecGetArray(da, lLM, &lm));
     PetscCall(DMDAVecGetArray(da, lMM, &mm));
@@ -764,7 +764,7 @@ PetscErrorCode ComputeSmagorinskyConstant(UserCtx *user)
         SymTensor leonard, model;
         PetscReal strain_abs_filtered, delta, volume;
 
-        if (!SpatialTargetPlanMaskAllows(&plan, nvert[k][j][i])) {
+        if (!SpatialTargetPlanMaskAllows(&plan, cell_type[k][j][i])) {
             lm[k][j][i] = 0.0;
             mm[k][j][i] = 0.0;
             continue;
@@ -846,7 +846,7 @@ PetscErrorCode ComputeSmagorinskyConstant(UserCtx *user)
         PetscBool limited = PETSC_FALSE;
         PetscReal weight, raw;
 
-        if (!SpatialTargetPlanMaskAllows(&plan, nvert[k][j][i])) {
+        if (!SpatialTargetPlanMaskAllows(&plan, cell_type[k][j][i])) {
             cs_out[k][j][i] = 0.0;
             continue;
         }
@@ -872,7 +872,7 @@ PetscErrorCode ComputeSmagorinskyConstant(UserCtx *user)
     PetscCall(DMDAVecRestoreArrayRead(fda, user->lCsi, &csi));
     PetscCall(DMDAVecRestoreArrayRead(fda, user->lEta, &eta));
     PetscCall(DMDAVecRestoreArrayRead(fda, user->lZet, &zet));
-    PetscCall(DMDAVecRestoreArrayRead(da, user->lNvert, &nvert));
+    PetscCall(DMDAVecRestoreArrayRead(da, user->lCellType, &cell_type));
     PetscCall(DMDAVecRestoreArrayRead(da, user->lAj, &aj));
 
     PetscCall(VecDestroy(&lStrainDiag));
@@ -910,7 +910,7 @@ PetscErrorCode ComputeEddyViscosityLES(UserCtx *user)
     const PetscReal  prescribed_coefficient = config->constant_cs * config->constant_cs;
 
     Cmpnts    ***ucat = NULL, ***csi = NULL, ***eta = NULL, ***zet = NULL;
-    PetscReal ***coefficient = NULL, ***nu_t = NULL, ***nvert = NULL, ***aj = NULL;
+    PetscReal ***coefficient = NULL, ***nu_t = NULL, ***cell_type = NULL, ***aj = NULL;
 
     PetscFunctionBeginUser;
     PROFILE_FUNCTION_BEGIN;
@@ -922,7 +922,7 @@ PetscErrorCode ComputeEddyViscosityLES(UserCtx *user)
     PetscCall(DMDAVecGetArrayRead(fda, user->lEta, &eta));
     PetscCall(DMDAVecGetArrayRead(fda, user->lZet, &zet));
     PetscCall(DMDAVecGetArray(da, user->Nu_t, &nu_t));
-    PetscCall(DMDAVecGetArrayRead(da, user->lNvert, &nvert));
+    PetscCall(DMDAVecGetArrayRead(da, user->lCellType, &cell_type));
     PetscCall(DMDAVecGetArrayRead(da, user->lAj, &aj));
     if (coefficient_is_field) PetscCall(DMDAVecGetArrayRead(da, user->lCs, &coefficient));
 
@@ -932,7 +932,7 @@ PetscErrorCode ComputeEddyViscosityLES(UserCtx *user)
         Cmpnts    dudx, dvdx, dwdx;
         PetscReal strain_magnitude, delta, model_coefficient;
 
-        if (!SpatialTargetPlanMaskAllows(&plan, nvert[k][j][i])) {
+        if (!SpatialTargetPlanMaskAllows(&plan, cell_type[k][j][i])) {
             nu_t[k][j][i] = 0.0;
             continue;
         }
@@ -967,7 +967,7 @@ PetscErrorCode ComputeEddyViscosityLES(UserCtx *user)
     PetscCall(DMDAVecRestoreArrayRead(fda, user->lEta, &eta));
     PetscCall(DMDAVecRestoreArrayRead(fda, user->lZet, &zet));
     PetscCall(DMDAVecRestoreArray(da, user->Nu_t, &nu_t));
-    PetscCall(DMDAVecRestoreArrayRead(da, user->lNvert, &nvert));
+    PetscCall(DMDAVecRestoreArrayRead(da, user->lCellType, &cell_type));
     PetscCall(DMDAVecRestoreArrayRead(da, user->lAj, &aj));
 
     {
@@ -1012,7 +1012,7 @@ PetscErrorCode LogLESDiagnostics(UserCtx *user)
     PetscReal contraction[2], global_contraction[2];
 
     Cmpnts    ***ucat = NULL, ***csi = NULL, ***eta = NULL, ***zet = NULL;
-    PetscReal ***coefficient = NULL, ***nu_t = NULL, ***nvert = NULL, ***aj = NULL;
+    PetscReal ***coefficient = NULL, ***nu_t = NULL, ***cell_type = NULL, ***aj = NULL;
 
     PetscFunctionBeginUser;
     PROFILE_FUNCTION_BEGIN;
@@ -1029,7 +1029,7 @@ PetscErrorCode LogLESDiagnostics(UserCtx *user)
     PetscCall(DMDAVecGetArrayRead(fda, user->lEta, &eta));
     PetscCall(DMDAVecGetArrayRead(fda, user->lZet, &zet));
     PetscCall(DMDAVecGetArrayRead(da, user->lNu_t, &nu_t));
-    PetscCall(DMDAVecGetArrayRead(da, user->lNvert, &nvert));
+    PetscCall(DMDAVecGetArrayRead(da, user->lCellType, &cell_type));
     PetscCall(DMDAVecGetArrayRead(da, user->lAj, &aj));
     if (dynamic) PetscCall(DMDAVecGetArrayRead(da, user->lCs, &coefficient));
 
@@ -1039,7 +1039,7 @@ PetscErrorCode LogLESDiagnostics(UserCtx *user)
         Cmpnts    dudx, dvdx, dwdx;
         PetscReal strain_magnitude, delta, weight, value;
 
-        if (!SpatialTargetPlanMaskAllows(&plan, nvert[k][j][i])) continue;
+        if (!SpatialTargetPlanMaskAllows(&plan, cell_type[k][j][i])) continue;
 
         weight = 1.0 / aj[k][j][i];
         value  = dynamic ? coefficient[k][j][i]
@@ -1068,7 +1068,7 @@ PetscErrorCode LogLESDiagnostics(UserCtx *user)
     PetscCall(DMDAVecRestoreArrayRead(fda, user->lEta, &eta));
     PetscCall(DMDAVecRestoreArrayRead(fda, user->lZet, &zet));
     PetscCall(DMDAVecRestoreArrayRead(da, user->lNu_t, &nu_t));
-    PetscCall(DMDAVecRestoreArrayRead(da, user->lNvert, &nvert));
+    PetscCall(DMDAVecRestoreArrayRead(da, user->lCellType, &cell_type));
     PetscCall(DMDAVecRestoreArrayRead(da, user->lAj, &aj));
 
     local_sum[5] = user->les_diagnostics.valid ? user->les_diagnostics.backscatter_volume : 0.0;

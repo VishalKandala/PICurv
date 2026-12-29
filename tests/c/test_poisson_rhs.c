@@ -62,12 +62,12 @@ static PetscErrorCode TestPoissonRHSZeroDivergence(void)
 
     simCtx->dt = 0.5;
     PetscCall(VecSet(user->Ucont, 0.0));
-    PetscCall(VecSet(user->Nvert, 0.0));
+    PetscCall(VecSet(user->CellType, 0.0));
     PetscCall(VecSet(user->Aj, 1.0));
     PetscCall(DMGlobalToLocalBegin(user->fda, user->Ucont, INSERT_VALUES, user->lUcont));
     PetscCall(DMGlobalToLocalEnd(user->fda, user->Ucont, INSERT_VALUES, user->lUcont));
-    PetscCall(DMGlobalToLocalBegin(user->da, user->Nvert, INSERT_VALUES, user->lNvert));
-    PetscCall(DMGlobalToLocalEnd(user->da, user->Nvert, INSERT_VALUES, user->lNvert));
+    PetscCall(DMGlobalToLocalBegin(user->da, user->CellType, INSERT_VALUES, user->lCellType));
+    PetscCall(DMGlobalToLocalEnd(user->da, user->CellType, INSERT_VALUES, user->lCellType));
     PetscCall(DMGlobalToLocalBegin(user->da, user->Aj, INSERT_VALUES, user->lAj));
     PetscCall(DMGlobalToLocalEnd(user->da, user->Aj, INSERT_VALUES, user->lAj));
 
@@ -109,9 +109,9 @@ static PetscErrorCode TestComputeBodyForcesDispatcher(void)
     simCtx->dt = 1.0;
     simCtx->forceScalingFactor = 1.0;
     simCtx->drivingForceMagnitude = 0.0;
-    PetscCall(VecSet(user->Nvert, 0.0));
-    PetscCall(DMGlobalToLocalBegin(user->da, user->Nvert, INSERT_VALUES, user->lNvert));
-    PetscCall(DMGlobalToLocalEnd(user->da, user->Nvert, INSERT_VALUES, user->lNvert));
+    PetscCall(VecSet(user->CellType, 0.0));
+    PetscCall(DMGlobalToLocalBegin(user->da, user->CellType, INSERT_VALUES, user->lCellType));
+    PetscCall(DMGlobalToLocalEnd(user->da, user->CellType, INSERT_VALUES, user->lCellType));
     PetscCall(DMDAVecGetArray(user->fda, user->lCsi, &l_csi));
     PetscCall(DMDAVecGetArray(user->fda, user->lEta, &l_eta));
     PetscCall(DMDAVecGetArray(user->fda, user->lZet, &l_zet));
@@ -560,13 +560,13 @@ static PetscErrorCode TestComputeRHSZeroFieldNoForcing(void)
     PetscCall(PicurvCreateMinimalContexts(&simCtx, &user, 6, 6, 6));
     PetscCall(VecSet(user->Ucont, 0.0));
     PetscCall(VecSet(user->Ucat, 0.0));
-    PetscCall(VecSet(user->Nvert, 0.0));
+    PetscCall(VecSet(user->CellType, 0.0));
     PetscCall(DMGlobalToLocalBegin(user->fda, user->Ucont, INSERT_VALUES, user->lUcont));
     PetscCall(DMGlobalToLocalEnd(user->fda, user->Ucont, INSERT_VALUES, user->lUcont));
     PetscCall(DMGlobalToLocalBegin(user->fda, user->Ucat, INSERT_VALUES, user->lUcat));
     PetscCall(DMGlobalToLocalEnd(user->fda, user->Ucat, INSERT_VALUES, user->lUcat));
-    PetscCall(DMGlobalToLocalBegin(user->da, user->Nvert, INSERT_VALUES, user->lNvert));
-    PetscCall(DMGlobalToLocalEnd(user->da, user->Nvert, INSERT_VALUES, user->lNvert));
+    PetscCall(DMGlobalToLocalBegin(user->da, user->CellType, INSERT_VALUES, user->lCellType));
+    PetscCall(DMGlobalToLocalEnd(user->da, user->CellType, INSERT_VALUES, user->lCellType));
 
     PetscCall(ComputeRHS(user, user->Rhs));
     PetscCall(PicurvAssertVecConstant(user->Rhs, 0.0, 1.0e-12, "ComputeRHS should remain zero without forcing on a quiescent field"));
@@ -692,9 +692,9 @@ static PetscErrorCode TestAssemblePoissonOperatorPopulatesRows(void)
 
     PetscFunctionBeginUser;
     PetscCall(PicurvCreateMinimalContexts(&simCtx, &user, 4, 4, 4));
-    PetscCall(VecSet(user->Nvert, 0.0));
-    PetscCall(DMGlobalToLocalBegin(user->da, user->Nvert, INSERT_VALUES, user->lNvert));
-    PetscCall(DMGlobalToLocalEnd(user->da, user->Nvert, INSERT_VALUES, user->lNvert));
+    PetscCall(VecSet(user->CellType, 0.0));
+    PetscCall(DMGlobalToLocalBegin(user->da, user->CellType, INSERT_VALUES, user->lCellType));
+    PetscCall(DMGlobalToLocalEnd(user->da, user->CellType, INSERT_VALUES, user->lCellType));
 
     PetscCall(AssemblePoissonOperator(user));
     PetscCall(PicurvAssertBool((PetscBool)(user->A != NULL), "AssemblePoissonOperator should allocate the Poisson operator"));
@@ -759,7 +759,7 @@ static PetscErrorCode TestOperatorAndProjectionShareOneFaceGradient(void)
     UserCtx           *user = NULL;
     Vec                B = NULL, APhi = NULL;
     PetscRandom        rnd;
-    PetscReal       ***nvert;
+    PetscReal       ***cell_type;
     const PetscReal ***b, ***aphi;
     PetscReal          worst = 0.0;
 
@@ -769,14 +769,14 @@ static PetscErrorCode TestOperatorAndProjectionShareOneFaceGradient(void)
     simCtx->dt = 0.3;
     PetscCall(RandomizeMinimalFaceMetrics(user));
 
-    PetscCall(VecSet(user->Nvert, 0.0));
-    PetscCall(DMDAVecGetArray(user->da, user->Nvert, &nvert));
+    PetscCall(VecSet(user->CellType, 0.0));
+    PetscCall(DMDAVecGetArray(user->da, user->CellType, &cell_type));
     if (user->info.xs <= 3 && 3 < user->info.xs + user->info.xm &&
         user->info.ys <= 3 && 3 < user->info.ys + user->info.ym &&
-        user->info.zs <= 3 && 3 < user->info.zs + user->info.zm) nvert[3][3][3] = 1.0;
-    PetscCall(DMDAVecRestoreArray(user->da, user->Nvert, &nvert));
-    PetscCall(DMGlobalToLocalBegin(user->da, user->Nvert, INSERT_VALUES, user->lNvert));
-    PetscCall(DMGlobalToLocalEnd(user->da, user->Nvert, INSERT_VALUES, user->lNvert));
+        user->info.zs <= 3 && 3 < user->info.zs + user->info.zm) cell_type[3][3][3] = 1.0;
+    PetscCall(DMDAVecRestoreArray(user->da, user->CellType, &cell_type));
+    PetscCall(DMGlobalToLocalBegin(user->da, user->CellType, INSERT_VALUES, user->lCellType));
+    PetscCall(DMGlobalToLocalEnd(user->da, user->CellType, INSERT_VALUES, user->lCellType));
 
     PetscCall(PetscRandomCreate(PETSC_COMM_WORLD, &rnd));
     PetscCall(PetscRandomSetSeed(rnd, 7));
@@ -798,16 +798,16 @@ static PetscErrorCode TestOperatorAndProjectionShareOneFaceGradient(void)
 
     PetscCall(DMDAVecGetArrayRead(user->da, B, &b));
     PetscCall(DMDAVecGetArrayRead(user->da, APhi, &aphi));
-    PetscCall(DMDAVecGetArray(user->da, user->Nvert, &nvert));
+    PetscCall(DMDAVecGetArray(user->da, user->CellType, &cell_type));
     for (PetscInt k = PetscMax(user->info.zs, 1); k < PetscMin(user->info.zs + user->info.zm, user->info.mz - 1); k++) {
         for (PetscInt j = PetscMax(user->info.ys, 1); j < PetscMin(user->info.ys + user->info.ym, user->info.my - 1); j++) {
             for (PetscInt i = PetscMax(user->info.xs, 1); i < PetscMin(user->info.xs + user->info.xm, user->info.mx - 1); i++) {
-                if (!CellIsFluid(nvert[k][j][i])) continue;
+                if (!CellIsFluid(cell_type[k][j][i])) continue;
                 worst = PetscMax(worst, PetscAbsReal(b[k][j][i] + aphi[k][j][i]) / (1.0 + PetscAbsReal(aphi[k][j][i])));
             }
         }
     }
-    PetscCall(DMDAVecRestoreArray(user->da, user->Nvert, &nvert));
+    PetscCall(DMDAVecRestoreArray(user->da, user->CellType, &cell_type));
     PetscCall(DMDAVecRestoreArrayRead(user->da, APhi, &aphi));
     PetscCall(DMDAVecRestoreArrayRead(user->da, B, &b));
     PetscCall(PicurvAssertRealNear(0.0, worst, 1.0e-12,
@@ -831,13 +831,13 @@ static PetscErrorCode TestProjectionZeroPhiLeavesVelocityUnchanged(void)
     PetscCall(PicurvCreateMinimalContexts(&simCtx, &user, 6, 6, 6));
     PetscCall(VecSet(user->Ucont, 0.0));
     PetscCall(VecSet(user->Phi, 0.0));
-    PetscCall(VecSet(user->Nvert, 0.0));
+    PetscCall(VecSet(user->CellType, 0.0));
     PetscCall(DMGlobalToLocalBegin(user->fda, user->Ucont, INSERT_VALUES, user->lUcont));
     PetscCall(DMGlobalToLocalEnd(user->fda, user->Ucont, INSERT_VALUES, user->lUcont));
     PetscCall(DMGlobalToLocalBegin(user->da, user->Phi, INSERT_VALUES, user->lPhi));
     PetscCall(DMGlobalToLocalEnd(user->da, user->Phi, INSERT_VALUES, user->lPhi));
-    PetscCall(DMGlobalToLocalBegin(user->da, user->Nvert, INSERT_VALUES, user->lNvert));
-    PetscCall(DMGlobalToLocalEnd(user->da, user->Nvert, INSERT_VALUES, user->lNvert));
+    PetscCall(DMGlobalToLocalBegin(user->da, user->CellType, INSERT_VALUES, user->lCellType));
+    PetscCall(DMGlobalToLocalEnd(user->da, user->CellType, INSERT_VALUES, user->lCellType));
 
     PetscCall(ProjectVelocity(user));
     PetscCall(PicurvAssertVecConstant(user->Ucont, 0.0, 1.0e-12, "ProjectVelocity should leave a zero-velocity field unchanged when Phi is zero"));
@@ -859,7 +859,7 @@ static PetscErrorCode TestProjectionLinearPhiCorrectsVelocity(void)
     PetscCall(PicurvCreateMinimalContexts(&simCtx, &user, 6, 6, 6));
     simCtx->dt = COEF_TIME_ACCURACY;
     PetscCall(VecSet(user->Ucont, 0.0));
-    PetscCall(VecSet(user->Nvert, 0.0));
+    PetscCall(VecSet(user->CellType, 0.0));
     PetscCall(DMDAVecGetArray(user->da, user->Phi, &phi));
     for (PetscInt k = user->info.zs; k < user->info.zs + user->info.zm; ++k) {
         for (PetscInt j = user->info.ys; j < user->info.ys + user->info.ym; ++j) {
@@ -873,8 +873,8 @@ static PetscErrorCode TestProjectionLinearPhiCorrectsVelocity(void)
     PetscCall(DMGlobalToLocalEnd(user->fda, user->Ucont, INSERT_VALUES, user->lUcont));
     PetscCall(DMGlobalToLocalBegin(user->da, user->Phi, INSERT_VALUES, user->lPhi));
     PetscCall(DMGlobalToLocalEnd(user->da, user->Phi, INSERT_VALUES, user->lPhi));
-    PetscCall(DMGlobalToLocalBegin(user->da, user->Nvert, INSERT_VALUES, user->lNvert));
-    PetscCall(DMGlobalToLocalEnd(user->da, user->Nvert, INSERT_VALUES, user->lNvert));
+    PetscCall(DMGlobalToLocalBegin(user->da, user->CellType, INSERT_VALUES, user->lCellType));
+    PetscCall(DMGlobalToLocalEnd(user->da, user->CellType, INSERT_VALUES, user->lCellType));
 
     PetscCall(ProjectVelocity(user));
 

@@ -159,7 +159,7 @@ static PetscErrorCode TestKnownAccumulationAcrossField(void)
 
     PetscFunctionBeginUser;
     PetscCall(PicurvCreateMinimalContexts(&simCtx, &user, ACC_N, ACC_N, ACC_N));
-    PetscCall(VecSet(user->Nvert, 0.0));
+    PetscCall(VecSet(user->CellType, 0.0));
     PetscCall(PicurvWindowStorageCreate(user, &d, &storage));
 
     for (PetscInt s = 0; s < 3; ++s) {
@@ -214,12 +214,12 @@ static PetscErrorCode TestValidFractionRange(void)
     UserCtx *user = NULL;
     PicurvWindowStorage storage;
     PicurvWindowDefinition d = AccDefinition(PETSC_FALSE);
-    PetscReal ***nvert = NULL;
+    PetscReal ***cell_type = NULL;
     PetscReal lowest = 0.0, highest = 0.0;
 
     PetscFunctionBeginUser;
     PetscCall(PicurvCreateMinimalContexts(&simCtx, &user, ACC_N, ACC_N, ACC_N));
-    PetscCall(VecSet(user->Nvert, 0.0));
+    PetscCall(VecSet(user->CellType, 0.0));
     PetscCall(PicurvWindowStorageCreate(user, &d, &storage));
     PetscCall(SetUniform(user, 1.0, 2.0, 3.0, 7.0));
 
@@ -236,9 +236,9 @@ static PetscErrorCode TestValidFractionRange(void)
     PetscCall(PicurvAssertRealNear(1.0, highest, 1.0e-12, "a clear domain has no over-counted point"));
 
     /* Blank one interior cell and take a third state: that point now trails. */
-    PetscCall(DMDAVecGetArray(user->da, user->Nvert, &nvert));
-    nvert[3][3][3] = 1.0;
-    PetscCall(DMDAVecRestoreArray(user->da, user->Nvert, &nvert));
+    PetscCall(DMDAVecGetArray(user->da, user->CellType, &cell_type));
+    cell_type[3][3][3] = 1.0;
+    PetscCall(DMDAVecRestoreArray(user->da, user->CellType, &cell_type));
     PetscCall(PicurvWindowAccumulate(user, &d, &storage, 1.0));
     PetscCall(PicurvWindowValidFractionRange(user, &d, &storage, 3, &lowest, &highest));
     PetscCall(PicurvAssertRealNear(2.0 / 3.0, lowest, 1.0e-12,
@@ -259,15 +259,15 @@ static PetscErrorCode TestValidFractionDetectsNeverValidPoint(void)
     UserCtx *user = NULL;
     PicurvWindowStorage storage;
     PicurvWindowDefinition d = AccDefinition(PETSC_FALSE);
-    PetscReal ***nvert = NULL;
+    PetscReal ***cell_type = NULL;
     PetscReal lowest = 1.0, highest = 0.0;
 
     PetscFunctionBeginUser;
     PetscCall(PicurvCreateMinimalContexts(&simCtx, &user, ACC_N, ACC_N, ACC_N));
-    PetscCall(VecSet(user->Nvert, 0.0));
-    PetscCall(DMDAVecGetArray(user->da, user->Nvert, &nvert));
-    nvert[3][3][3] = 1.0;
-    PetscCall(DMDAVecRestoreArray(user->da, user->Nvert, &nvert));
+    PetscCall(VecSet(user->CellType, 0.0));
+    PetscCall(DMDAVecGetArray(user->da, user->CellType, &cell_type));
+    cell_type[3][3][3] = 1.0;
+    PetscCall(DMDAVecRestoreArray(user->da, user->CellType, &cell_type));
 
     PetscCall(PicurvWindowStorageCreate(user, &d, &storage));
     PetscCall(SetUniform(user, 1.0, 2.0, 3.0, 7.0));
@@ -307,7 +307,7 @@ static PetscErrorCode TestCovarianceAccumulation(void)
     d.covariances[0].second = FIELD_ID_P;
 
     PetscCall(PicurvCreateMinimalContexts(&simCtx, &user, ACC_N, ACC_N, ACC_N));
-    PetscCall(VecSet(user->Nvert, 0.0));
+    PetscCall(VecSet(user->CellType, 0.0));
     PetscCall(PicurvWindowStorageCreate(user, &d, &storage));
     {
         PetscInt bs = 0;
@@ -357,7 +357,7 @@ static PetscErrorCode TestScalarSelfCovarianceMatchesSecondMoment(void)
     d.covariances[0].second = FIELD_ID_P;
 
     PetscCall(PicurvCreateMinimalContexts(&simCtx, &user, ACC_N, ACC_N, ACC_N));
-    PetscCall(VecSet(user->Nvert, 0.0));
+    PetscCall(VecSet(user->CellType, 0.0));
     PetscCall(PicurvWindowStorageCreate(user, &d, &storage));
 
     for (PetscInt s = 0; s < 3; ++s) {
@@ -386,14 +386,14 @@ static PetscErrorCode TestCovarianceRequiresFieldMembership(void)
     PetscErrorCode bad = 0;
 
     PetscFunctionBeginUser;
-    /* Nvert is catalogued but is not in the window's field list, so no running mean
+    /* CellType is catalogued but is not in the window's field list, so no running mean
      * exists for it and the co-moment update has nothing to center against. */
     d.covariance_count = 1;
-    d.covariances[0].first = FIELD_ID_NVERT;
+    d.covariances[0].first = FIELD_ID_CELL_TYPE;
     d.covariances[0].second = FIELD_ID_P;
 
     PetscCall(PicurvCreateMinimalContexts(&simCtx, &user, ACC_N, ACC_N, ACC_N));
-    PetscCall(VecSet(user->Nvert, 0.0));
+    PetscCall(VecSet(user->CellType, 0.0));
     PetscCall(PicurvWindowStorageCreate(user, &d, &storage));
     PetscCall(SetUniform(user, 1.0, 2.0, 3.0, 4.0));
 
@@ -434,7 +434,7 @@ static PetscErrorCode TestDerivedQuantities(void)
     d.covariances[0].second = FIELD_ID_P;
 
     PetscCall(PicurvCreateMinimalContexts(&simCtx, &user, ACC_N, ACC_N, ACC_N));
-    PetscCall(VecSet(user->Nvert, 0.0));
+    PetscCall(VecSet(user->CellType, 0.0));
     PetscCall(PicurvWindowStorageCreate(user, &d, &storage));
     for (PetscInt s = 0; s < 3; ++s) {
         PetscCall(SetUniform(user, series[s][0], series[s][1], series[s][2], scalars[s]));
@@ -492,11 +492,11 @@ static PetscErrorCode TestDerivedQuantities(void)
     /* An unsampled point is left at zero rather than divided by a zero weight. */
     {
         PicurvDerivedField field;
-        PetscReal ***nvert = NULL;
+        PetscReal ***cell_type = NULL;
 
-        PetscCall(DMDAVecGetArray(user->da, user->Nvert, &nvert));
-        nvert[3][3][3] = 1.0;
-        PetscCall(DMDAVecRestoreArray(user->da, user->Nvert, &nvert));
+        PetscCall(DMDAVecGetArray(user->da, user->CellType, &cell_type));
+        cell_type[3][3][3] = 1.0;
+        PetscCall(DMDAVecRestoreArray(user->da, user->CellType, &cell_type));
         PetscCall(PicurvWindowStorageDestroy(&storage));
         PetscCall(PicurvWindowStorageCreate(user, &d, &storage));
         PetscCall(SetUniform(user, 1.0, 2.0, 3.0, 4.0));
@@ -587,7 +587,7 @@ static PetscErrorCode TestSpatialMeanExcludesUnsampledPoints(void)
     PicurvWindowStorage storage;
     PicurvWindowDefinition d = AccDefinition(PETSC_FALSE);
     SpatialTargetPlan plan;
-    PetscReal ***nvert = NULL;
+    PetscReal ***cell_type = NULL;
     PetscReal mean = 0.0;
     PetscReal whole_vector_mean = 0.0;
     PetscReal sum = 0.0;
@@ -596,7 +596,7 @@ static PetscErrorCode TestSpatialMeanExcludesUnsampledPoints(void)
 
     PetscFunctionBeginUser;
     PetscCall(PicurvCreateMinimalContexts(&simCtx, &user, ACC_N, ACC_N, ACC_N));
-    PetscCall(VecSet(user->Nvert, 0.0));
+    PetscCall(VecSet(user->CellType, 0.0));
     PetscCall(PicurvWindowStorageCreate(user, &d, &storage));
     PetscCall(SetUniform(user, 1.0, 2.0, 3.0, 4.0));
     PetscCall(PicurvWindowAccumulate(user, &d, &storage, 1.0));
@@ -632,9 +632,9 @@ static PetscErrorCode TestSpatialMeanExcludesUnsampledPoints(void)
 
     /* Blanking a point removes it from both the sum and the count, so a uniform
      * field still averages to its own value rather than being diluted. */
-    PetscCall(DMDAVecGetArray(user->da, user->Nvert, &nvert));
-    nvert[3][3][3] = 1.0;
-    PetscCall(DMDAVecRestoreArray(user->da, user->Nvert, &nvert));
+    PetscCall(DMDAVecGetArray(user->da, user->CellType, &cell_type));
+    cell_type[3][3][3] = 1.0;
+    PetscCall(DMDAVecRestoreArray(user->da, user->CellType, &cell_type));
     PetscCall(PicurvWindowStorageDestroy(&storage));
     PetscCall(PicurvWindowStorageCreate(user, &d, &storage));
     PetscCall(PicurvWindowAccumulate(user, &d, &storage, 1.0));
@@ -733,7 +733,7 @@ static PetscErrorCode TestWeightedAccumulation(void)
 
     PetscFunctionBeginUser;
     PetscCall(PicurvCreateMinimalContexts(&simCtx, &user, ACC_N, ACC_N, ACC_N));
-    PetscCall(VecSet(user->Nvert, 0.0));
+    PetscCall(VecSet(user->CellType, 0.0));
     PetscCall(PicurvWindowStorageCreate(user, &d, &storage));
 
     /* P = 1 with weight 1, then P = 3 with weight 3: mean 2.5, M2 = 3. */
@@ -763,16 +763,16 @@ static PetscErrorCode TestMaskedPointsAreExcluded(void)
     UserCtx *user = NULL;
     PicurvWindowStorage storage;
     PicurvWindowDefinition d = AccDefinition(PETSC_FALSE);
-    PetscReal ***nvert = NULL;
+    PetscReal ***cell_type = NULL;
     PetscReal value = 0.0;
 
     PetscFunctionBeginUser;
     PetscCall(PicurvCreateMinimalContexts(&simCtx, &user, ACC_N, ACC_N, ACC_N));
-    PetscCall(VecSet(user->Nvert, 0.0));
+    PetscCall(VecSet(user->CellType, 0.0));
     /* Blank a single interior cell. */
-    PetscCall(DMDAVecGetArray(user->da, user->Nvert, &nvert));
-    nvert[3][3][3] = 1.0;
-    PetscCall(DMDAVecRestoreArray(user->da, user->Nvert, &nvert));
+    PetscCall(DMDAVecGetArray(user->da, user->CellType, &cell_type));
+    cell_type[3][3][3] = 1.0;
+    PetscCall(DMDAVecRestoreArray(user->da, user->CellType, &cell_type));
 
     PetscCall(PicurvWindowStorageCreate(user, &d, &storage));
     PetscCall(SetUniform(user, 1.0, 2.0, 3.0, 7.0));
@@ -804,7 +804,7 @@ static PetscErrorCode TestConstantFieldZeroProduct(void)
 
     PetscFunctionBeginUser;
     PetscCall(PicurvCreateMinimalContexts(&simCtx, &user, ACC_N, ACC_N, ACC_N));
-    PetscCall(VecSet(user->Nvert, 0.0));
+    PetscCall(VecSet(user->CellType, 0.0));
     PetscCall(PicurvWindowStorageCreate(user, &d, &storage));
 
     for (PetscInt s = 0; s < 5; ++s) {
@@ -843,7 +843,7 @@ static PetscErrorCode TestRunloopDriverAppliesScheduledStates(void)
 
     PetscFunctionBeginUser;
     PetscCall(PicurvCreateMinimalContexts(&simCtx, &user, ACC_N, ACC_N, ACC_N));
-    PetscCall(VecSet(user->Nvert, 0.0));
+    PetscCall(VecSet(user->CellType, 0.0));
 
     /* Stride two, physical-time weighting, starting at the origin. */
     d.weighting = PICURV_WEIGHTING_PHYSICAL_TIME;
@@ -940,7 +940,7 @@ static PetscErrorCode TestParticleEnsembleMatchesStreamingState(void)
     d.covariances[0].second = FIELD_ID_PSI;
 
     PetscCall(PicurvCreateMinimalContexts(&simCtx, &user, ACC_N, ACC_N, ACC_N));
-    PetscCall(VecSet(user->Nvert, 0.0));
+    PetscCall(VecSet(user->CellType, 0.0));
     nlocal = (rank == 0) ? 4 : 0;
     PetscCall(PicurvCreateSwarmPair(user, nlocal, "unused"));
     PetscCall(DMSwarmGetField(user->swarm, "velocity", NULL, NULL, (void **)&velocity));
@@ -1019,8 +1019,8 @@ static PetscErrorCode TestReductionEqualsPooledMoments(void)
     d.field_count = 1;
     d.fields[0].field_id = FIELD_ID_P;
     PetscCall(PicurvCreateMinimalContexts(&simCtx, &user, ACC_N, ACC_N, ACC_N));
-    PetscCall(VecSet(user->Nvert, 0.0));
-    PetscCall(VecSet(user->lNvert, 0.0));
+    PetscCall(VecSet(user->CellType, 0.0));
+    PetscCall(VecSet(user->lCellType, 0.0));
     PetscCall(PicurvWindowStorageCreate(user, &d, &storage));
     PetscCall(PicurvWindowStorageCreate(user, &d, &reduced));
     for (PetscInt s = 0; s < 2; ++s) {
@@ -1110,7 +1110,7 @@ static PetscErrorCode TestParticleSampledFieldUsesOccupiedStates(void)
     d.covariances[0].first = FIELD_ID_UCAT;
     d.covariances[0].second = FIELD_ID_PSI;
     PetscCall(PicurvCreateMinimalContexts(&simCtx, &user, ACC_N, ACC_N, ACC_N));
-    PetscCall(VecSet(user->Nvert, 0.0));
+    PetscCall(VecSet(user->CellType, 0.0));
     PetscCall(PicurvWindowStorageCreate(user, &d, &storage));
     PetscCall(PicurvAssertBool((PetscBool)(storage.occupied_count && storage.occupied_mean[0] &&
                                            !storage.occupied_mean[1]),
@@ -1171,8 +1171,8 @@ static PetscErrorCode TestReductionPoolsOnlyOccupiedSamples(void)
     d.field_count = 1;
     d.fields[0].field_id = FIELD_ID_PSI;
     PetscCall(PicurvCreateMinimalContexts(&simCtx, &user, ACC_N, ACC_N, ACC_N));
-    PetscCall(VecSet(user->Nvert, 0.0));
-    PetscCall(VecSet(user->lNvert, 0.0));
+    PetscCall(VecSet(user->CellType, 0.0));
+    PetscCall(VecSet(user->lCellType, 0.0));
     PetscCall(DMDAVecGetArray(user->da, user->Psi, &psi));
     PetscCall(DMDAVecGetArray(user->da, user->ParticleCount, &particles));
     for (PetscInt k = user->info.zs; k < user->info.zs + user->info.zm; ++k)

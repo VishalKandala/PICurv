@@ -38,7 +38,7 @@ typedef enum {
     FIELD_ID_CSI,
     FIELD_ID_ETA,
     FIELD_ID_ZET,
-    FIELD_ID_NVERT,
+    FIELD_ID_CELL_TYPE,
     FIELD_ID_AJ,
     FIELD_ID_CENT,
     FIELD_ID_CENTX,

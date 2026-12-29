@@ -172,7 +172,7 @@ moment that Reynolds stresses, RMS, and TKE are derived from.
 | --- | --- | --- |
 | `Ucat` | 3 | — |
 | `P` | 1 | — |
-| `Nvert` | 1 | — |
+| `CellType` | 1 | — |
 | `Phi` | 1 | — |
 | `Psi` | 1 | particles |
 | `ParticleCount` | 1 | particles |

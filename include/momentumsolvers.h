@@ -202,7 +202,7 @@ typedef struct {
  * global scalar collectives (see implementation). This is a PRACTICAL CONSERVATIVE estimate,
  * not a proven spectral radius. See the Workstream-A design.
  *
- * Call-site preconditions (NOT enforced internally): lUcont, lUcat, lNu_t, lNvert
+ * Call-site preconditions (NOT enforced internally): lUcont, lUcat, lNu_t, lCellType
  * must be fresh; lAj, face Jacobians and face metrics are static after grid init.
  *
  * @param[in]  user         Array of UserCtx (one per block).
@@ -223,7 +223,7 @@ PetscErrorCode ComputeMomentumStabilityEstimate(UserCtx *user, PetscInt block_nu
  * inactive); a positive neighbour that is not fluid or a positive non-periodic physical face clears the corresponding
  * normal row; TwoD (1/2/3) clears the homogeneous direction's row.
  *
- * @param nvert Local nvert array (ghosted).
+ * @param cell_type Local cell_type array (ghosted).
  * @param k Cell k index.
  * @param j Cell j index.
  * @param i Cell i index.
@@ -236,7 +236,7 @@ PetscErrorCode ComputeMomentumStabilityEstimate(UserCtx *user, PetscInt block_nu
  * @param twoD TwoD homogeneous-direction selector (0 none, 1 xi, 2 eta, 3 zeta).
  * @return 3-bit active-row mask (0 when the location carries no active unknown).
  */
-PetscInt MomCellActiveRows(PetscReal ***nvert, PetscInt k, PetscInt j, PetscInt i,
+PetscInt MomCellActiveRows(PetscReal ***cell_type, PetscInt k, PetscInt j, PetscInt i,
                            PetscInt mx, PetscInt my, PetscInt mz,
                            PetscBool np_x1, PetscBool np_y1, PetscBool np_z1, PetscInt twoD);
 

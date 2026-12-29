@@ -190,7 +190,7 @@ field_statistics:
       # Fields to accumulate. The first moment is always kept, because every
       # centered product is measured against it; list "second" as well to keep
       # the centered second moment that Reynolds stresses, RMS, and TKE need.
-      # Available fields: Ucat, P, Nvert, Phi, Psi, ParticleCount, Nu_t, CS.
+      # Available fields: Ucat, P, CellType, Phi, Psi, ParticleCount, Nu_t, CS.
       # Psi and ParticleCount require particles; Nu_t and CS require LES
       # (a wall function alone does not enable them). A field whose subsystem is inactive is rejected
       # at validation rather than accumulated as zeros.

@@ -1270,9 +1270,9 @@ static PetscErrorCode TestUnsupportedConfigurationFailsBeforeAllocation(void)
        domain is the degenerate case of that: every row is an identity row and the
        system is trivially consistent. This checks the structural contract only; the
        masked path has no physics verification because nothing in the tree currently
-       populates Nvert with a nonzero value. */
-    PetscCall(VecSet(user->Nvert, 1.0));
-    PetscCall(VecSet(user->lNvert, 1.0));
+       populates CellType with a nonzero value. */
+    PetscCall(VecSet(user->CellType, 1.0));
+    PetscCall(VecSet(user->lCellType, 1.0));
     solve_ierr = MomentumSolver_NewtonKrylov(user);
     PetscCall(PicurvAssertBool((PetscBool)(solve_ierr == PETSC_SUCCESS),
                                "a fully masked domain must resolve to identity rows, not a rejection"));
@@ -1280,9 +1280,9 @@ static PetscErrorCode TestUnsupportedConfigurationFailsBeforeAllocation(void)
        checks see the fixture's unallocated workspace again. */
     PetscCall(MomentumSolver_NewtonKrylov_Destroy(user));
     PetscCall(VecDestroy(&user->Rhs));
-    PetscCall(VecSet(user->Nvert, 0.0));
-    PetscCall(VecSet(user->lNvert, 0.0));
-    PetscCall(VecSet(user->Nvert, 0.0));
+    PetscCall(VecSet(user->CellType, 0.0));
+    PetscCall(VecSet(user->lCellType, 0.0));
+    PetscCall(VecSet(user->CellType, 0.0));
     user->boundary_faces[BC_FACE_NEG_X].mathematical_type = PERIODIC;
     user->boundary_faces[BC_FACE_NEG_X].handler_type = BC_HANDLER_PERIODIC_DRIVEN_CONSTANT_FLUX;
     PetscCall(PetscPushErrorHandler(PetscIgnoreErrorHandler, NULL));

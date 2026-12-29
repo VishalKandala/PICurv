@@ -105,6 +105,8 @@ surfaces use them: `Eddy Viscosity` for `Nu_t`, `Cs` for `CS`,
 `Friction Velocity` for `Utau`, `Wall Shear Stress` for `WallStress`,
 `Center-Coordinates` for `Cent`, and the `X/Y/Z-Face-Centers` names for
 `Centx/Centy/Centz`. Aliases do not create additional field identities.
+`Nvert` for `CellType` names a saved payload: a checkpoint that holds the cell types as
+`Nvert.dat` is read by the solver and the post-processor, and `monitor.yml` takes only `CellType`.
 
 `Utau` and `WallStress` exist only while a wall model is active, and neither is restored
 on restart: the first boundary pass of a restarted run recomputes both from the restored
@@ -179,7 +181,7 @@ The catalog groups fields by layout as follows:
 
 - node-centered: `Coordinates`, `CellScalarAtCorner`, and `CellVectorAtCorner`;
 - shifted cell-centered: `Ucat`, `P`, `Nu_t`, `CS`, `Utau`, `WallStress`, `InflowFluctuation`, `Diffusivity`,
-  `DiffusivityGradient`, `Nvert`, `Aj`, `Cent`, `Phi`, `Psi`,
+  `DiffusivityGradient`, `CellType`, `Aj`, `Cent`, `Phi`, `Psi`,
   `ParticleCount`, `PostScalar`,
   `PostVector`, `Qcrit`, `SearchCellSize`, `DualPlaneNormalI`, `DualPlaneNormalJ`,
   `DualPlaneNormalK`, `DualPlaneCentroidI`, `DualPlaneCentroidJ`, and `DualPlaneCentroidK`;

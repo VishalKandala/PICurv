@@ -16,7 +16,7 @@ digraph field_layout {
     ucat [label="Ucat\nCartesian velocity\nreconstructed", fillcolor="#e6f2e6"];
     pres [label="P\npressure", fillcolor="#f0ecf6"];
     aj [label="Aj\ninverse Jacobian"];
-    nvert [label="Nvert\ncell classification"];
+    cell_type [label="CellType\ncell classification"];
     psi [label="Psi\nparticle-derived scalar", fillcolor="#fdf6e3"];
   }
 

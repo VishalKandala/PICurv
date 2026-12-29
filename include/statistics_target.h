@@ -110,15 +110,15 @@ PetscErrorCode SpatialTargetPlanGlobalPointCount(const SpatialTargetPlan *plan, 
 /**
  * @brief Reports whether a point passes the plan's mask.
  *
- * Because `Nvert` changes when immersed bodies move, the mask is treated as
+ * Because `CellType` changes when immersed bodies move, the mask is treated as
  * potentially moving: callers accumulate a per-point valid count and weight
  * rather than assuming a point contributes to every accepted state.
  *
  * @param[in] plan        Resolved plan.
- * @param[in] nvert_value Cell type stored at the point.
+ * @param[in] cell_type Cell type stored at the point.
  * @return `PETSC_TRUE` when the point is eligible.
  */
-PetscBool SpatialTargetPlanMaskAllows(const SpatialTargetPlan *plan, PetscReal nvert_value);
+PetscBool SpatialTargetPlanMaskAllows(const SpatialTargetPlan *plan, PetscReal cell_type);
 
 /** @brief Largest reduction buffer a directional average will allocate, in entries. */
 #define PICURV_SPATIAL_AVERAGE_MAX_BUFFER 4000000

@@ -59,17 +59,17 @@ static inline Cmpnts RHSCentralFlux(const Cmpnts ***ucat, const PetscInt c[3], P
  * high end or ahead of one one-sided toward -n, except across a periodic seam, which
  * keeps the full stencil. A face meeting none of these carries no flux.
  */
-static inline Cmpnts RHSConvectiveFaceFlux(const Cmpnts ***ucat, const PetscReal ***nvert,
+static inline Cmpnts RHSConvectiveFaceFlux(const Cmpnts ***ucat, const PetscReal ***cell_type,
                                            const PetscInt c[3], PetscInt n, PetscReal ucon,
                                            PetscInt m, PetscBool periodic, PetscBool central)
 {
     const PetscInt  s = c[n];
-    const PetscReal nv_0 = nvert[c[2]][c[1]][c[0]];
-    const PetscReal nv_p = nvert[c[2] + (n == 2)][c[1] + (n == 1)][c[0] + (n == 0)];
+    const PetscReal nv_0 = cell_type[c[2]][c[1]][c[0]];
+    const PetscReal nv_p = cell_type[c[2] + (n == 2)][c[1] + (n == 1)][c[0] + (n == 0)];
     const Cmpnts    zero = {0.0, 0.0, 0.0};
     /* The cell below exists in the local array everywhere but at s = 0 on a bounded axis. */
     const PetscBool has_m = (PetscBool)(s > 0 || periodic);
-    const PetscReal nv_m = has_m ? nvert[c[2] - (n == 2)][c[1] - (n == 1)][c[0] - (n == 0)] : 0.0;
+    const PetscReal nv_m = has_m ? cell_type[c[2] - (n == 2)][c[1] - (n == 1)][c[0] - (n == 0)] : 0.0;
     const PetscBool full_seam = (PetscBool)(periodic && CellIsFluid(nv_m) && CellIsFluid(nv_p));
 
     if (s > 0 && s < m - 2 && CellIsFluid(nv_p) && CellIsFluid(nv_m)) {
@@ -104,13 +104,13 @@ PetscErrorCode ComputeConvection(UserCtx *user, Vec Ucont, Vec Ucat, Vec Conv)
     Vec                  Fp[3];
     Cmpnts            ***fp[3], ***conv;
     const Cmpnts      ***ucont, ***ucat;
-    const PetscReal   ***nvert;
+    const PetscReal   ***cell_type;
 
     PetscFunctionBeginUser;
     PROFILE_FUNCTION_BEGIN;
     GetOwnedInteriorCellBounds(info, lo, hi);
     GetPeriodicAxes(user->simCtx, periodic);
-    PetscCall(PreparePeriodicQuickStencilFields(user, Ucat, user->lNvert));
+    PetscCall(PreparePeriodicQuickStencilFields(user, Ucat, user->lCellType));
     PetscCall(VecSet(Conv, 0.0));
     /* Face fluxes per axis, from fda's pool and zeroed as fresh vectors would be: faces that
        carry no flux must read as zero. */
@@ -121,7 +121,7 @@ PetscErrorCode ComputeConvection(UserCtx *user, Vec Ucont, Vec Ucat, Vec Conv)
     }
     PetscCall(DMDAVecGetArrayRead(user->fda, Ucont, (void *)&ucont));
     PetscCall(DMDAVecGetArrayRead(user->fda, Ucat, (void *)&ucat));
-    PetscCall(DMDAVecGetArrayRead(user->da, user->lNvert, (void *)&nvert));
+    PetscCall(DMDAVecGetArrayRead(user->da, user->lCellType, (void *)&cell_type));
     PetscCall(DMDAVecGetArray(user->fda, Conv, &conv));
 
     /* Fluxes on every face of the owned cells: along n, from the face below the first cell. */
@@ -135,7 +135,7 @@ PetscErrorCode ComputeConvection(UserCtx *user, Vec Ucont, Vec Ucat, Vec Conv)
                     const PetscInt  c[3] = {i, j, k};
                     const PetscReal ucon = (&ucont[k][j][i].x)[n] * 0.5;
 
-                    fp[n][k][j][i] = RHSConvectiveFaceFlux(ucat, (const PetscReal ***)nvert, c, n, ucon,
+                    fp[n][k][j][i] = RHSConvectiveFaceFlux(ucat, (const PetscReal ***)cell_type, c, n, ucon,
                                                            m[n], periodic[n], central);
                 }
             }
@@ -163,7 +163,7 @@ PetscErrorCode ComputeConvection(UserCtx *user, Vec Ucont, Vec Ucat, Vec Conv)
     }
 
     PetscCall(DMDAVecRestoreArray(user->fda, Conv, &conv));
-    PetscCall(DMDAVecRestoreArrayRead(user->da, user->lNvert, (void *)&nvert));
+    PetscCall(DMDAVecRestoreArrayRead(user->da, user->lCellType, (void *)&cell_type));
     PetscCall(DMDAVecRestoreArrayRead(user->fda, Ucat, (void *)&ucat));
     PetscCall(DMDAVecRestoreArrayRead(user->fda, Ucont, (void *)&ucont));
     for (PetscInt n = 0; n < 3; n++) {
@@ -196,14 +196,14 @@ static PICURV_ALWAYS_INLINE Cmpnts RHSTransverseVelocityDifference(const Cmpnts 
  *        `c + e_n`: the average over the two cells beside the face, one-sided away from a
  *        cell that is not fluid. Each branch has constant offsets once @p n and @p b are constants.
  */
-static PICURV_ALWAYS_INLINE Cmpnts RHSTransverseFaceDifference(const Cmpnts ***ucat, const PetscReal ***nvert,
+static PICURV_ALWAYS_INLINE Cmpnts RHSTransverseFaceDifference(const Cmpnts ***ucat, const PetscReal ***cell_type,
                                                                const PetscInt c[3], PetscInt n, PetscInt b)
 {
     static const PoissonTransverseDifference lower = {-1, 0, 0.5}, upper = {0, 1, 0.5}, central = {-1, 1, 0.25};
 
-    if (!CellIsFluid(PoissonOperator_AtBN(nvert, c, b, 1, n, 0)) || !CellIsFluid(PoissonOperator_AtBN(nvert, c, b, 1, n, 1)))
+    if (!CellIsFluid(PoissonOperator_AtBN(cell_type, c, b, 1, n, 0)) || !CellIsFluid(PoissonOperator_AtBN(cell_type, c, b, 1, n, 1)))
         return RHSTransverseVelocityDifference(ucat, c, n, b, lower);
-    if (!CellIsFluid(PoissonOperator_AtBN(nvert, c, b, -1, n, 0)) || !CellIsFluid(PoissonOperator_AtBN(nvert, c, b, -1, n, 1)))
+    if (!CellIsFluid(PoissonOperator_AtBN(cell_type, c, b, -1, n, 0)) || !CellIsFluid(PoissonOperator_AtBN(cell_type, c, b, -1, n, 1)))
         return RHSTransverseVelocityDifference(ucat, c, n, b, upper);
     return RHSTransverseVelocityDifference(ucat, c, n, b, central);
 }
@@ -212,14 +212,14 @@ static PICURV_ALWAYS_INLINE Cmpnts RHSTransverseFaceDifference(const Cmpnts ***u
  * @brief Velocity differences on the face between cell @p c and `c + e_n`, one per
  *        computational direction: across the face along n, and along each transverse axis.
  */
-static PICURV_ALWAYS_INLINE void RHSFaceVelocityDifferences(const Cmpnts ***ucat, const PetscReal ***nvert,
+static PICURV_ALWAYS_INLINE void RHSFaceVelocityDifferences(const Cmpnts ***ucat, const PetscReal ***cell_type,
                                                             const PetscInt c[3], PetscInt n, Cmpnts d[3])
 {
     const Cmpnts u0 = RHSVelocityAtBN(ucat, c, n, 0, n, 0), u1 = RHSVelocityAtBN(ucat, c, n, 0, n, 1);
 
     d[n].x = u1.x - u0.x; d[n].y = u1.y - u0.y; d[n].z = u1.z - u0.z;
-    d[(n + 1) % 3] = RHSTransverseFaceDifference(ucat, nvert, c, n, (n + 1) % 3);
-    d[(n + 2) % 3] = RHSTransverseFaceDifference(ucat, nvert, c, n, (n + 2) % 3);
+    d[(n + 1) % 3] = RHSTransverseFaceDifference(ucat, cell_type, c, n, (n + 1) % 3);
+    d[(n + 2) % 3] = RHSTransverseFaceDifference(ucat, cell_type, c, n, (n + 2) % 3);
 }
 
 /**
@@ -289,7 +289,7 @@ static PICURV_ALWAYS_INLINE Cmpnts RHSViscousFaceFlux(const PoissonFaceMetrics *
  *        below the first cell; @p n is a constant at each call, so each expands to its own loop.
  */
 static PICURV_ALWAYS_INLINE void RHSViscousFluxesAlong(const UserCtx *user, const PoissonFaceMetrics *metrics,
-                                                       const Cmpnts ***ucat, const PetscReal ***nvert,
+                                                       const Cmpnts ***ucat, const PetscReal ***cell_type,
                                                        const PetscReal ***lnu_t, const Cmpnts ***lwall_stress,
                                                        const PetscInt lo[3], const PetscInt hi[3],
                                                        const PetscInt m[3], PetscInt n, PetscBool les,
@@ -330,7 +330,7 @@ static PICURV_ALWAYS_INLINE void RHSViscousFluxesAlong(const UserCtx *user, cons
                 } else if (les) {
                     nu_t = 0.5 * (lnu_t[k][j][i] + lnu_t[k + across[2]][j + across[1]][i + across[0]]);
                 }
-                RHSFaceVelocityDifferences(ucat, nvert, c, n, d);
+                RHSFaceVelocityDifferences(ucat, cell_type, c, n, d);
                 fp[k][j][i] = RHSViscousFaceFlux(metrics, d, c, n, nu, nu_t, les, clark);
             }
         }
@@ -355,7 +355,7 @@ PetscErrorCode ComputeViscous(UserCtx *user, Vec Ucat, Vec Visc)
     Vec                  Fp[3];
     Cmpnts            ***fp[3], ***visc;
     const Cmpnts      ***ucat;
-    const PetscReal   ***nvert, ***lnu_t = NULL;
+    const PetscReal   ***cell_type, ***lnu_t = NULL;
     const Cmpnts      ***lwall_stress = NULL;
 
     PetscFunctionBeginUser;
@@ -369,7 +369,7 @@ PetscErrorCode ComputeViscous(UserCtx *user, Vec Ucat, Vec Visc)
     }
     PetscCall(PoissonOperator_GetFaceMetrics(user, &metrics));
     PetscCall(DMDAVecGetArrayRead(user->fda, Ucat, (void *)&ucat));
-    PetscCall(DMDAVecGetArrayRead(user->da, user->lNvert, (void *)&nvert));
+    PetscCall(DMDAVecGetArrayRead(user->da, user->lCellType, (void *)&cell_type));
     if (les) PetscCall(DMDAVecGetArrayRead(user->da, user->lNu_t, (void *)&lnu_t));
     /* A wall model supplies its own face's flux: the modelled stress, in place of the
        gradient flux across the resolved first cell. */
@@ -377,9 +377,9 @@ PetscErrorCode ComputeViscous(UserCtx *user, Vec Ucat, Vec Visc)
     PetscCall(DMDAVecGetArray(user->fda, Visc, &visc));
 
     /* Stresses on every face of the owned cells, one constant direction per call. */
-    RHSViscousFluxesAlong(user, &metrics, ucat, nvert, lnu_t, lwall_stress, lo, hi, m, 0, les, clark, fp[0]);
-    RHSViscousFluxesAlong(user, &metrics, ucat, nvert, lnu_t, lwall_stress, lo, hi, m, 1, les, clark, fp[1]);
-    RHSViscousFluxesAlong(user, &metrics, ucat, nvert, lnu_t, lwall_stress, lo, hi, m, 2, les, clark, fp[2]);
+    RHSViscousFluxesAlong(user, &metrics, ucat, cell_type, lnu_t, lwall_stress, lo, hi, m, 0, les, clark, fp[0]);
+    RHSViscousFluxesAlong(user, &metrics, ucat, cell_type, lnu_t, lwall_stress, lo, hi, m, 1, les, clark, fp[1]);
+    RHSViscousFluxesAlong(user, &metrics, ucat, cell_type, lnu_t, lwall_stress, lo, hi, m, 2, les, clark, fp[2]);
 
     /* Viscous term in Cartesian components: the net stress out of each cell. */
     for (PetscInt k = lo[2]; k < hi[2]; k++) {
@@ -404,7 +404,7 @@ PetscErrorCode ComputeViscous(UserCtx *user, Vec Ucat, Vec Visc)
     PetscCall(DMDAVecRestoreArray(user->fda, Visc, &visc));
     if (lwall_stress) PetscCall(DMDAVecRestoreArrayRead(user->fda, user->lWall_Stress, (void *)&lwall_stress));
     if (lnu_t) PetscCall(DMDAVecRestoreArrayRead(user->da, user->lNu_t, (void *)&lnu_t));
-    PetscCall(DMDAVecRestoreArrayRead(user->da, user->lNvert, (void *)&nvert));
+    PetscCall(DMDAVecRestoreArrayRead(user->da, user->lCellType, (void *)&cell_type));
     PetscCall(DMDAVecRestoreArrayRead(user->fda, Ucat, (void *)&ucat));
     PetscCall(PoissonOperator_RestoreFaceMetrics(user, &metrics));
     for (PetscInt n = 0; n < 3; n++) {
@@ -488,14 +488,14 @@ static PetscErrorCode RHSContravariantSpatialTerms(UserCtx *user, Vec Conv, Vec 
 
 /** @brief Face residual of component @p n at cell @p c: the two-cell average of @p rct less
  *         the pressure-gradient flux through the face. */
-static PICURV_ALWAYS_INLINE PetscReal RHSFaceTerm(const PoissonFaceMetrics *metrics, const PetscReal ***nvert,
+static PICURV_ALWAYS_INLINE PetscReal RHSFaceTerm(const PoissonFaceMetrics *metrics, const PetscReal ***cell_type,
                                     const PetscReal ***p, const Cmpnts ***rct, const PetscInt c[3],
                                     PetscInt n, const PetscInt m[3], const PetscBool periodic[3])
 {
     const PetscReal *own = &rct[c[2]][c[1]][c[0]].x;
     const PetscReal *next = &rct[c[2] + (n == 2)][c[1] + (n == 1)][c[0] + (n == 0)].x;
 
-    return 0.5 * (own[n] + next[n]) - PoissonOperator_FaceGradientFlux(metrics, nvert, p, c, n, m, periodic);
+    return 0.5 * (own[n] + next[n]) - PoissonOperator_FaceGradientFlux(metrics, cell_type, p, c, n, m, periodic);
 }
 
 /**
@@ -513,7 +513,7 @@ static PetscErrorCode RHSFaceTermsWithPressureGradient(UserCtx *user, Vec Rct, V
     PetscBool            periodic[3];
     PetscInt             interior_lo[3], interior_hi[3];
     PoissonFaceMetrics   metrics;
-    const PetscReal   ***nvert, ***p;
+    const PetscReal   ***cell_type, ***p;
     const Cmpnts      ***rct;
     Cmpnts            ***rhs;
 
@@ -522,7 +522,7 @@ static PetscErrorCode RHSFaceTermsWithPressureGradient(UserCtx *user, Vec Rct, V
     GetOwnedInteriorCellBounds(info, interior_lo, interior_hi);
     GetPeriodicAxes(user->simCtx, periodic);
     PetscCall(PoissonOperator_GetFaceMetrics(user, &metrics));
-    PetscCall(DMDAVecGetArrayRead(user->da, user->lNvert, (void *)&nvert));
+    PetscCall(DMDAVecGetArrayRead(user->da, user->lCellType, (void *)&cell_type));
     PetscCall(DMDAVecGetArrayRead(user->da, user->lP, (void *)&p));
     PetscCall(DMDAVecGetArrayRead(user->fda, Rct, (void *)&rct));
     PetscCall(DMDAVecGetArray(user->fda, Rhs, &rhs));
@@ -533,9 +533,9 @@ static PetscErrorCode RHSFaceTermsWithPressureGradient(UserCtx *user, Vec Rct, V
             for (PetscInt i = interior_lo[0]; i < interior_hi[0]; i++) {
                 const PetscInt c[3] = {i, j, k};
 
-                rhs[k][j][i].x = RHSFaceTerm(&metrics, nvert, p, rct, c, 0, m, periodic);
-                rhs[k][j][i].y = RHSFaceTerm(&metrics, nvert, p, rct, c, 1, m, periodic);
-                rhs[k][j][i].z = RHSFaceTerm(&metrics, nvert, p, rct, c, 2, m, periodic);
+                rhs[k][j][i].x = RHSFaceTerm(&metrics, cell_type, p, rct, c, 0, m, periodic);
+                rhs[k][j][i].y = RHSFaceTerm(&metrics, cell_type, p, rct, c, 1, m, periodic);
+                rhs[k][j][i].z = RHSFaceTerm(&metrics, cell_type, p, rct, c, 2, m, periodic);
             }
         }
     }
@@ -544,27 +544,27 @@ static PetscErrorCode RHSFaceTermsWithPressureGradient(UserCtx *user, Vec Rct, V
         for (PetscInt k = interior_lo[2]; k < interior_hi[2]; k++)
             for (PetscInt j = interior_lo[1]; j < interior_hi[1]; j++) {
                 const PetscInt c[3] = {0, j, k};
-                rhs[k][j][0].x = RHSFaceTerm(&metrics, nvert, p, rct, c, 0, m, periodic);
+                rhs[k][j][0].x = RHSFaceTerm(&metrics, cell_type, p, rct, c, 0, m, periodic);
             }
     }
     if (periodic[1] && start[1] == 0) {
         for (PetscInt k = interior_lo[2]; k < interior_hi[2]; k++)
             for (PetscInt i = interior_lo[0]; i < interior_hi[0]; i++) {
                 const PetscInt c[3] = {i, 0, k};
-                rhs[k][0][i].y = RHSFaceTerm(&metrics, nvert, p, rct, c, 1, m, periodic);
+                rhs[k][0][i].y = RHSFaceTerm(&metrics, cell_type, p, rct, c, 1, m, periodic);
             }
     }
     if (periodic[2] && start[2] == 0) {
         for (PetscInt j = interior_lo[1]; j < interior_hi[1]; j++)
             for (PetscInt i = interior_lo[0]; i < interior_hi[0]; i++) {
                 const PetscInt c[3] = {i, j, 0};
-                rhs[0][j][i].z = RHSFaceTerm(&metrics, nvert, p, rct, c, 2, m, periodic);
+                rhs[0][j][i].z = RHSFaceTerm(&metrics, cell_type, p, rct, c, 2, m, periodic);
             }
     }
     PetscCall(DMDAVecRestoreArray(user->fda, Rhs, &rhs));
     PetscCall(DMDAVecRestoreArrayRead(user->fda, Rct, (void *)&rct));
     PetscCall(DMDAVecRestoreArrayRead(user->da, user->lP, (void *)&p));
-    PetscCall(DMDAVecRestoreArrayRead(user->da, user->lNvert, (void *)&nvert));
+    PetscCall(DMDAVecRestoreArrayRead(user->da, user->lCellType, (void *)&cell_type));
     PetscCall(PoissonOperator_RestoreFaceMetrics(user, &metrics));
     PROFILE_FUNCTION_END;
     PetscFunctionReturn(0);
@@ -578,13 +578,13 @@ static PetscErrorCode RHSZeroInactiveRows(UserCtx *user, Vec Rhs)
 {
     const PetscInt     two_d = user->simCtx->TwoD;
     PetscInt           lo[3], hi[3];
-    const PetscReal ***nvert;
+    const PetscReal ***cell_type;
     Cmpnts          ***rhs;
 
     PetscFunctionBeginUser;
     PROFILE_FUNCTION_BEGIN;
     GetOwnedInteriorCellBounds(&user->info, lo, hi);
-    PetscCall(DMDAVecGetArrayRead(user->da, user->lNvert, (void *)&nvert));
+    PetscCall(DMDAVecGetArrayRead(user->da, user->lCellType, (void *)&cell_type));
     PetscCall(DMDAVecGetArray(user->fda, Rhs, &rhs));
     for (PetscInt k = lo[2]; k < hi[2]; k++) {
         for (PetscInt j = lo[1]; j < hi[1]; j++) {
@@ -592,17 +592,17 @@ static PetscErrorCode RHSZeroInactiveRows(UserCtx *user, Vec Rhs)
                 if (two_d == 1)      rhs[k][j][i].x = 0.0;
                 else if (two_d == 2) rhs[k][j][i].y = 0.0;
                 else if (two_d == 3) rhs[k][j][i].z = 0.0;
-                if (!CellIsFluid(nvert[k][j][i])) {
+                if (!CellIsFluid(cell_type[k][j][i])) {
                     rhs[k][j][i].x = 0.0; rhs[k][j][i].y = 0.0; rhs[k][j][i].z = 0.0;
                 }
-                if (!CellIsFluid(nvert[k][j][i+1])) rhs[k][j][i].x = 0.0;
-                if (!CellIsFluid(nvert[k][j+1][i])) rhs[k][j][i].y = 0.0;
-                if (!CellIsFluid(nvert[k+1][j][i])) rhs[k][j][i].z = 0.0;
+                if (!CellIsFluid(cell_type[k][j][i+1])) rhs[k][j][i].x = 0.0;
+                if (!CellIsFluid(cell_type[k][j+1][i])) rhs[k][j][i].y = 0.0;
+                if (!CellIsFluid(cell_type[k+1][j][i])) rhs[k][j][i].z = 0.0;
             }
         }
     }
     PetscCall(DMDAVecRestoreArray(user->fda, Rhs, &rhs));
-    PetscCall(DMDAVecRestoreArrayRead(user->da, user->lNvert, (void *)&nvert));
+    PetscCall(DMDAVecRestoreArrayRead(user->da, user->lCellType, (void *)&cell_type));
     PROFILE_FUNCTION_END;
     PetscFunctionReturn(0);
 }

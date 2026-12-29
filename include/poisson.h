@@ -14,7 +14,7 @@
  * divergence of the gradient the projection applies.
  *
  * Every masked operation reads the cell types from the `UserCtx` of the level it acts
- * on (`lNvert`). Cells that are not fluid are excluded from the operator, the right-hand
+ * on (`lCellType`). Cells that are not fluid are excluded from the operator, the right-hand
  * side, the projection, and the multigrid transfers; faces beside one use one-sided
  * transverse differences.
  */
@@ -81,7 +81,7 @@ static PICURV_ALWAYS_INLINE PetscReal PoissonOperator_AtBN(const PetscReal ***fi
  * falls back to rows -1 and 0, and symmetrically to rows 0 and +1; with neither side
  * available the transverse term vanishes.
  *
- * @param[in] nvert    Ghosted cell types.
+ * @param[in] cell_type    Ghosted cell types.
  * @param[in] c        Cell on the low side of the face.
  * @param[in] n        Face orientation (0, 1, 2 for i, j, k).
  * @param[in] t        Transverse axis, not @p n.
@@ -90,14 +90,14 @@ static PICURV_ALWAYS_INLINE PetscReal PoissonOperator_AtBN(const PetscReal ***fi
  * @return The stencil to use.
  */
 static PICURV_ALWAYS_INLINE PoissonTransverseKind PoissonOperator_TransverseKind(
-    const PetscReal ***nvert, const PetscInt c[3], PetscInt n, PetscInt t,
+    const PetscReal ***cell_type, const PetscInt c[3], PetscInt n, PetscInt t,
     const PetscInt m[3], const PetscBool periodic[3])
 {
     const PetscInt  s = c[t];
-    const PetscBool fluid_plus  = (PetscBool)(CellIsFluid(PoissonOperator_AtBN(nvert, c, t, 1, n, 0)) &&
-                                              CellIsFluid(PoissonOperator_AtBN(nvert, c, t, 1, n, 1)));
-    const PetscBool fluid_minus = (PetscBool)(CellIsFluid(PoissonOperator_AtBN(nvert, c, t, -1, n, 0)) &&
-                                              CellIsFluid(PoissonOperator_AtBN(nvert, c, t, -1, n, 1)));
+    const PetscBool fluid_plus  = (PetscBool)(CellIsFluid(PoissonOperator_AtBN(cell_type, c, t, 1, n, 0)) &&
+                                              CellIsFluid(PoissonOperator_AtBN(cell_type, c, t, 1, n, 1)));
+    const PetscBool fluid_minus = (PetscBool)(CellIsFluid(PoissonOperator_AtBN(cell_type, c, t, -1, n, 0)) &&
+                                              CellIsFluid(PoissonOperator_AtBN(cell_type, c, t, -1, n, 1)));
 
     if ((s == m[t] - 2 && !periodic[t]) || !fluid_plus) {
         return (fluid_minus && (s != 1 || periodic[t])) ? POISSON_TRANSVERSE_LOWER
@@ -113,7 +113,7 @@ static PICURV_ALWAYS_INLINE PoissonTransverseKind PoissonOperator_TransverseKind
  * @brief Transverse difference of @p field along axis @p t at the face between cell @p c and
  *        `c + e_n`: `(sum of the row-pair hi - sum of the row-pair lo) * weight`.
  *
- * @param[in] nvert    Ghosted cell types.
+ * @param[in] cell_type    Ghosted cell types.
  * @param[in] field    Ghosted cell-centred field.
  * @param[in] c        Cell on the low side of the face.
  * @param[in] n        Face orientation (0, 1, 2 for i, j, k).
@@ -123,10 +123,10 @@ static PICURV_ALWAYS_INLINE PoissonTransverseKind PoissonOperator_TransverseKind
  * @return The weighted difference, 0 when no side is available.
  */
 static PICURV_ALWAYS_INLINE PetscReal PoissonOperator_TransverseFieldDifference(
-    const PetscReal ***nvert, const PetscReal ***field, const PetscInt c[3], PetscInt n, PetscInt t,
+    const PetscReal ***cell_type, const PetscReal ***field, const PetscInt c[3], PetscInt n, PetscInt t,
     const PetscInt m[3], const PetscBool periodic[3])
 {
-    switch (PoissonOperator_TransverseKind(nvert, c, n, t, m, periodic)) {
+    switch (PoissonOperator_TransverseKind(cell_type, c, n, t, m, periodic)) {
         case POISSON_TRANSVERSE_LOWER:
             return (PoissonOperator_AtBN(field, c, t, 0, n, 0) + PoissonOperator_AtBN(field, c, t, 0, n, 1) -
                     PoissonOperator_AtBN(field, c, t, -1, n, 0) - PoissonOperator_AtBN(field, c, t, -1, n, 1)) * 0.5;
@@ -150,7 +150,7 @@ static PICURV_ALWAYS_INLINE PetscReal PoissonOperator_TransverseFieldDifference(
  * the one discrete gradient.
  *
  * @param[in] metrics  Face metric arrays from PoissonOperator_GetFaceMetrics().
- * @param[in] nvert    Ghosted cell types.
+ * @param[in] cell_type    Ghosted cell types.
  * @param[in] field    Ghosted cell-centred field whose gradient is taken.
  * @param[in] c        Cell on the low side of the face.
  * @param[in] n        Face orientation (0, 1, 2 for i, j, k).
@@ -159,7 +159,7 @@ static PICURV_ALWAYS_INLINE PetscReal PoissonOperator_TransverseFieldDifference(
  * @return The gradient flux through the face.
  */
 static PICURV_ALWAYS_INLINE PetscReal PoissonOperator_FaceGradientFlux(
-    const PoissonFaceMetrics *metrics, const PetscReal ***nvert, const PetscReal ***field,
+    const PoissonFaceMetrics *metrics, const PetscReal ***cell_type, const PetscReal ***field,
     const PetscInt c[3], PetscInt n, const PetscInt m[3], const PetscBool periodic[3])
 {
     const Cmpnts    normal = metrics->metric[n][n][c[2]][c[1]][c[0]];
@@ -171,8 +171,8 @@ static PICURV_ALWAYS_INLINE PetscReal PoissonOperator_FaceGradientFlux(
         dot[b] = base.x * normal.x + base.y * normal.y + base.z * normal.z;
     }
     difference[n] = PoissonOperator_AtBN(field, c, n, 0, n, 1) - field[c[2]][c[1]][c[0]];
-    difference[(n + 1) % 3] = PoissonOperator_TransverseFieldDifference(nvert, field, c, n, (n + 1) % 3, m, periodic);
-    difference[(n + 2) % 3] = PoissonOperator_TransverseFieldDifference(nvert, field, c, n, (n + 2) % 3, m, periodic);
+    difference[(n + 1) % 3] = PoissonOperator_TransverseFieldDifference(cell_type, field, c, n, (n + 1) % 3, m, periodic);
+    difference[(n + 2) % 3] = PoissonOperator_TransverseFieldDifference(cell_type, field, c, n, (n + 2) % 3, m, periodic);
     return difference[0] * dot[0] * aj +
            difference[1] * dot[1] * aj +
            difference[2] * dot[2] * aj;
@@ -226,7 +226,7 @@ extern PetscErrorCode PoissonSolver_Multigrid(UserMG *usermg);
  * dummy rows on the domain boundary and rows of cells that are not fluid are identities. Non-periodic faces
  * are homogeneous Neumann; periodic faces wrap to the opposite interior layer.
  *
- * @param[in,out] user Level context supplying metrics, `lNvert`, and boundary types.
+ * @param[in,out] user Level context supplying metrics, `lCellType`, and boundary types.
  * @return PETSc error code.
  */
 extern PetscErrorCode AssemblePoissonOperator(UserCtx *user);

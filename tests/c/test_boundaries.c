@@ -1894,9 +1894,9 @@ static PetscErrorCode TestBoundaryPressureCsvRecordsOutletBackflowClip(void)
     PetscCall(PicurvPopulateIdentityMetrics(user));
     PetscCall(PicurvMakeTempDir(tmpdir, sizeof(tmpdir)));
     PetscCall(PetscStrncpy(simCtx->analysis_dir, tmpdir, sizeof(simCtx->analysis_dir)));
-    PetscCall(VecSet(user->Nvert, 0.0));
-    PetscCall(DMGlobalToLocalBegin(user->da, user->Nvert, INSERT_VALUES, user->lNvert));
-    PetscCall(DMGlobalToLocalEnd(user->da, user->Nvert, INSERT_VALUES, user->lNvert));
+    PetscCall(VecSet(user->CellType, 0.0));
+    PetscCall(DMGlobalToLocalBegin(user->da, user->CellType, INSERT_VALUES, user->lCellType));
+    PetscCall(DMGlobalToLocalEnd(user->da, user->CellType, INSERT_VALUES, user->lCellType));
     area = GetFaceInteriorPointCount(user, face);
     measured = (area - 1.0) + 0.1;     /* every face F = 1 but the slow one, F = 0.1 */
     inflow = measured - 0.5 * area;    /* c = -0.5, which reverses only the slow face */
@@ -2763,7 +2763,7 @@ static PetscErrorCode TestDummyCellsFollowEachFieldsBoundaryRule(void)
         PetscErrorCode refused;
 
         PetscCall(PetscPushErrorHandler(PetscIgnoreErrorHandler, NULL));
-        refused = UpdateDummyCells(user, FIELD_ID_NVERT);
+        refused = UpdateDummyCells(user, FIELD_ID_CELL_TYPE);
         PetscCall(PetscPopErrorHandler());
         PetscCall(PicurvAssertIntEqual(PETSC_ERR_SUP, refused, "a field with no boundary rule is refused"));
         PetscCall(PetscPushErrorHandler(PetscIgnoreErrorHandler, NULL));
