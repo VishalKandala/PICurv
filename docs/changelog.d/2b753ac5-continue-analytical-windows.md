@@ -1,0 +1,1 @@
+- EXPERIMENTAL: `picurv run --continue` of an analytical flow stages the checkpoint its statistics windows continue from, instead of being refused (#58); the wall-model checks (no turbulence model, laminar Reynolds number) apply to a `wall_function` block that omits `enabled`, which turns the model on (#57).

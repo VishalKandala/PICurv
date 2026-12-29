@@ -1,0 +1,1 @@
+- EXPERIMENTAL: staging a run or sweep prints the disk use it projects for checkpoints and VTK frames, and warns when that exceeds the optional `cluster.yml -> resources.scratch_quota` (#53).

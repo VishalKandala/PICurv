@@ -1234,7 +1234,9 @@ Supported type/handler combinations:
     `12345`) seeds them, apart from the particles' `random_seed`.
   - `source` may instead name an entry of the top-level `sources:` mapping, which an
     initial condition can share
-- `OUTLET` + `conservation`
+- `OUTLET` + `conservation`, which copies the velocity beside it and corrects the total to match
+  the inflow. It lets no flow in: an element whose copied flux points into the domain is set to
+  zero flux and the rest are scaled to keep the total (@ref p44_cap_conservation)
 - `WALL` + `noslip`
 - `WALL` + `moving`, with a velocity `source` along the wall (@ref p44_cap_moving)
 - `WALL` + `free_slip` (also a plane of symmetry; the former `symmetry` type is retired)

@@ -1,0 +1,1 @@
+- EXPERIMENTAL: the inlet, moving-wall, conservation-outlet and face-area routines loop over boundary faces through one shared primitive, `GetBoundaryFaceElements()`; results are unchanged (#30).
