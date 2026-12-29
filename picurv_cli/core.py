@@ -6906,6 +6906,12 @@ def resolve_restart_source(args, case_cfg: dict, solver_cfg: dict, monitor_cfg: 
             )
             particle_needs = True
             requires_source = needs_restart_source(case_cfg, solver_cfg)
+        # Continued windows live in the checkpoint, so it is staged even when an analytical
+        # flow restores no fields from it, as on a branch that carries them. In place, the
+        # windows are carried unless the user resets them.
+        if (str(getattr(args, "statistics_state", None) or "carry").lower() == "carry"
+                and normalize_field_statistics_config(monitor_cfg or {})["enabled"]):
+            requires_source = True
 
         if eulerian_source == "load":
             # Preserve the saved sequence under the run's immutable restart input.
@@ -6921,7 +6927,7 @@ def resolve_restart_source(args, case_cfg: dict, solver_cfg: dict, monitor_cfg: 
                 )
             return restart_root, True, None
         elif not requires_source:
-            # C6: analytical + init — only log-append behavior, no data needed
+            # C6: analytical + init, no windows to carry — only log-append behavior, no data needed
             return None, True, None
         else:
             # In-place continuation also uses the fixed restart-input home. Reflink or
@@ -8318,8 +8324,11 @@ def validate_wall_model_pairing(case_cfg: dict, les_cfg, wall_cfg,
     """
     if not isinstance(wall_cfg, dict):
         return
-    if not bool(wall_cfg.get('enabled', False)):
-        return
+    try:
+        if not resolve_enabled_flag(wall_cfg, "models.physics.turbulence.wall_function"):
+            return
+    except ValueError:
+        return  # The flag's own validation already reported this.
 
     try:
         model = normalize_wall_function_model(wall_cfg.get('model', 'log_law'))

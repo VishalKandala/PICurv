@@ -7298,6 +7298,25 @@ def test_wall_modelled_axes_are_the_faces_the_wall_model_visits():
     assert picurv.case_wall_modelled_axes(case_cfg) == [{1}]
 
 
+def test_wall_model_pairing_counts_an_omitted_enabled_as_on():
+    """!
+    @brief The wall-model pairing checks run whenever the launcher would turn the model on.
+    @details A `wall_function` block without `enabled` writes `-wallfunction` on, so the
+             missing-LES and laminar refusals must apply to it as they do to `enabled: true`.
+             `enabled: false` is the control. A non-boolean is left to the flag's own check.
+    @return None.
+    """
+    picurv = load_picurv_module()
+    case_cfg = yaml.safe_load((FIXTURES / "valid" / "case.yml").read_text(encoding="utf-8"))
+    assert picurv._case_reynolds_number(case_cfg) < 1000.0
+    for wall_cfg, refusals in (({"model": "log_law"}, 2), ({"model": "log_law", "enabled": True}, 2),
+                               ({"model": "log_law", "enabled": False}, 0),
+                               ({"model": "log_law", "enabled": "yes"}, 0)):
+        errors = []
+        picurv.validate_wall_model_pairing(case_cfg, None, wall_cfg, "case.yml", errors, [])
+        assert len(errors) == refusals, (wall_cfg, errors)
+
+
 def test_auto_decomposition_skips_layouts_the_wall_model_refuses():
     """!
     @brief choose_decomposition passes over a split that leaves a rank 2 points normal to a modelled wall.
@@ -10622,6 +10641,39 @@ def test_carrying_statistics_stages_the_restart_bundle_without_restored_fields(t
     )
     assert resolved is not None
     assert lineage["statistics_state"] == "carry"
+
+
+def test_analytical_continue_stages_the_checkpoint_its_windows_live_in(tmp_path):
+    """!
+    @brief --continue of an analytical flow stages the checkpoint when it carries statistics windows.
+
+    @details The flow restores no fields, so the bundle used to be skipped and the solver's
+             continuation check then found no checkpoint. Resetting the windows, or having
+             none, leaves nothing to read and stages nothing.
+    @param[in] tmp_path Pytest temporary-directory fixture supplied to the function.
+    @return None.
+    """
+    picurv = load_picurv_module()
+    case_cfg, solver_cfg, monitor_cfg, source, _new_run = _branch_restart_fixture(tmp_path, picurv)
+    solver_cfg["operation_mode"] = {"eulerian_field_source": "analytical", "analytical_type": "TGV3D"}
+    # Particles in a checkpoint are always continued, so a case with them stages it regardless.
+    case_cfg["models"]["physics"].pop("particles", None)
+    (source / "config").mkdir(exist_ok=True)
+    picurv.write_yaml_file(str(source / "config" / "case.yml"), case_cfg)
+    windows = {"enabled": True, "windows": [{
+        "name": "production", "start_time": 0.0, "weighting": "sample",
+        "step_cadence": 1, "fields": [{"field": "Ucat", "moments": ["first"]}]}]}
+    assert not picurv.needs_restart_source(case_cfg, solver_cfg)
+
+    for statistics, state, staged in ((windows, None, True), (windows, "carry", True),
+                                      (windows, "reset", False), ({"enabled": False}, None, False)):
+        monitor_cfg["field_statistics"] = statistics
+        args = SimpleNamespace(restart_from=None, continue_run=True, run_dir=str(source),
+                               statistics_state=state)
+        resolved, is_continue, _lineage = picurv.resolve_restart_source(
+            args, case_cfg, solver_cfg, monitor_cfg, str(source), materialize=False)
+        assert is_continue
+        assert (resolved is not None) is staged, (statistics, state)
 
 
 def test_post_msd_requires_point_source_seeding(tmp_path, capsys):
