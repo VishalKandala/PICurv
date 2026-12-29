@@ -141,7 +141,8 @@ denominator for robustness and total-effort observables.
 - `traversal_steps_sum`: global sum of robust-walk traversal steps over the timestep.
 - `re_search_count`: number of robust walks executed on settlement passes greater than 1.
 - `max_traversal_steps`: largest traversal depth seen in any single robust walk during the timestep.
-- `max_traversal_fail_count`: number of searches that fail by exhausting `MAX_TRAVERSAL`.
+- `max_traversal_fail_count`: number of searches that fail by exhausting `MAX_TRAVERSAL`, or whose
+  particle is still changing ranks on the 50th settlement pass. Both end `LOST`.
 
 These counters describe how hard the search algorithm had to work.
 
@@ -190,7 +191,8 @@ not finish the job and the robust walk still had to be used.
 
 - `search_exited_count`: number of particles from `search_population` whose final settlement status is `EXITED`.
 - `lost`: per-step removals of `LOST` particles (search failures) during cleanup.
-- `lost_cumulative`: run-local cumulative count of `lost`.
+- `lost_cumulative`: run-local cumulative count of `lost`, plus the particles removed by the start-up
+  settlement, which precedes the first row; `exited_cumulative` counts start-up exits the same way.
 - `exited`: per-step removals of `EXITED` particles, which left through a removing face.
 - `exited_cumulative`: run-local cumulative count of `exited`.
 

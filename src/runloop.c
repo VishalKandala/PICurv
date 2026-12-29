@@ -426,6 +426,39 @@ PetscErrorCode UpdateSolverHistoryVectors(UserCtx *user, PetscBool preserve_prev
 }
 
 /**
+ * @brief Settles the block's particles and removes those that end without a host cell.
+ * @details Every particle left in the swarm has a valid host cell and owner afterwards, which the
+ *          interpolation and scatter that follow rely on. Lost and exited particles are counted in the
+ *          per-step and cumulative totals. Collective. Local to this translation unit.
+ * @param[in,out] user Block whose particles are settled.
+ * @return PetscErrorCode 0 on success.
+ */
+static PetscErrorCode SettleParticles(UserCtx *user)
+{
+    SimCtx   *simCtx = user->simCtx;
+    PetscInt  removed_local_lost = 0;
+
+    PetscFunctionBeginUser;
+    PROFILE_HELPER_BEGIN;
+    PetscCall(LocateAllParticlesInGrid(user, simCtx->bboxlist));
+    PetscCall(CheckAndRemoveLostParticles(user, &removed_local_lost, &simCtx->particlesLostLastStep,
+                                          &simCtx->particlesLostScalarLastStep, &simCtx->particlesExitedLastStep,
+                                          &simCtx->particlesExitedScalarLastStep));
+    simCtx->particlesLostCumulative += simCtx->particlesLostLastStep;
+    simCtx->particlesExitedCumulative += simCtx->particlesExitedLastStep;
+    if (simCtx->particlesLostLastStep > 0) {
+        LOG_ALLOW(GLOBAL, LOG_WARNING, "Removed %" PetscInt_FMT " particles whose search failed (LOST) at step %" PetscInt_FMT ".\n",
+                  simCtx->particlesLostLastStep, simCtx->step);
+    }
+    if (simCtx->particlesExitedLastStep > 0) {
+        LOG_ALLOW(GLOBAL, LOG_INFO, "Removed %" PetscInt_FMT " particles that left the domain at step %" PetscInt_FMT ".\n",
+                  simCtx->particlesExitedLastStep, simCtx->step);
+    }
+    PROFILE_HELPER_END;
+    PetscFunctionReturn(0);
+}
+
+/**
  * @brief Implementation of \ref PerformInitializedParticleSetup().
  * @see PerformInitializedParticleSetup()
  */
@@ -434,7 +467,6 @@ PetscErrorCode PerformInitializedParticleSetup(SimCtx *simCtx)
     PetscErrorCode ierr;
     // --- Get pointers from SimCtx instead of passing them as arguments ---
     UserCtx     *user     = simCtx->usermg.mgctx[simCtx->usermg.mglevels-1].user;
-    BoundingBox *bboxlist = simCtx->bboxlist;
 
     PetscFunctionBeginUser;
     PROFILE_FUNCTION_BEGIN;
@@ -452,7 +484,7 @@ PetscErrorCode PerformInitializedParticleSetup(SimCtx *simCtx)
     // owns (a point source) go straight to that owner first, as restarted particles do.
     LOG_ALLOW(GLOBAL, LOG_INFO, "[T=%.4f, Step=%" PetscInt_FMT "] Initial Settlement: Locating and migrating all particles...\n", simCtx->ti, simCtx->step);
     ierr = MigrateRestartParticlesUsingCellID(user); CHKERRQ(ierr);
-    ierr = LocateAllParticlesInGrid(user, bboxlist); CHKERRQ(ierr);
+    ierr = SettleParticles(user); CHKERRQ(ierr);
 
     if(get_log_level() >= LOG_DEBUG && is_function_allowed(__func__)==true){
         LOG_ALLOW(GLOBAL, LOG_DEBUG, "[T=%.4f, Step=%" PetscInt_FMT "] Particle field states after Initial settlement...\n", simCtx->ti, simCtx->step);
@@ -524,7 +556,7 @@ PetscErrorCode PerformLoadedParticleSetup(SimCtx *simCtx)
     // 1. To catch any edge cases (particles with invalid CellIDs or newcomers).
     // Because we kept the statuses, this function will now SKIP all the particles 
     // that are already on the correct rank,
-    ierr = LocateAllParticlesInGrid(user, simCtx->bboxlist); CHKERRQ(ierr);
+    ierr = SettleParticles(user); CHKERRQ(ierr);
 
     if(get_log_level() >= LOG_DEBUG && is_function_allowed(__func__)){
         LOG(GLOBAL, LOG_DEBUG, "[T=%.4f, Step=%" PetscInt_FMT "] Particle field states after locating loaded particles...\n", simCtx->ti, simCtx->step);
@@ -621,8 +653,6 @@ PetscErrorCode AdvanceSimulation(SimCtx *simCtx)
     const PetscReal dt = simCtx->dt;
     
     // Variables for particle removal statistics
-    PetscInt removed_local_lost, removed_global_lost;
-    PetscReal removed_scalar_lost = 0.0;
     PetscBool terminated_early = PETSC_FALSE;
     PetscBool shutdown_requested = PETSC_FALSE;
     PetscInt  steps_timed = 0;          // Steps whose slowest-rank wall time is in steps_elapsed_sum
@@ -752,25 +782,11 @@ PetscErrorCode AdvanceSimulation(SimCtx *simCtx)
             // b.1 Particles that entered through the inlets during this step join before the search.
             ierr = InjectParticlesAtInlets(user); CHKERRQ(ierr);
 
-            // c. Settle all particles: find their new host cells and migrate them across ranks.
-            ierr = LocateAllParticlesInGrid(user, simCtx->bboxlist); CHKERRQ(ierr);
- 
-            // d. Remove the particles whose search failed (LOST) or that left the domain (EXITED).
-            ierr = CheckAndRemoveLostParticles(user, &removed_local_lost, &removed_global_lost,
-                                               &removed_scalar_lost, &simCtx->particlesExitedLastStep,
-                                               &simCtx->particlesExitedScalarLastStep); CHKERRQ(ierr);
-            simCtx->particlesLostLastStep = removed_global_lost;
-            simCtx->particlesLostScalarLastStep = removed_scalar_lost;
-            simCtx->particlesLostCumulative += removed_global_lost;
-            simCtx->particlesExitedCumulative += simCtx->particlesExitedLastStep;
-            if (removed_global_lost > 0) {
-                LOG_ALLOW(GLOBAL, LOG_WARNING, "Removed %" PetscInt_FMT " particles whose search failed (LOST) this step.\n", removed_global_lost);
-            }
-            if (simCtx->particlesExitedLastStep > 0) {
-                LOG_ALLOW(GLOBAL, LOG_INFO, "Removed %" PetscInt_FMT " particles that left the domain this step.\n", simCtx->particlesExitedLastStep);
-            }
+            // c. Settle all particles: find their new host cells, migrate them across ranks, and remove
+            //    those whose search failed or that left the domain.
+            ierr = SettleParticles(user); CHKERRQ(ierr);
 
-            // d2. Store the particles in host-cell order, so the per-particle loops below and in
+            // d. Store the particles in host-cell order, so the per-particle loops below and in
             //     the next step read neighbouring grid data for consecutive particles.
             ierr = SortParticlesByCell(user->swarm); CHKERRQ(ierr);
 

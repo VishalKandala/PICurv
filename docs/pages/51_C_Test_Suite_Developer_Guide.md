@@ -52,6 +52,7 @@ Representative named cases by suite (exact strings used in `PicurvTestCase` arra
   - `shared-runtime-fixture-contracts`
   - `setup-lifecycle-core-solver-setup`
   - `setup-lifecycle-particle-initialization`
+  - `setup-lifecycle-removes-unplaced-particles`
   - `setup-lifecycle-random-generators-and-cleanup`
   - `setup-lifecycle-cleanup-across-initialization-states`
   - `field-catalog-metadata-and-views`
