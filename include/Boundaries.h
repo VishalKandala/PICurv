@@ -158,6 +158,28 @@ PetscErrorCode CanRankServiceFace(const DMDALocalInfo *info, PetscInt IM_nodes_g
 PetscErrorCode GetBoundaryFaceElements(UserCtx *user, BCFace face_id, BoundaryFaceElements *elements);
 
 /**
+ * @brief The (i, j, k) indices of one element of a boundary face, from GetBoundaryFaceElements().
+ *
+ * @param[in]  elements The face's elements.
+ * @param[in]  p        Element along `a`, 0 to n[0] - 1.
+ * @param[in]  q        Element along `b`, 0 to n[1] - 1.
+ * @param[out] cell     The interior cell beside the element.
+ * @param[out] face     Where the element's metric and flux are stored.
+ * @param[out] dummy    The dummy cell beyond the face, where Ubcs is stored.
+ */
+static inline void GetBoundaryFaceElementIndices(const BoundaryFaceElements *elements, PetscInt p, PetscInt q,
+                                                 PetscInt cell[3], PetscInt face[3], PetscInt dummy[3])
+{
+    const PetscBool negative = (PetscBool)(elements->layer == 0);
+
+    cell[elements->a] = face[elements->a] = dummy[elements->a] = elements->lo[0] + p;
+    cell[elements->b] = face[elements->b] = dummy[elements->b] = elements->lo[1] + q;
+    face[elements->normal]  = elements->layer;
+    cell[elements->normal]  = negative ? elements->layer + 1 : elements->layer;
+    dummy[elements->normal] = negative ? elements->layer : elements->layer + 1;
+}
+
+/**
  * @brief Reports whether a boundary face is a wall that exerts shear on the flow.
  *
  * Every WALL face is impenetrable, and code that needs only that tests the type. A

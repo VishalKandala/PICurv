@@ -23,6 +23,9 @@ resources:
   ntasks_per_node: 32
   mem: "128G"
   time: "02:00:00"
+  # Optional: staging warns when the checkpoints and VTK frames it projects exceed this size
+  # (K, M, G, T or P, in powers of 1024). It is not passed to Slurm.
+  # scratch_quota: "5T"
 
 notifications:
   mail_user: "user@example.edu"  # optional, validated when set

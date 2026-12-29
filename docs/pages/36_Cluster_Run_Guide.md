@@ -150,6 +150,13 @@ This allows consistent local dry-run and cluster production flow from the same i
   product must be `nodes * ntasks_per_node`; without it `picurv` chooses one for that rank
   count (@ref p05_decomposition_ssec). The postprocessor resolves its own the same way.
   Sweeps apply the cluster decomposition to every member.
+- staging (`run`, `run --dry-run`, `sweep`) prints the disk use it projects: the size of one
+  checkpoint, from the grid, the enabled fields, the statistics windows and the seeded
+  particles, times the initial, cadence and final checkpoints; plus the field and particle
+  VTK frames when the post stage is requested in the same command. It warns when the total
+  exceeds `cluster.yml -> resources.scratch_quota`. The projection leaves out logs, statistics
+  VTK files, signal and walltime-guard checkpoints, and particles injected at inlets, and it
+  does not know what the quota already holds; `picurv storage status` reports actual sizes.
 - `--num-procs` in cluster mode is a consistency guard, not an independent rank selector:
   - allowed values are `1` (auto) or exactly `nodes * ntasks_per_node`.
   - any other value is rejected as a usage error (`CLI_USAGE_INVALID`, exit code 2).

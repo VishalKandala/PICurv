@@ -363,85 +363,33 @@ static PetscErrorCode PostStep_InletFlux(BoundaryCondition *self, BCContext *ctx
                                          PetscReal *local_inflow_contribution,
                                          PetscReal *local_outflow_contribution)
 {
-    PetscErrorCode ierr;
-    UserCtx*       user = ctx->user;
-    BCFace         face_id = ctx->face_id;
-    PetscBool      can_service;
-    
+    UserCtx             *user = ctx->user;
+    BCFace               face_id = ctx->face_id;
+    BoundaryFaceElements e;
+    const Cmpnts      ***ucont;
+    PetscReal            local_flux = 0.0;
+
     (void)self;
     (void)local_outflow_contribution;
-    
+
     PetscFunctionBeginUser;
     PROFILE_HELPER_BEGIN;
+    PetscCall(GetBoundaryFaceElements(user, face_id, &e));
+    if (e.n[0] * e.n[1] == 0) { PROFILE_HELPER_END; PetscFunctionReturn(0); }
 
-    DMDALocalInfo *info = &user->info;
-    Cmpnts ***ucont;
+    PetscCall(DMDAVecGetArrayRead(user->fda, user->Ucont, (void *)&ucont));
+    for (PetscInt q = 0; q < e.n[1]; q++)
+    for (PetscInt p = 0; p < e.n[0]; p++) {
+        PetscInt c[3], f[3], d[3];
 
-    PetscInt IM_nodes_global, JM_nodes_global,KM_nodes_global;
-
-    IM_nodes_global = user->IM;
-    JM_nodes_global = user->JM;
-    KM_nodes_global = user->KM;
-    
-    ierr = CanRankServiceFace(info,IM_nodes_global,JM_nodes_global,KM_nodes_global,face_id,&can_service); CHKERRQ(ierr);
-    
-
-    if (!can_service) { PROFILE_HELPER_END; PetscFunctionReturn(0); }
-    
-    ierr = DMDAVecGetArrayRead(user->fda, user->Ucont, (const Cmpnts***)&ucont); CHKERRQ(ierr);
-
-    PetscReal local_flux = 0.0;
-    
-    PetscInt xs = info->xs, xe = info->xs + info->xm;
-    PetscInt ys = info->ys, ye = info->ys + info->ym;
-    PetscInt zs = info->zs, ze = info->zs + info->zm;
-    PetscInt mx = info->mx, my = info->my, mz = info->mz;
-    
-    PetscInt lxs = xs, lxe = xe, lys = ys, lye = ye, lzs = zs, lze = ze;
-    if (xs == 0) lxs = xs + 1;
-    if (xe == mx) lxe = xe - 1;
-    if (ys == 0) lys = ys + 1;
-    if (ye == my) lye = ye - 1;
-    if (zs == 0) lzs = zs + 1;
-    if (ze == mz) lze = ze - 1;
-
-    // Sum ucont components
-    switch (face_id) {
-        case BC_FACE_NEG_X:
-        case BC_FACE_POS_X: {
-            PetscInt i = (face_id == BC_FACE_NEG_X) ? xs : mx - 2;
-            for (PetscInt k = lzs; k < lze; k++) {
-                for (PetscInt j = lys; j < lye; j++) {
-                    local_flux += ucont[k][j][i].x;
-                }
-            }
-        } break;
-        
-        case BC_FACE_NEG_Y:
-        case BC_FACE_POS_Y: {
-            PetscInt j = (face_id == BC_FACE_NEG_Y) ? ys : my - 2;
-            for (PetscInt k = lzs; k < lze; k++) {
-                for (PetscInt i = lxs; i < lxe; i++) {
-                    local_flux += ucont[k][j][i].y;
-                }
-            }
-        } break;
-        
-        case BC_FACE_NEG_Z:
-        case BC_FACE_POS_Z: {
-            PetscInt k = (face_id == BC_FACE_NEG_Z) ? zs : mz - 2;
-            for (PetscInt j = lys; j < lye; j++) {
-                for (PetscInt i = lxs; i < lxe; i++) {
-                    local_flux += ucont[k][j][i].z;
-                }
-            }
-        } break;
+        GetBoundaryFaceElementIndices(&e, p, q, c, f, d);
+        const Cmpnts flux = ucont[f[2]][f[1]][f[0]];
+        local_flux += (e.normal == 0) ? flux.x : (e.normal == 1) ? flux.y : flux.z;
     }
-
-    ierr = DMDAVecRestoreArrayRead(user->fda, user->Ucont, (const Cmpnts***)&ucont); CHKERRQ(ierr);
+    PetscCall(DMDAVecRestoreArrayRead(user->fda, user->Ucont, (void *)&ucont));
 
     *local_inflow_contribution += local_flux;
-    
+
     LOG_ALLOW(LOCAL, LOG_DEBUG, "PostStep_InletFlux: Face %d, flux = %.6e\n",
               face_id, local_flux);
 
@@ -653,100 +601,48 @@ static inline Cmpnts EvaluateInletCartesianVelocity(const BoundaryCondition *sel
 static PetscErrorCode ApplyFaceBoundaryVelocity(BoundaryCondition *self, BCContext *ctx,
                                                 FaceBoundaryVelocityRule rule)
 {
-    UserCtx *user = ctx->user;
-    BCFace face_id = ctx->face_id;
-    PetscBool can_service;
-    DMDALocalInfo *info = &user->info;
-    Cmpnts ***ubcs, ***ucont, ***csi, ***eta, ***zet, ***ucat;
-    PetscReal ***nvert;
+    UserCtx             *user = ctx->user;
+    BCFace               face_id = ctx->face_id;
+    BoundaryFaceElements e;
+    Cmpnts            ***ubcs, ***ucont;
+    const Cmpnts      ***metric, ***ucat;
+    const PetscReal   ***nvert;
 
     PetscFunctionBeginUser;
     PROFILE_HELPER_BEGIN;
+    PetscCall(GetBoundaryFaceElements(user, face_id, &e));
+    if (e.n[0] * e.n[1] == 0) { PROFILE_HELPER_END; PetscFunctionReturn(0); }
 
-    PetscCall(CanRankServiceFace(info, user->IM, user->JM, user->KM, face_id, &can_service));
-    if (!can_service) { PROFILE_HELPER_END; PetscFunctionReturn(0); }
+    const Vec       lmetric = (e.normal == 0) ? user->lCsi : (e.normal == 1) ? user->lEta : user->lZet;
+    const PetscReal sign = (e.layer == 0) ? 1.0 : -1.0;
 
     PetscCall(DMDAVecGetArray(user->fda, user->Bcs.Ubcs, &ubcs));
     PetscCall(DMDAVecGetArray(user->fda, user->Ucont, &ucont));
-    PetscCall(DMDAVecGetArrayRead(user->fda, user->lCsi, (const Cmpnts***)&csi));
-    PetscCall(DMDAVecGetArrayRead(user->fda, user->lEta, (const Cmpnts***)&eta));
-    PetscCall(DMDAVecGetArrayRead(user->fda, user->lZet, (const Cmpnts***)&zet));
-    PetscCall(DMDAVecGetArrayRead(user->da, user->lNvert, (const PetscReal***)&nvert));
-    PetscCall(DMDAVecGetArrayRead(user->fda, user->lUcat, (const Cmpnts***)&ucat));
+    PetscCall(DMDAVecGetArrayRead(user->fda, lmetric, (void *)&metric));
+    PetscCall(DMDAVecGetArrayRead(user->da, user->lNvert, (void *)&nvert));
+    PetscCall(DMDAVecGetArrayRead(user->fda, user->lUcat, (void *)&ucat));
 
-    const PetscInt xs = info->xs, xe = info->xs + info->xm;
-    const PetscInt ys = info->ys, ye = info->ys + info->ym;
-    const PetscInt zs = info->zs, ze = info->zs + info->zm;
-    const PetscInt mx = info->mx, my = info->my, mz = info->mz;
-    PetscInt lxs = xs, lxe = xe, lys = ys, lye = ye, lzs = zs, lze = ze;
-    if (xs == 0) lxs++;
-    if (xe == mx) lxe--;
-    if (ys == 0) lys++;
-    if (ye == my) lye--;
-    if (zs == 0) lzs++;
-    if (ze == mz) lze--;
+    for (PetscInt q = 0; q < e.n[1]; q++)
+    for (PetscInt p = 0; p < e.n[0]; p++) {
+        PetscInt c[3], f[3], d[3];
 
-    switch (face_id) {
-        case BC_FACE_NEG_X:
-        case BC_FACE_POS_X: {
-            const PetscReal sign = (face_id == BC_FACE_NEG_X) ? 1.0 : -1.0;
-            const PetscInt i = (face_id == BC_FACE_NEG_X) ? xs : mx - 2;
-            const PetscInt ib = i + (sign < 0);
-            for (PetscInt k = lzs; k < lze; k++) {
-                for (PetscInt j = lys; j < lye; j++) {
-                    if ((sign > 0 && nvert[k][j][i + 1] > 0.1) ||
-                        (sign < 0 && nvert[k][j][i] > 0.1)) continue;
-                    const Cmpnts metric = csi[k][j][i];
-                    const Cmpnts velocity = rule(self, face_id, i, j, k, metric, sign,
-                                                 (sign > 0) ? ucat[k][j][i + 1] : ucat[k][j][i]);
-                    ubcs[k][j][ib] = velocity;
-                    ucont[k][j][i].x = velocity.x * metric.x + velocity.y * metric.y + velocity.z * metric.z;
-                }
-            }
-        } break;
-        case BC_FACE_NEG_Y:
-        case BC_FACE_POS_Y: {
-            const PetscReal sign = (face_id == BC_FACE_NEG_Y) ? 1.0 : -1.0;
-            const PetscInt j = (face_id == BC_FACE_NEG_Y) ? ys : my - 2;
-            const PetscInt jb = j + (sign < 0);
-            for (PetscInt k = lzs; k < lze; k++) {
-                for (PetscInt i = lxs; i < lxe; i++) {
-                    if ((sign > 0 && nvert[k][j + 1][i] > 0.1) ||
-                        (sign < 0 && nvert[k][j][i] > 0.1)) continue;
-                    const Cmpnts metric = eta[k][j][i];
-                    const Cmpnts velocity = rule(self, face_id, i, j, k, metric, sign,
-                                                 (sign > 0) ? ucat[k][j + 1][i] : ucat[k][j][i]);
-                    ubcs[k][jb][i] = velocity;
-                    ucont[k][j][i].y = velocity.x * metric.x + velocity.y * metric.y + velocity.z * metric.z;
-                }
-            }
-        } break;
-        case BC_FACE_NEG_Z:
-        case BC_FACE_POS_Z: {
-            const PetscReal sign = (face_id == BC_FACE_NEG_Z) ? 1.0 : -1.0;
-            const PetscInt k = (face_id == BC_FACE_NEG_Z) ? zs : mz - 2;
-            const PetscInt kb = k + (sign < 0);
-            for (PetscInt j = lys; j < lye; j++) {
-                for (PetscInt i = lxs; i < lxe; i++) {
-                    if ((sign > 0 && nvert[k + 1][j][i] > 0.1) ||
-                        (sign < 0 && nvert[k][j][i] > 0.1)) continue;
-                    const Cmpnts metric = zet[k][j][i];
-                    const Cmpnts velocity = rule(self, face_id, i, j, k, metric, sign,
-                                                 (sign > 0) ? ucat[k + 1][j][i] : ucat[k][j][i]);
-                    ubcs[kb][j][i] = velocity;
-                    ucont[k][j][i].z = velocity.x * metric.x + velocity.y * metric.y + velocity.z * metric.z;
-                }
-            }
-        } break;
+        GetBoundaryFaceElementIndices(&e, p, q, c, f, d);
+        if (nvert[c[2]][c[1]][c[0]] > 0.1) continue;
+
+        const Cmpnts    S = metric[f[2]][f[1]][f[0]];
+        const Cmpnts    velocity = rule(self, face_id, f[0], f[1], f[2], S, sign, ucat[c[2]][c[1]][c[0]]);
+        const PetscReal flux = velocity.x * S.x + velocity.y * S.y + velocity.z * S.z;
+        Cmpnts         *face_flux = &ucont[f[2]][f[1]][f[0]];
+
+        ubcs[d[2]][d[1]][d[0]] = velocity;
+        *((e.normal == 0) ? &face_flux->x : (e.normal == 1) ? &face_flux->y : &face_flux->z) = flux;
     }
 
-    PetscCall(DMDAVecRestoreArray(user->fda, user->Bcs.Ubcs, &ubcs));
+    PetscCall(DMDAVecRestoreArrayRead(user->fda, user->lUcat, (void *)&ucat));
+    PetscCall(DMDAVecRestoreArrayRead(user->da, user->lNvert, (void *)&nvert));
+    PetscCall(DMDAVecRestoreArrayRead(user->fda, lmetric, (void *)&metric));
     PetscCall(DMDAVecRestoreArray(user->fda, user->Ucont, &ucont));
-    PetscCall(DMDAVecRestoreArrayRead(user->fda, user->lCsi, (const Cmpnts***)&csi));
-    PetscCall(DMDAVecRestoreArrayRead(user->fda, user->lEta, (const Cmpnts***)&eta));
-    PetscCall(DMDAVecRestoreArrayRead(user->fda, user->lZet, (const Cmpnts***)&zet));
-    PetscCall(DMDAVecRestoreArrayRead(user->fda, user->lUcat, (const Cmpnts***)&ucat));
-    PetscCall(DMDAVecRestoreArrayRead(user->da, user->lNvert, (const PetscReal***)&nvert));
+    PetscCall(DMDAVecRestoreArray(user->fda, user->Bcs.Ubcs, &ubcs));
     PROFILE_HELPER_END;
     PetscFunctionReturn(0);
 }
@@ -1453,128 +1349,41 @@ PetscErrorCode Create_OutletConservation(BoundaryCondition *bc)
 static PetscErrorCode PreStep_OutletConservation(BoundaryCondition *self, BCContext *ctx,
                                      PetscReal *local_inflow_contribution, PetscReal *local_outflow_contribution)
 {
-    PetscErrorCode ierr;
-    UserCtx*       user = ctx->user;
-    BCFace         face_id = ctx->face_id;
-    DMDALocalInfo* info = &user->info;
-    PetscBool      can_service;
+    UserCtx             *user = ctx->user;
+    BoundaryFaceElements e;
+    const Cmpnts      ***ucat, ***metric;
+    const PetscReal   ***nvert;
+    PetscReal            local_flux_out = 0.0;
 
-    // Suppress unused parameter warnings for clarity.
     (void)self;
     (void)local_inflow_contribution;
 
     PetscFunctionBeginUser;
     PROFILE_HELPER_BEGIN;
+    PetscCall(GetBoundaryFaceElements(user, ctx->face_id, &e));
+    if (e.n[0] * e.n[1] == 0) { PROFILE_HELPER_END; PetscFunctionReturn(0); }
 
-    // Step 1: Use the robust utility function to determine if this MPI rank owns a computable
-    // portion of the specified boundary face. If not, there is no work to do, so we exit immediately.
-    const PetscInt IM_nodes_global = user->IM;
-    const PetscInt JM_nodes_global = user->JM;
-    const PetscInt KM_nodes_global = user->KM;
-    ierr = CanRankServiceFace(info, IM_nodes_global, JM_nodes_global, KM_nodes_global, face_id, &can_service); CHKERRQ(ierr);
+    const Vec lmetric = (e.normal == 0) ? user->lCsi : (e.normal == 1) ? user->lEta : user->lZet;
 
-    if (!can_service) {
-        PROFILE_HELPER_END;
-        PetscFunctionReturn(0);
+    PetscCall(DMDAVecGetArrayRead(user->fda, user->lUcat, (void *)&ucat));
+    PetscCall(DMDAVecGetArrayRead(user->da, user->lNvert, (void *)&nvert));
+    PetscCall(DMDAVecGetArrayRead(user->fda, lmetric, (void *)&metric));
+
+    /* The flux the zero-gradient velocity carries: the adjacent cell's velocity through the face. */
+    for (PetscInt q = 0; q < e.n[1]; q++)
+    for (PetscInt p = 0; p < e.n[0]; p++) {
+        PetscInt c[3], f[3], d[3];
+
+        GetBoundaryFaceElementIndices(&e, p, q, c, f, d);
+        if (nvert[c[2]][c[1]][c[0]] >= 0.1) continue;
+        const Cmpnts u = ucat[c[2]][c[1]][c[0]], S = metric[f[2]][f[1]][f[0]];
+        local_flux_out += u.x * S.x + u.y * S.y + u.z * S.z;
     }
 
-    // Step 2: Get read-only access to the necessary PETSc arrays.
-    // We use the local versions (`lUcat`, `lNvert`) which include ghost cell data,
-    // ensuring we have the correct interior values adjacent to the boundary.
-    Cmpnts ***ucat, ***csi, ***eta, ***zet;
-    PetscReal ***nvert;
-    ierr = DMDAVecGetArrayRead(user->fda, user->lUcat, (const Cmpnts***)&ucat); CHKERRQ(ierr);
-    ierr = DMDAVecGetArrayRead(user->da, user->lNvert, (const PetscReal***)&nvert); CHKERRQ(ierr);
-    ierr = DMDAVecGetArrayRead(user->fda, user->lCsi, (const Cmpnts***)&csi); CHKERRQ(ierr);
-    ierr = DMDAVecGetArrayRead(user->fda, user->lEta, (const Cmpnts***)&eta); CHKERRQ(ierr);
-    ierr = DMDAVecGetArrayRead(user->fda, user->lZet, (const Cmpnts***)&zet); CHKERRQ(ierr);
+    PetscCall(DMDAVecRestoreArrayRead(user->fda, lmetric, (void *)&metric));
+    PetscCall(DMDAVecRestoreArrayRead(user->da, user->lNvert, (void *)&nvert));
+    PetscCall(DMDAVecRestoreArrayRead(user->fda, user->lUcat, (void *)&ucat));
 
-    PetscReal local_flux_out = 0.0;
-    const PetscInt xs=info->xs, xe=info->xs+info->xm;
-    const PetscInt ys=info->ys, ye=info->ys+info->ym;
-    const PetscInt zs=info->zs, ze=info->zs+info->zm;
-    const PetscInt mx=info->mx, my=info->my, mz=info->mz;
-
-    // Step 3: Replicate the legacy shrunk loop bounds to exclude corners and edges.
-    PetscInt lxs = xs; if (xs == 0)    lxs = xs + 1;
-    PetscInt lxe = xe; if (xe == mx)   lxe = xe - 1;
-    PetscInt lys = ys; if (ys == 0)    lys = ys + 1;
-    PetscInt lye = ye; if (ye == my)   lye = ye - 1;
-    PetscInt lzs = zs; if (zs == 0)    lzs = zs + 1;
-    PetscInt lze = ze; if (ze == mz)   lze = ze - 1;
-
-    // Step 4: Loop over the specified face using the corrected bounds and indexing to calculate flux.
-    switch (face_id) {
-        case BC_FACE_NEG_X: {
-            const PetscInt i_cell = xs + 1; // Index for first interior cell-centered data
-            const PetscInt i_face = xs;     // Index for the -X face of that cell
-            for (int k=lzs; k<lze; k++) for (int j=lys; j<lye; j++) {
-                if (nvert[k][j][i_cell] < 0.1) {
-                    local_flux_out += (ucat[k][j][i_cell].x * csi[k][j][i_face].x + ucat[k][j][i_cell].y * csi[k][j][i_face].y + ucat[k][j][i_cell].z * csi[k][j][i_face].z);
-                }
-            }
-            break;
-        }
-        case BC_FACE_POS_X: {
-            const PetscInt i_cell = xe - 2; // Index for last interior cell-centered data
-            const PetscInt i_face = xe - 2; // Index for the +X face of that cell
-            for (int k=lzs; k<lze; k++) for (int j=lys; j<lye; j++) {
-                if (nvert[k][j][i_cell] < 0.1) {
-                    local_flux_out += (ucat[k][j][i_cell].x * csi[k][j][i_face].x + ucat[k][j][i_cell].y * csi[k][j][i_face].y + ucat[k][j][i_cell].z * csi[k][j][i_face].z);
-                }
-            }
-            break;
-        }
-        case BC_FACE_NEG_Y: {
-            const PetscInt j_cell = ys + 1;
-            const PetscInt j_face = ys;
-            for (int k=lzs; k<lze; k++) for (int i=lxs; i<lxe; i++) {
-                if (nvert[k][j_cell][i] < 0.1) {
-                    local_flux_out += (ucat[k][j_cell][i].x * eta[k][j_face][i].x + ucat[k][j_cell][i].y * eta[k][j_face][i].y + ucat[k][j_cell][i].z * eta[k][j_face][i].z);
-                }
-            }
-            break;
-        }
-        case BC_FACE_POS_Y: {
-            const PetscInt j_cell = ye - 2;
-            const PetscInt j_face = ye - 2;
-            for (int k=lzs; k<lze; k++) for (int i=lxs; i<lxe; i++) {
-                if (nvert[k][j_cell][i] < 0.1) {
-                    local_flux_out += (ucat[k][j_cell][i].x * eta[k][j_face][i].x + ucat[k][j_cell][i].y * eta[k][j_face][i].y + ucat[k][j_cell][i].z * eta[k][j_face][i].z);
-                }
-            }
-            break;
-        }
-        case BC_FACE_NEG_Z: {
-            const PetscInt k_cell = zs + 1;
-            const PetscInt k_face = zs;
-            for (int j=lys; j<lye; j++) for (int i=lxs; i<lxe; i++) {
-                if (nvert[k_cell][j][i] < 0.1) {
-                    local_flux_out += (ucat[k_cell][j][i].x * zet[k_face][j][i].x + ucat[k_cell][j][i].y * zet[k_face][j][i].y + ucat[k_cell][j][i].z * zet[k_face][j][i].z);
-                }
-            }
-            break;
-        }
-        case BC_FACE_POS_Z: {
-            const PetscInt k_cell = ze - 2;
-            const PetscInt k_face = ze - 2;
-            for (int j=lys; j<lye; j++) for (int i=lxs; i<lxe; i++) {
-                if (nvert[k_cell][j][i] < 0.1) {
-                    local_flux_out += (ucat[k_cell][j][i].x * zet[k_face][j][i].x + ucat[k_cell][j][i].y * zet[k_face][j][i].y + ucat[k_cell][j][i].z * zet[k_face][j][i].z);
-                }
-            }
-            break;
-        }
-    }
-
-    // Step 5: Restore the PETSc arrays.
-    ierr = DMDAVecRestoreArrayRead(user->fda, user->lUcat, (const Cmpnts***)&ucat); CHKERRQ(ierr);
-    ierr = DMDAVecRestoreArrayRead(user->da, user->lNvert, (const PetscReal***)&nvert); CHKERRQ(ierr);
-    ierr = DMDAVecRestoreArrayRead(user->fda, user->lCsi, (const Cmpnts***)&csi); CHKERRQ(ierr);
-    ierr = DMDAVecRestoreArrayRead(user->fda, user->lEta, (const Cmpnts***)&eta); CHKERRQ(ierr);
-    ierr = DMDAVecRestoreArrayRead(user->fda, user->lZet, (const Cmpnts***)&zet); CHKERRQ(ierr);
-
-    // Step 6: Add this face's calculated flux to the accumulator for this rank.
     *local_outflow_contribution += local_flux_out;
 
     PROFILE_HELPER_END;
@@ -1752,12 +1561,11 @@ static PetscErrorCode OutletConservationClip(UserCtx *user, BCFace face_id, Outl
  */
 static PetscErrorCode Apply_OutletConservation(BoundaryCondition *self, BCContext *ctx)
 {
-    PetscErrorCode ierr;
-    UserCtx*       user = ctx->user;
-    BCFace         face_id = ctx->face_id;
-    DMDALocalInfo* info = &user->info;
-    PetscBool      can_service;
-    PetscBool      clip_applied = PETSC_FALSE;
+    PetscErrorCode       ierr;
+    UserCtx             *user = ctx->user;
+    BCFace               face_id = ctx->face_id;
+    BoundaryFaceElements e;
+    PetscBool            clip_applied = PETSC_FALSE;
 
     PetscFunctionBeginUser;
     PROFILE_FUNCTION_BEGIN;
@@ -1774,7 +1582,7 @@ static PetscErrorCode Apply_OutletConservation(BoundaryCondition *self, BCContex
     LOG_ALLOW(GLOBAL, LOG_DEBUG, "Outlet Correction on Face %d: Imbalance=%.4e, Pre-calc Area=%.4e, V_corr=%.4e\n",
               face_id, flux_imbalance, user->simCtx->AreaOutSum, velocity_correction);
 
-    // Backflow clip (collective, so before the can_service exit). When it applies, it has
+    // Backflow clip (collective, so before the exit of a rank without the face). When it applies, it has
     // written this face; otherwise the uniform rule below runs unchanged.
     ierr = OutletConservationClip(user, face_id, (OutletConservationData*)self->data,
                                   velocity_correction, &clip_applied); CHKERRQ(ierr);
@@ -1783,184 +1591,43 @@ static PetscErrorCode Apply_OutletConservation(BoundaryCondition *self, BCContex
         PetscFunctionReturn(0);
     }
 
-    const PetscInt IM_nodes_global = user->IM;
-    const PetscInt JM_nodes_global = user->JM;
-    const PetscInt KM_nodes_global = user->KM;
-    ierr = CanRankServiceFace(info, IM_nodes_global, JM_nodes_global, KM_nodes_global, face_id, &can_service); CHKERRQ(ierr);
-    
-    if (!can_service) {
-        PROFILE_FUNCTION_END;
-        PetscFunctionReturn(0);
-    }
+    PetscCall(GetBoundaryFaceElements(user, face_id, &e));
+    if (e.n[0] * e.n[1] == 0) { PROFILE_FUNCTION_END; PetscFunctionReturn(0); }
 
     // --- STEP 2: Apply the correction to ucont on the outlet face ---
+    const Vec          lmetric = (e.normal == 0) ? user->lCsi : (e.normal == 1) ? user->lEta : user->lZet;
+    Cmpnts          ***ubcs, ***ucont;
+    const Cmpnts    ***metric, ***ucat;
+    const PetscReal ***nvert;
 
-    // Get read/write access to necessary arrays
+    PetscCall(DMDAVecGetArray(user->fda, user->Bcs.Ubcs, &ubcs));
+    PetscCall(DMDAVecGetArray(user->fda, user->Ucont, &ucont));
+    PetscCall(DMDAVecGetArrayRead(user->fda, user->lUcat, (void *)&ucat));
+    PetscCall(DMDAVecGetArrayRead(user->fda, lmetric, (void *)&metric));
+    PetscCall(DMDAVecGetArrayRead(user->da, user->lNvert, (void *)&nvert));
 
-    Cmpnts ***ubcs, ***ucont, ***csi, ***eta, ***zet, ***ucat;
-    PetscReal ***nvert;
-    ierr = DMDAVecGetArray(user->fda, user->Bcs.Ubcs, &ubcs); CHKERRQ(ierr);
-    ierr = DMDAVecGetArray(user->fda, user->Ucont, &ucont); CHKERRQ(ierr);
-    ierr = DMDAVecGetArrayRead(user->fda,user->lUcat, (const Cmpnts***)&ucat); CHKERRQ(ierr);  
-    ierr = DMDAVecGetArrayRead(user->fda, user->lCsi, (const Cmpnts***)&csi); CHKERRQ(ierr);
-    ierr = DMDAVecGetArrayRead(user->fda, user->lEta, (const Cmpnts***)&eta); CHKERRQ(ierr);
-    ierr = DMDAVecGetArrayRead(user->fda, user->lZet, (const Cmpnts***)&zet); CHKERRQ(ierr);
-    ierr = DMDAVecGetArrayRead(user->da, user->lNvert, (const PetscReal***)&nvert); CHKERRQ(ierr);
+    for (PetscInt q = 0; q < e.n[1]; q++)
+    for (PetscInt p = 0; p < e.n[0]; p++) {
+        PetscInt c[3], f[3], d[3];
 
-    // Get local grid bounds to exclude corners/edges
-    PetscInt xs = info->xs, xe = info->xs + info->xm;
-    PetscInt ys = info->ys, ye = info->ys + info->ym;
-    PetscInt zs = info->zs, ze = info->zs + info->zm;
-    PetscInt mx = info->mx, my = info->my, mz = info->mz;
-    PetscInt lxs = xs, lxe = xe, lys = ys, lye = ye, lzs = zs, lze = ze;
+        GetBoundaryFaceElementIndices(&e, p, q, c, f, d);
+        if (nvert[c[2]][c[1]][c[0]] >= 0.1) continue;
 
-    if (xs == 0) lxs = xs + 1;
-    if (xe == mx) lxe = xe - 1;
-    if (ys == 0) lys = ys + 1;
-    if (ye == my) lye = ye - 1;
-    if (zs == 0) lzs = zs + 1;          
-    if (ze == mz) lze = ze - 1;
+        const Cmpnts    u = ucat[c[2]][c[1]][c[0]], S = metric[f[2]][f[1]][f[0]];
+        const PetscReal uncorrected_flux = u.x * S.x + u.y * S.y + u.z * S.z;
+        const PetscReal area = sqrt(S.x * S.x + S.y * S.y + S.z * S.z);
+        Cmpnts         *face_flux = &ucont[f[2]][f[1]][f[0]];
 
-    // Loop over faces and apply correction    
-    switch(face_id){
-        case BC_FACE_NEG_X:{
-            const PetscInt i_cell = xs + 1;
-            const PetscInt i_face = xs;
-            const PetscInt i_dummy = xs;
-            for (PetscInt k = lzs; k < lze; k++) {
-                for (PetscInt j = lys; j < lye; j++) {
-                    if (nvert[k][j][i_cell] < 0.1) {
-                        // Set ubcs
-                        ubcs[k][j][i_dummy] = ucat[k][j][i_cell];
+        ubcs[d[2]][d[1]][d[0]] = u;
+        *((e.normal == 0) ? &face_flux->x : (e.normal == 1) ? &face_flux->y : &face_flux->z) =
+            uncorrected_flux + velocity_correction * area;
+    }
 
-                        // Calculate Local uncorrected original flux
-                        PetscReal Uncorrected_local_flux = (ubcs[k][j][i_dummy].x * csi[k][j][i_face].x) + (ubcs[k][j][i_dummy].y * csi[k][j][i_face].y) + (ubcs[k][j][i_dummy].z * csi[k][j][i_face].z);
-                        
-                        PetscReal Cell_Area = sqrt((csi[k][j][i_face].x*csi[k][j][i_face].x) + (csi[k][j][i_face].y*csi[k][j][i_face].y) + (csi[k][j][i_face].z*csi[k][j][i_face].z));
-                                                
-                        PetscReal Correction_flux = velocity_correction*Cell_Area;
-
-                        ucont[k][j][i_face].x = Uncorrected_local_flux + Correction_flux;
-                    }     
-                }
-            }
-            break;        
-        }
-        case BC_FACE_POS_X:{
-            const PetscInt i_cell = xe - 2;
-            const PetscInt i_face = xe - 2;
-            const PetscInt i_dummy = xe - 1;
-            for(PetscInt k = lzs; k < lze; k++) for (PetscInt j = lys; j < lye; j++){
-                if(nvert[k][j][i_cell]<0.1){
-                    // Set ubcs
-                    ubcs[k][j][i_dummy] = ucat[k][j][i_cell];
-                    
-                    // Calculate Local uncorrected original flux
-                    PetscReal Uncorrected_local_flux = (ubcs[k][j][i_dummy].x * csi[k][j][i_face].x) + (ubcs[k][j][i_dummy].y * csi[k][j][i_face].y) + (ubcs[k][j][i_dummy].z * csi[k][j][i_face].z);
-                    
-                    PetscReal Cell_Area = sqrt((csi[k][j][i_face].x*csi[k][j][i_face].x) + (csi[k][j][i_face].y*csi[k][j][i_face].y) + (csi[k][j][i_face].z*csi[k][j][i_face].z));
-                                            
-                    PetscReal Correction_flux = velocity_correction*Cell_Area;
-
-                    ucont[k][j][i_face].x = Uncorrected_local_flux + Correction_flux;
-                }
-            }
-            break;
-        }
-        case BC_FACE_NEG_Y:{
-            const PetscInt j_cell = ys + 1;
-            const PetscInt j_face = ys;
-            const PetscInt j_dummy = ys;
-            for(PetscInt k = lzs; k < lze; k++) for (PetscInt i = lxs; i < lxe; i++){
-                if(nvert[k][j_cell][i]<0.1){
-                    // Set ubcs
-                    ubcs[k][j_dummy][i] = ucat[k][j_cell][i];
-
-                    // Calculate Local uncorrected original flux
-                    PetscReal Uncorrected_local_flux = (ubcs[k][j_dummy][i].x*eta[k][j_face][i].x) + (ubcs[k][j_dummy][i].y*eta[k][j_face][i].y)  + (ubcs[k][j_dummy][i].z*eta[k][j_face][i].z);
-                    
-                    PetscReal Cell_Area = sqrt((eta[k][j_face][i].x*eta[k][j_face][i].x)+(eta[k][j_face][i].y*eta[k][j_face][i].y)+(eta[k][j_face][i].z*eta[k][j_face][i].z));
-
-                    PetscReal Correction_flux = velocity_correction*Cell_Area;
-
-                    ucont[k][j_face][i].y = Uncorrected_local_flux + Correction_flux;
-                }
-            }
-            break;
-        }
-        case BC_FACE_POS_Y:{
-            const PetscInt j_cell = ye - 2;
-            const PetscInt j_face = ye - 2;
-            const PetscInt j_dummy = ye - 1;
-            for(PetscInt k = lzs; k < lze; k++) for (PetscInt i = lxs; i < lxe; i++){
-                if(nvert[k][j_cell][i]<0.1){
-                    // Set ubcs
-                    ubcs[k][j_dummy][i] = ucat[k][j_cell][i];
-
-                    // Calculate Local uncorrected original flux
-                    PetscReal Uncorrected_local_flux = (ubcs[k][j_dummy][i].x*eta[k][j_face][i].x) + (ubcs[k][j_dummy][i].y*eta[k][j_face][i].y)  + (ubcs[k][j_dummy][i].z*eta[k][j_face][i].z);
-                    
-                    PetscReal Cell_Area = sqrt((eta[k][j_face][i].x*eta[k][j_face][i].x)+(eta[k][j_face][i].y*eta[k][j_face][i].y)+(eta[k][j_face][i].z*eta[k][j_face][i].z));
-
-                    PetscReal Correction_flux = velocity_correction*Cell_Area;
-
-                    ucont[k][j_face][i].y = Uncorrected_local_flux + Correction_flux;
-                }
-            }
-            break;
-        }
-        case BC_FACE_NEG_Z:{
-            const PetscInt k_cell = zs + 1;
-            const PetscInt k_face = zs;
-            const PetscInt k_dummy = zs;
-            for(PetscInt j = lys; j < lye; j++) for (PetscInt i = lxs; i < lxe; i++){
-                if(nvert[k_cell][j][i]<0.1){
-                    // Set ubcs
-                    ubcs[k_dummy][j][i] = ucat[k_cell][j][i];
-
-                    // Calculate Local uncorrected original flux
-                    PetscReal Uncorrected_local_flux = ((ubcs[k_dummy][j][i].x*zet[k_face][j][i].x) + (ubcs[k_dummy][j][i].y*zet[k_face][j][i].y) + (ubcs[k_dummy][j][i].z*zet[k_face][j][i].z));
-
-                    PetscReal Cell_Area = sqrt((zet[k_face][j][i].x*zet[k_face][j][i].x)+(zet[k_face][j][i].y*zet[k_face][j][i].y)+(zet[k_face][j][i].z*zet[k_face][j][i].z));
-
-                    PetscReal Correction_flux = velocity_correction*Cell_Area;
-
-                    ucont[k_face][j][i].z = Uncorrected_local_flux + Correction_flux;
-                }
-            }
-            break;
-        }
-        case BC_FACE_POS_Z:{
-            const PetscInt k_cell = ze - 2;
-            const PetscInt k_face = ze - 2;
-            const PetscInt k_dummy = ze - 1;
-             for(PetscInt j = lys; j < lye; j++) for (PetscInt i = lxs; i < lxe; i++){
-                if(nvert[k_cell][j][i]<0.1){
-                    // Set ubcs
-                    ubcs[k_dummy][j][i] = ucat[k_cell][j][i];
-
-                    // Calculate Local uncorrected original flux
-                    PetscReal Uncorrected_local_flux = ((ubcs[k_dummy][j][i].x*zet[k_face][j][i].x) + (ubcs[k_dummy][j][i].y*zet[k_face][j][i].y) + (ubcs[k_dummy][j][i].z*zet[k_face][j][i].z));
-
-                    PetscReal Cell_Area = sqrt((zet[k_face][j][i].x*zet[k_face][j][i].x)+(zet[k_face][j][i].y*zet[k_face][j][i].y)+(zet[k_face][j][i].z*zet[k_face][j][i].z));
-
-                    PetscReal Correction_flux = velocity_correction*Cell_Area;
-
-                    ucont[k_face][j][i].z = Uncorrected_local_flux + Correction_flux;
-                }
-            }
-            break;           
-        }
-    }    
-    
-    // Restore all arrays
-    ierr = DMDAVecRestoreArray(user->fda, user->Bcs.Ubcs, &ubcs); CHKERRQ(ierr);
-    ierr = DMDAVecRestoreArray(user->fda, user->Ucont, &ucont); CHKERRQ(ierr);
-    ierr = DMDAVecRestoreArrayRead(user->fda,user->lUcat, (const Cmpnts***)&ucat); CHKERRQ(ierr);  
-    ierr = DMDAVecRestoreArrayRead(user->fda, user->lCsi, (const Cmpnts***)&csi); CHKERRQ(ierr);
-    ierr = DMDAVecRestoreArrayRead(user->fda, user->lEta, (const Cmpnts***)&eta); CHKERRQ(ierr);
-    ierr = DMDAVecRestoreArrayRead(user->fda, user->lZet, (const Cmpnts***)&zet); CHKERRQ(ierr);
-    ierr = DMDAVecRestoreArrayRead(user->da, user->lNvert, (const PetscReal***)&nvert); CHKERRQ(ierr);
+    PetscCall(DMDAVecRestoreArrayRead(user->da, user->lNvert, (void *)&nvert));
+    PetscCall(DMDAVecRestoreArrayRead(user->fda, lmetric, (void *)&metric));
+    PetscCall(DMDAVecRestoreArrayRead(user->fda, user->lUcat, (void *)&ucat));
+    PetscCall(DMDAVecRestoreArray(user->fda, user->Ucont, &ucont));
+    PetscCall(DMDAVecRestoreArray(user->fda, user->Bcs.Ubcs, &ubcs));
 
     PROFILE_FUNCTION_END;
     PetscFunctionReturn(0);
@@ -1973,128 +1640,40 @@ static PetscErrorCode PostStep_OutletConservation(BoundaryCondition *self, BCCon
                                                    PetscReal *local_inflow_contribution,
                                                    PetscReal *local_outflow_contribution)
 {
-    PetscErrorCode ierr;
-    UserCtx*       user = ctx->user;
-    BCFace         face_id = ctx->face_id;
-    DMDALocalInfo* info = &user->info;
-    PetscBool      can_service;
-    
+    UserCtx             *user = ctx->user;
+    BCFace               face_id = ctx->face_id;
+    BoundaryFaceElements e;
+    const Cmpnts      ***ucont;
+    const PetscReal   ***nvert;
+    PetscReal            local_flux = 0.0;
+
     (void)self;
     (void)local_inflow_contribution;
-    
+
     PetscFunctionBeginUser;
     PROFILE_HELPER_BEGIN;
-    const PetscInt IM_nodes_global = user->IM;
-    const PetscInt JM_nodes_global = user->JM;
-    const PetscInt KM_nodes_global = user->KM;
-    ierr = CanRankServiceFace(info, IM_nodes_global, JM_nodes_global, KM_nodes_global, face_id, &can_service); CHKERRQ(ierr);
+    PetscCall(GetBoundaryFaceElements(user, face_id, &e));
+    if (e.n[0] * e.n[1] == 0) { PROFILE_HELPER_END; PetscFunctionReturn(0); }
 
-    if (!can_service) { PROFILE_HELPER_END; PetscFunctionReturn(0); }
+    PetscCall(DMDAVecGetArrayRead(user->fda, user->Ucont, (void *)&ucont));
+    PetscCall(DMDAVecGetArrayRead(user->da, user->lNvert, (void *)&nvert));
 
-    // Get arrays (need both ucont and nvert)
-    Cmpnts ***ucont;
-    PetscReal ***nvert;  // ✅ ADD nvert
-    
-    ierr = DMDAVecGetArrayRead(user->fda, user->Ucont, (const Cmpnts***)&ucont); CHKERRQ(ierr);
-    ierr = DMDAVecGetArrayRead(user->da, user->lNvert, (const PetscReal***)&nvert); CHKERRQ(ierr);  // ✅ ADD
+    /* The applied flux over the same fluid elements PreStep measures. */
+    for (PetscInt q = 0; q < e.n[1]; q++)
+    for (PetscInt p = 0; p < e.n[0]; p++) {
+        PetscInt c[3], f[3], d[3];
 
-    PetscReal local_flux = 0.0;
-    
-    PetscInt xs = info->xs, xe = info->xs + info->xm;
-    PetscInt ys = info->ys, ye = info->ys + info->ym;
-    PetscInt zs = info->zs, ze = info->zs + info->zm;
-    PetscInt mx = info->mx, my = info->my, mz = info->mz;
-    
-    PetscInt lxs = xs, lxe = xe, lys = ys, lye = ye, lzs = zs, lze = ze;
-    if (xs == 0) lxs = xs + 1;
-    if (xe == mx) lxe = xe - 1;
-    if (ys == 0) lys = ys + 1;
-    if (ye == my) lye = ye - 1;
-    if (zs == 0) lzs = zs + 1;
-    if (ze == mz) lze = ze - 1;
-
-    // Sum ucont components, skipping solid cells (same indices as PreStep)
-    switch (face_id) {
-        case BC_FACE_NEG_X: {
-            const PetscInt i_cell = xs + 1;  // ✅ Match PreStep
-            const PetscInt i_face = xs;
-            for (PetscInt k = lzs; k < lze; k++) {
-                for (PetscInt j = lys; j < lye; j++) {
-                    if (nvert[k][j][i_cell] < 0.1) {  // ✅ Skip solid cells
-                        local_flux += ucont[k][j][i_face].x;
-                    }
-                }
-            }
-        } break;
-        
-        case BC_FACE_POS_X: {
-            const PetscInt i_cell = xe - 2;  // ✅ Match PreStep
-            const PetscInt i_face = xe - 2;
-            for (PetscInt k = lzs; k < lze; k++) {
-                for (PetscInt j = lys; j < lye; j++) {
-                    if (nvert[k][j][i_cell] < 0.1) {  // ✅ Skip solid cells
-                        local_flux += ucont[k][j][i_face].x;
-                    }
-                }
-            }
-        } break;
-        
-        case BC_FACE_NEG_Y: {
-            const PetscInt j_cell = ys + 1;  // ✅ Match PreStep
-            const PetscInt j_face = ys;
-            for (PetscInt k = lzs; k < lze; k++) {
-                for (PetscInt i = lxs; i < lxe; i++) {
-                    if (nvert[k][j_cell][i] < 0.1) {  // ✅ Skip solid cells
-                        local_flux += ucont[k][j_face][i].y;
-                    }
-                }
-            }
-        } break;
-        
-        case BC_FACE_POS_Y: {
-            const PetscInt j_cell = ye - 2;  // ✅ Match PreStep
-            const PetscInt j_face = ye - 2;
-            for (PetscInt k = lzs; k < lze; k++) {
-                for (PetscInt i = lxs; i < lxe; i++) {
-                    if (nvert[k][j_cell][i] < 0.1) {  // ✅ Skip solid cells
-                        local_flux += ucont[k][j_face][i].y;
-                    }
-                }
-            }
-        } break;
-        
-        case BC_FACE_NEG_Z: {
-            const PetscInt k_cell = zs + 1;  // ✅ Match PreStep
-            const PetscInt k_face = zs;
-            for (PetscInt j = lys; j < lye; j++) {
-                for (PetscInt i = lxs; i < lxe; i++) {
-                    if (nvert[k_cell][j][i] < 0.1) {  // ✅ Skip solid cells
-                        local_flux += ucont[k_face][j][i].z;
-                    }
-                }
-            }
-        } break;
-        
-        case BC_FACE_POS_Z: {
-            const PetscInt k_cell = ze - 2;  // ✅ Match PreStep
-            const PetscInt k_face = ze - 2;
-            for (PetscInt j = lys; j < lye; j++) {
-                for (PetscInt i = lxs; i < lxe; i++) {
-                    if (nvert[k_cell][j][i] < 0.1) {  // ✅ Skip solid cells
-                        local_flux += ucont[k_face][j][i].z;
-                    }
-                }
-            }
-        } break;
+        GetBoundaryFaceElementIndices(&e, p, q, c, f, d);
+        if (nvert[c[2]][c[1]][c[0]] >= 0.1) continue;
+        const Cmpnts flux = ucont[f[2]][f[1]][f[0]];
+        local_flux += (e.normal == 0) ? flux.x : (e.normal == 1) ? flux.y : flux.z;
     }
 
-    // Restore arrays
-    ierr = DMDAVecRestoreArrayRead(user->fda, user->Ucont, (const Cmpnts***)&ucont); CHKERRQ(ierr);
-    ierr = DMDAVecRestoreArrayRead(user->da, user->lNvert, (const PetscReal***)&nvert); CHKERRQ(ierr);  // ✅ ADD
+    PetscCall(DMDAVecRestoreArrayRead(user->da, user->lNvert, (void *)&nvert));
+    PetscCall(DMDAVecRestoreArrayRead(user->fda, user->Ucont, (void *)&ucont));
 
-    // Add to accumulator
     *local_outflow_contribution += local_flux;
-    
+
     LOG_ALLOW(LOCAL, LOG_DEBUG, "PostStep_OutletConservation: Face %d, corrected flux = %.6e\n",
               face_id, local_flux);
 
