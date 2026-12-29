@@ -124,18 +124,6 @@ PetscErrorCode GatherAllBoundingBoxes(UserCtx *user, BoundingBox **allBBoxes);
 PetscErrorCode BroadcastAllBoundingBoxes(UserCtx *user, BoundingBox **bboxlist);
 
 /**
- * @brief Calculates the center and area of the primary INLET face.
- *
- * This function identifies the primary INLET face from the boundary face
- * configurations, computes its geometric center and total area using a
- * generic utility function, and stores these results in the simulation context.
- *
- * @param user Pointer to the UserCtx containing boundary face information.
- * @return PetscErrorCode
- */
-PetscErrorCode CalculateInletProperties(UserCtx *user);
-
-/**
  * @brief Calculates the center and area of the primary OUTLET face.
  *
  * This function identifies the primary OUTLET face from the boundary face

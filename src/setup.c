@@ -520,10 +520,8 @@ PetscErrorCode CreateSimulationContext(int argc, char **argv, SimCtx **p_simCtx)
     simCtx->mom_last_converged  = PETSC_TRUE;
     simCtx->mom_max_unconverged_steps = 0; /* off: unconverged steps never stop a run unless asked */
     simCtx->mom_unconverged_streak = 0;
-    simCtx->mom_last_lambda_max = 0.0;   /* populated after first momentum solve */
     simCtx->mom_nk_monitor_history = PETSC_FALSE;
     simCtx->ps_ksp_pic_monitor_true_residual = PETSC_FALSE;
-    simCtx->cdisx = 0.0; simCtx->cdisy = 0.0; simCtx->cdisz = 0.0;
     simCtx->initialConditionStaged = PETSC_FALSE;
     simCtx->initialConditionField = IC_FIELD_UCAT;
     strcpy(simCtx->initialConditionDirectory, "config/initial_condition");
@@ -543,16 +541,13 @@ PetscErrorCode CreateSimulationContext(int argc, char **argv, SimCtx **p_simCtx)
     simCtx->verificationScalar.expression = NULL;
 
     // --- Group 6: Physical & Geometric Parameters ---
-    simCtx->Flux_in = 1.0;
-    simCtx->CMx_c=0.0; simCtx->CMy_c=0.0; simCtx->CMz_c=0.0;
     simCtx->wall_roughness_height = 1e-16;
     simCtx->schmidt_number = 1.0; simCtx->Turbulent_schmidt_number = 0.7;
     simCtx->iem_constant = 2.0;
 
     // --- Group 7: Grid, Domain, and Boundary Condition Settings ---
-    simCtx->block_number = 1; simCtx->inletprofile = 1;
+    simCtx->block_number = 1;
     simCtx->i_periodic = 0; simCtx->j_periodic = 0; simCtx->k_periodic = 0;
-    simCtx->pseudo_periodic = 0;
     strcpy(simCtx->grid_file, "config/grid.run");
     simCtx->generate_grid = PETSC_FALSE;
     simCtx->da_procs_x = PETSC_DECIDE;
@@ -561,7 +556,7 @@ PetscErrorCode CreateSimulationContext(int argc, char **argv, SimCtx **p_simCtx)
     simCtx->num_bcs_files = 1;
     ierr = PetscMalloc1(1, &simCtx->bcs_files); CHKERRQ(ierr);
     ierr = PetscStrallocpy("config/bcs.run", &simCtx->bcs_files[0]); CHKERRQ(ierr);
-    simCtx->FluxInSum = 0.0; simCtx->FluxOutSum = 0.0; simCtx->Fluxsum = 0.0;
+    simCtx->FluxInSum = 0.0; simCtx->FluxOutSum = 0.0;
     simCtx->drivingForceMagnitude = 0.0, simCtx->forceScalingFactor = 1.8;
     simCtx->drivingForceStep = -1;
     simCtx->drivenFluxMeasured = 0.0; simCtx->drivenFluxArea = 0.0;
@@ -569,9 +564,7 @@ PetscErrorCode CreateSimulationContext(int argc, char **argv, SimCtx **p_simCtx)
     simCtx->drivenFluxTargetLatched = PETSC_FALSE;
     simCtx->bulkVelocityCorrection = 0.0;
     simCtx->boundaryVelocityCorrection = 0.0;
-    simCtx->AreaInSum = 0.0; simCtx->AreaOutSum = 0.0;
-    simCtx->ccc = 0;
-    simCtx->ratio = 0.0;
+    simCtx->AreaOutSum = 0.0;
     
     
     // --- Group 8: Turbulence Modeling (LES) ---
@@ -615,7 +608,6 @@ PetscErrorCode CreateSimulationContext(int argc, char **argv, SimCtx **p_simCtx)
     simCtx->searchMetrics.bboxGuessFallbackCount = 0;
     simCtx->searchMetrics.maxParticlePassDepth = 0;
     simCtx->searchMetrics.currentSettlementPass = 0;
-    simCtx->C_IEM = 2.0;
 
     // --- Group 11: Logging and Custom Configuration ---
     strcpy(simCtx->allowedFile, "config/whitelist.run");
@@ -973,7 +965,6 @@ PetscErrorCode CreateSimulationContext(int argc, char **argv, SimCtx **p_simCtx)
               simCtx->initialConditionField);
     }
     ierr = VerificationFieldsCreate(simCtx); CHKERRQ(ierr);
-    // NOTE: cdisx,cdisy,cdisz haven't been parsed, add if necessary.
 
      //  --- Group 6
     LOG_ALLOW(GLOBAL,LOG_DEBUG, "Parsing Group 6: Physical & Geometric Parameters \n");   
@@ -997,14 +988,12 @@ PetscErrorCode CreateSimulationContext(int argc, char **argv, SimCtx **p_simCtx)
     PetscCheck(simCtx->block_number == 1, PETSC_COMM_WORLD, PETSC_ERR_SUP,
                "Multi-block domains are planned, not implemented: blocks are never coupled (got -nblk %" PetscInt_FMT ").",
                simCtx->block_number);
-    ierr = PetscOptionsGetInt(NULL, NULL, "-inlet", &simCtx->inletprofile, NULL); CHKERRQ(ierr);
     // NOTE: channelz was not parsed, likely set programmatically. We will omit its parsing call.
     ierr = PetscOptionsGetBool(NULL, NULL, "-grid", &simCtx->generate_grid, NULL); CHKERRQ(ierr);
     ierr = PetscOptionsGetString(NULL, NULL, "-grid_file", simCtx->grid_file, PETSC_MAX_PATH_LEN, NULL); CHKERRQ(ierr);
     ierr = PetscOptionsGetInt(NULL, NULL, "-da_processors_x", &simCtx->da_procs_x, NULL); CHKERRQ(ierr);
     ierr = PetscOptionsGetInt(NULL, NULL, "-da_processors_y", &simCtx->da_procs_y, NULL); CHKERRQ(ierr);
     ierr = PetscOptionsGetInt(NULL, NULL, "-da_processors_z", &simCtx->da_procs_z, NULL); CHKERRQ(ierr);
-    // NOTE: pseudo_periodic was not parsed. We will omit its parsing call. 
     PetscBool bcs_flg;
     char      file_list_str[PETSC_MAX_PATH_LEN * 10]; // Buffer for comma-separated list
 
@@ -2754,12 +2743,9 @@ PetscErrorCode SetupBoundaryConditions(SimCtx *simCtx)
     LOG_ALLOW(GLOBAL,LOG_INFO,"Computing grid metrics with boundary condition information.\n");
     ierr = CalculateAllGridMetrics(simCtx); CHKERRQ(ierr);
 
-    // --- Phase 2: Calculate inlet/outlet properties (requires computed metrics) ---
-    LOG_ALLOW(GLOBAL,LOG_INFO,"Calculating inlet and outlet face properties.\n");
+    // --- Phase 2: Calculate outlet properties (requires computed metrics) ---
+    LOG_ALLOW(GLOBAL,LOG_INFO,"Calculating outlet face properties.\n");
     for (PetscInt bi = 0; bi < simCtx->block_number; bi++) {
-        // Call the function to calculate the center of the inlet face & the inlet area, which may be used to calculate Boundary values.
-        ierr = CalculateInletProperties(&user_finest[bi]); CHKERRQ(ierr);
-
         // Call the function to calculate the center of the outlet face & the outlet area, which may be used to calculate Boundary values.
         ierr = CalculateOutletProperties(&user_finest[bi]); CHKERRQ(ierr);
     }

@@ -213,7 +213,7 @@ def categorize_struct(name: str) -> str:
         return "Runtime Control and Solver Orchestration"
     if name.startswith("VTK") or name == "PostProcessParams":
         return "I/O and Postprocessing"
-    if name in {"BoundingBox", "Cell", "Cmpnts", "Cmpnts2", "RankCellInfo", "RankNeighbors"}:
+    if name in {"BoundingBox", "Cell", "Cmpnts", "RankCellInfo", "RankNeighbors"}:
         return "Grid and Geometry"
     return "Generic Containers and Utilities"
 

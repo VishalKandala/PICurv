@@ -91,6 +91,7 @@ through a PETSc passthrough, where they now surface as PETSc "unused option" war
 | `-read_fields` | `readFields` | legacy field-read switch; `-euler_field_source load` owns this |
 | `-rs_fsi`, `-duplicate` | `rstart_fsi`, `duplicate` | legacy FSI restart switches |
 | `-no_of_bodies` | `NumberOfBodies` | removed with the legacy immersed-body flux routine of `poisson.c`, its only reader |
+| `-inlet` | `inletprofile` | legacy inlet-profile code; removed 2026-12-29 with the other unread `SimCtx` members and `CalculateInletProperties()`, which only filled some of them |
 | `-poisson_tol` | `poisson_tol` | a Poisson tolerance nothing read; removed with the `poisson_solver.tolerance` YAML key, which validation now refuses in favour of `absolute_tolerance`/`relative_tolerance`, and the conductor no longer emits it beside `-ps_ksp_atol` |
 
 Recover any of them from history (the parent of the commit that removes this table's

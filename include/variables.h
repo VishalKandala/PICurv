@@ -138,11 +138,6 @@ typedef struct Cmpnts {
     PetscScalar x, y, z;
 } Cmpnts;
 
-/** @brief A 2D point or vector with PetscScalar components. */
-typedef struct Cmpnts2 {
-    PetscScalar x, y;
-} Cmpnts2;
-
 /** @brief A symmetric second-order tensor stored by its six independent components.
  *
  * The three missing components are recovered by symmetry: `yx == xy`, `zx == xz`,
@@ -804,7 +799,7 @@ typedef struct SimCtx {
     PetscInt  poisson;
     PetscInt  central;
 
-    PetscReal ren, pseudo_cfl, cdisx, cdisy, cdisz;
+    PetscReal ren, pseudo_cfl;
     PetscReal pseudo_cfl_reduction_factor, pseudo_cfl_growth_factor; // st, vnn
     PetscReal max_pseudo_cfl, min_pseudo_cfl; // New addition for adaptive pseudo-CFL
     PetscReal mom_dt_jameson_residual_norm_noise_allowance_factor; // New addition for divergence detection
@@ -813,7 +808,6 @@ typedef struct SimCtx {
     PetscBool mom_last_converged;     /* Set after each momentum solve: true if pseudo-time converged */
     PetscInt  mom_max_unconverged_steps; /* Stop after this many consecutive unconverged momentum steps; 0 never stops. */
     PetscInt  mom_unconverged_streak; /* Consecutive momentum steps committed unconverged, up to the current one. */
-    PetscReal mom_last_lambda_max;   /* Global spectral radius [1/s] from the last momentum solve; for diagnostics */
     PetscBool mom_nk_monitor_history; /* Write PICurv's structured per-Newton-iteration residual history. */
     PetscBool ps_ksp_pic_monitor_true_residual; // Parsed once from options for custom Poisson monitor logging.
     PetscBool initialConditionStaged; /* A staged velocity field is part of the initial source. */
@@ -839,8 +833,6 @@ typedef struct SimCtx {
     VerificationFieldConfig verificationScalar;
     
     //================ Group 6: Physical & Geometric Parameters ================
-    PetscReal Flux_in;
-    PetscReal CMx_c, CMy_c, CMz_c;
     PetscReal psrc_x, psrc_y, psrc_z;  /**< Point source location for PARTICLE_INIT_POINT_SOURCE */
     ScalingCtx scaling;
     PetscReal  wall_roughness_height;
@@ -848,14 +840,14 @@ typedef struct SimCtx {
     PetscReal iem_constant;            /**< IEM mixing constant C_IEM in Omega = C_IEM Gamma / Delta^2 (default 2.0). */
 
     //================ Group 7: Grid, Domain, and Boundary Condition Settings ================
-    PetscInt  block_number, inletprofile;
-    PetscInt  i_periodic, j_periodic, k_periodic, pseudo_periodic;
+    PetscInt  block_number;
+    PetscInt  i_periodic, j_periodic, k_periodic;
     PetscBool generate_grid;        
     char grid_file[PETSC_MAX_PATH_LEN];
     PetscInt da_procs_x, da_procs_y, da_procs_z;
     PetscInt num_bcs_files;
     char **bcs_files;
-    PetscReal  FluxInSum, FluxOutSum,Fluxsum,FarFluxInSum,FarFluxOutSum;
+    PetscReal  FluxInSum, FluxOutSum,FarFluxInSum,FarFluxOutSum;
     // Turbulent Flat Channel with Forcing term
     PetscReal drivingForceMagnitude,forceScalingFactor;
     /* Physical step whose smoothed driving force `drivingForceMagnitude` holds
@@ -875,9 +867,7 @@ typedef struct SimCtx {
      * `bulkVelocityCorrection` from this step. Kept so the driven-flow diagnostics can
      * report them without repeating the controller's global reductions. */
     PetscReal drivenFluxMeasured, drivenFluxArea;
-    PetscReal  AreaInSum, AreaOutSum;
-    PetscInt   ccc;
-    PetscReal  ratio;
+    PetscReal  AreaOutSum;
   
     //================ Group 8: Turbulence Modeling (LES) ================
     PetscInt  les;                  ///< Active LES closure; an ::LESModelType value.
@@ -913,7 +903,6 @@ typedef struct SimCtx {
     PetscReal particlesPerCellMean; /**< Particles counted in cells divided by the cell count */
     PetscReal particleLoadImbalance;
     SearchMetricsState searchMetrics;
-    PetscReal C_IEM;
 
     //================ Group 11: Top-Level Managers, Custom Configuration,Logging/Monitoring ====
     UserMG    usermg;
@@ -968,9 +957,6 @@ typedef struct SimCtx {
     char      PostprocessingControlFile[PETSC_MAX_PATH_LEN];
     PostProcessParams *pps;
     
-   //=============== Group 13: Miscellaneous =============================================
-   PetscReal	r[101], tin[101], uinr[101][1001];
-
 } SimCtx;
 
 /**

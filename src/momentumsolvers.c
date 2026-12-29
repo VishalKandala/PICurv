@@ -1300,7 +1300,6 @@ PetscErrorCode MomentumSolver_DualTime_Picard_JamesonRK(UserCtx *user)
 
     /* Store the CFL number (not dtau) so it remains meaningful across physical timesteps. */
     simCtx->pseudo_cfl        = next_cfl_warmstart;
-    simCtx->mom_last_lambda_max = lambda_max;    
 
     /* Expose the last accepted finite state. On converged or floor-break exits pUcont==Ucont
        already (VecCopy would be an identity), but ghosts may have gone stale; always re-sync
