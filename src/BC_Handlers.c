@@ -1301,11 +1301,7 @@ typedef struct {
     PetscInt   maskSize;     /* Owned face elements covered by clipped[]. */
     PetscBool *clipped;      /* Frozen clipped set, indexed q*n[0] + p over the owned elements. */
     /* The step's record, global over the face: set at the decision, and by every Apply after it. */
-    PetscReal  reversedFaces; /* Faces where F + c*A points into the domain, at the decision. */
-    PetscReal  reversedArea;  /* Their area. */
-    PetscReal  clippedFaces;  /* Size of the frozen clipped set: faces whose F points into the domain. */
-    PetscBool  clipApplied;   /* The last Apply wrote the clip rule (not the uniform rule). */
-    PetscReal  psi;           /* The last Apply's scale factor; 1 when it did not clip. */
+    OutletBackflowRecord record; /* clipped_faces is the frozen set's size here, whether or not the clip applied. */
 } OutletConservationData;
 
 /**
@@ -1410,8 +1406,7 @@ static PetscErrorCode OutletClipPass(UserCtx *user, BCFace face_id, OutletConser
                                      OutletClipPassMode mode, PetscReal correction, PetscReal psi,
                                      PetscReal sums[3])
 {
-    const PetscBool      negative = (PetscBool)((PetscInt)face_id % 2 == 0);
-    const PetscReal      outward = negative ? -1.0 : 1.0;
+    const PetscReal      outward = ((PetscInt)face_id % 2 == 0) ? -1.0 : 1.0;
     BoundaryFaceElements e;
     Cmpnts            ***ucat, ***metric, ***ubcs = NULL, ***ucont = NULL;
     PetscReal         ***nvert;
@@ -1429,8 +1424,6 @@ static PetscErrorCode OutletClipPass(UserCtx *user, BCFace face_id, OutletConser
     if (count == 0) { PROFILE_HELPER_END; PetscFunctionReturn(PETSC_SUCCESS); }
 
     const Vec      lmetric = (e.normal == 0) ? user->lCsi : (e.normal == 1) ? user->lEta : user->lZet;
-    const PetscInt cell  = negative ? e.layer + 1 : e.layer;
-    const PetscInt dummy = negative ? e.layer : e.layer + 1;
 
     PetscCall(DMDAVecGetArrayRead(user->fda, user->lUcat, (const Cmpnts***)&ucat));
     PetscCall(DMDAVecGetArrayRead(user->fda, lmetric, (const Cmpnts***)&metric));
@@ -1443,11 +1436,8 @@ static PetscErrorCode OutletClipPass(UserCtx *user, BCFace face_id, OutletConser
     for (PetscInt p = 0; p < e.n[0]; p++) {
         PetscInt c[3], f[3], d[3];
 
-        c[e.normal] = cell; c[e.a] = e.lo[0] + p; c[e.b] = e.lo[1] + q;
+        GetBoundaryFaceElementIndices(&e, p, q, c, f, d);
         if (nvert[c[2]][c[1]][c[0]] >= 0.1) continue;
-        f[0] = d[0] = c[0]; f[1] = d[1] = c[1]; f[2] = d[2] = c[2];
-        f[e.normal] = e.layer;
-        d[e.normal] = dummy;
 
         const PetscInt  idx  = q * e.n[0] + p;
         const Cmpnts    S    = metric[f[2]][f[1]][f[0]];
@@ -1510,15 +1500,16 @@ static PetscErrorCode OutletConservationClip(UserCtx *user, BCFace face_id, Outl
     PetscFunctionBeginUser;
     PROFILE_HELPER_BEGIN;
     *applied = PETSC_FALSE;
-    data->clipApplied = PETSC_FALSE;
-    data->psi = 1.0;
+    data->record.clip_active = PETSC_FALSE;
+    data->record.psi = 1.0;
     if (data->decisionStep != simCtx->step) {
         PetscCall(OutletClipPass(user, face_id, data, OUTLET_CLIP_DECIDE, correction, 0.0, local));
         PetscCallMPI(MPI_Allreduce(local, global, 3, MPIU_REAL, MPI_SUM, PETSC_COMM_WORLD));
         data->clipRule     = (PetscBool)(global[0] > 0.5);
-        data->reversedFaces = global[0];
-        data->reversedArea  = global[2];
-        data->clippedFaces  = global[1];
+        /* Counts were reduced as reals; they are exact integers well below 2^53. */
+        data->record.reversed_faces = (PetscInt)(global[0] + 0.5);
+        data->record.reversed_area  = global[2];
+        data->record.clipped_faces  = (PetscInt)(global[1] + 0.5);
         data->decisionStep = simCtx->step;
         decided_now        = PETSC_TRUE;
         reversed           = global[0];
@@ -1540,8 +1531,8 @@ static PetscErrorCode OutletConservationClip(UserCtx *user, BCFace face_id, Outl
     }
     const PetscReal psi = target / global[2];
     PetscCall(OutletClipPass(user, face_id, data, OUTLET_CLIP_WRITE, correction, psi, local));
-    data->clipApplied = PETSC_TRUE;
-    data->psi = psi;
+    data->record.clip_active = PETSC_TRUE;
+    data->record.psi = psi;
     if (decided_now) {
         LOG_ALLOW(GLOBAL, LOG_WARNING,
                   "Outlet %s, step %" PetscInt_FMT ": uniform correction would leave %.0f faces reversed; "
@@ -1723,13 +1714,9 @@ PetscErrorCode GetOutletBackflowRecord(const UserCtx *user, BCFace face, OutletB
         PROFILE_HELPER_END;
         PetscFunctionReturn(PETSC_SUCCESS);
     }
-    /* Counts were reduced as reals; they are exact integers well below 2^53. */
-    record->reversed_faces = (PetscInt)(data->reversedFaces + 0.5);
-    record->reversed_area  = data->reversedArea;
+    *record = data->record;
     /* The clipped set is zeroed only when the clip writes the face. */
-    record->clipped_faces  = data->clipApplied ? (PetscInt)(data->clippedFaces + 0.5) : 0;
-    record->clip_active    = data->clipApplied;
-    record->psi            = data->psi;
+    if (!record->clip_active) record->clipped_faces = 0;
     PROFILE_HELPER_END;
     PetscFunctionReturn(PETSC_SUCCESS);
 }
