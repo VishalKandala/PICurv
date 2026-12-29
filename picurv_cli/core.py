@@ -15017,14 +15017,16 @@ def project_run_storage(case_cfg: dict, monitor_cfg: dict, case_path: str, post_
         statistics_files = bool(recipe) and "vtk" in recipe.get("formats", ["vtk"])
         post_io = post_cfg.get("io") or {}
         frames = sum(1 for _ in _iter_post_steps(*resolve_post_requested_window(post_cfg, case_cfg)))
-        named = [POST_VTS_FIELD_COMPONENTS.get(str(name).strip().lower(), 0)
-                 for name in post_io.get("eulerian_fields") or []]
+        # The writer skips Psi_nodal in a run without particles.
+        named = [POST_VTS_FIELD_COMPONENTS.get(name, 0) if name != "psi_nodal" or available["PARTICLES"] else 0
+                 for name in (str(entry).strip().lower() for entry in post_io.get("eulerian_fields") or [])]
         if named:
             frame_bytes += 8 * sum(im * jm * km for im, jm, km in dims) * (3 + sum(named))
         if post_io.get("output_particles") and post_io.get("particle_fields"):
+            # `position` is the points themselves, so listing it adds nothing.
             per_particle = 3 + sum(CHECKPOINT_PARTICLE_FIELDS.get({"CellID": "DMSwarm_CellID"}.get(name, name), 1)
-                                   for name in post_io["particle_fields"])
-            written = particles // int(post_io.get("particle_subsampling_frequency") or 1)
+                                   for name in post_io["particle_fields"] if str(name).strip().lower() != "position")
+            written = -(-particles // int(post_io.get("particle_subsampling_frequency") or 1))
             # Each point also carries its connectivity and offset, one index apiece.
             frame_bytes += written * (8 * per_particle + 2 * runtime_petsc_index_bytes())
     return {"bundle_bytes": bundle_bytes, "bundles": bundles, "frame_bytes": frame_bytes, "frames": frames,

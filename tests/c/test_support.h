@@ -65,13 +65,6 @@ PetscErrorCode PicurvBuildMomentumPurityRuntimeContext(const char *bcs_contents,
 /** @brief Finalizes and frees a runtime context built by `PicurvBuildTinyRuntimeContext`. */
 PetscErrorCode PicurvDestroyRuntimeContext(SimCtx **simCtx_ptr);
 
-/**
- * @brief Displaces every node so that all grid and dual faces are non-planar, then rebuilds the cell
- *        centres and particle face planes. The displacement repeats over the i period, so an i-periodic
- *        grid keeps a pure seam translation.
- */
-PetscErrorCode PicurvWarpGrid(UserCtx *user, PetscReal amplitude);
-
 /** @brief Populates cell center coordinates for a uniform grid on [0,1]^3. */
 PetscErrorCode PicurvPopulateUniformCellCenters(UserCtx *user);
 

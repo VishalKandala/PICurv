@@ -1696,6 +1696,39 @@ static PetscErrorCode TestInjectionRefusesAFaceThatIsNotAnInlet(void)
 }
 
 /**
+ * @brief Displaces every node so that all grid and dual faces are non-planar, then rebuilds the cell
+ *        centres and particle face planes. The displacement repeats over the i period, so an i-periodic
+ *        grid keeps a pure seam translation.
+ */
+static PetscErrorCode WarpGrid(UserCtx *user, PetscReal amplitude)
+{
+    const DMDALocalInfo *info = &user->info;
+    Vec                  coordinates = NULL;
+    Cmpnts            ***x = NULL;
+
+    PetscFunctionBeginUser;
+    PetscCall(DMGetCoordinates(user->da, &coordinates));
+    PetscCall(DMDAVecGetArray(user->fda, coordinates, &x));
+    for (PetscInt k = info->zs; k < info->zs + info->zm; k++) {
+        for (PetscInt j = info->ys; j < info->ys + info->ym; j++) {
+            for (PetscInt i = info->xs; i < info->xs + info->xm; i++) {
+                const PetscReal phase = 2.0 * PETSC_PI * (PetscReal)i / (PetscReal)(info->mx - 2);
+                x[k][j][i].x += amplitude * PetscSinReal(phase + 1.7 * j + 0.9 * k);
+                x[k][j][i].y += amplitude * PetscCosReal(phase + 1.1 * j + 2.3 * k);
+                x[k][j][i].z += amplitude * PetscSinReal(phase + 2.1 * j + 1.3 * k + 0.5);
+            }
+        }
+    }
+    PetscCall(DMDAVecRestoreArray(user->fda, coordinates, &x));
+    PetscCall(UpdateLocalGhosts(user, FIELD_ID_COORDINATES));
+    PetscCall(ValidatePeriodicGeometry(user));
+    PetscCall(ComputeCellCenters(user));
+    PetscCall(MetricDestroyFacePlanes(user));
+    PetscCall(MetricComputeFacePlanes(user));
+    PetscFunctionReturn(0);
+}
+
+/**
  * @brief Tests that, across a periodic seam and rank boundaries, the face planes the search and
  *        interpolation read after a ghost update are each cell's own planes.
  * @details Every grid cell made of physical nodes and every dual cell the interpolation can form
@@ -1703,7 +1736,7 @@ static PetscErrorCode TestInjectionRefusesAFaceThatIsNotAnInlet(void)
  *          cell's own vertices, whatever the fields' sync classes do to the ghosts beyond. On a warped
  *          grid every face is non-planar, so this also holds only if the two cells sharing a face
  *          build the same plane from it.
- * @param[in] amplitude Node displacement of PicurvWarpGrid(); 0 keeps the uniform grid.
+ * @param[in] amplitude Node displacement of WarpGrid(); 0 keeps the uniform grid.
  */
 static PetscErrorCode CheckFacePlanesAcrossSeamAndRanks(PetscReal amplitude)
 {
@@ -1724,7 +1757,7 @@ static PetscErrorCode CheckFacePlanesAcrossSeamAndRanks(PetscReal amplitude)
     PetscFunctionBeginUser;
     PetscCall(PicurvCreateMinimalContextsWithPeriodicity(&simCtx, &user, 8, 6, 6, PETSC_TRUE, PETSC_FALSE, PETSC_FALSE));
     MarkXPeriodic(user);
-    if (amplitude > 0.0) PetscCall(PicurvWarpGrid(user, amplitude));
+    if (amplitude > 0.0) PetscCall(WarpGrid(user, amplitude));
     for (size_t f = 0; f < sizeof(fields) / sizeof(fields[0]); ++f) PetscCall(UpdateLocalGhosts(user, fields[f]));
 
     const DMDALocalInfo *info = &user->info;

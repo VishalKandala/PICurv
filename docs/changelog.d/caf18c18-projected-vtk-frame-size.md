@@ -1,0 +1,1 @@
+- EXPERIMENTAL: the disk use projected at staging counts a VTK frame as the postprocessor writes it: a listed `position` once, `Psi_nodal` only with particles, and a thinned particle count rounded up (#53).

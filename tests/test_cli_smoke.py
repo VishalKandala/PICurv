@@ -10703,6 +10703,9 @@ def test_storage_projection_lists_the_fields_the_catalogs_checkpoint():
             particle[re.match(r'\s*\w+,\s*"(\w+)"', entry).group(1)] = int(
                 re.search(r",\s*(\d+),\s*PETSC_(?:REAL|INT)", entry).group(1))
     assert particle == picurv.CHECKPOINT_PARTICLE_FIELDS
+    text = (root / "src/postprocessor.c").read_text(encoding="utf-8")
+    written = re.findall(r"field_vec = user->(\w+); num_components = (\d+);", text)
+    assert {name.lower(): int(dof) for name, dof in written} == picurv.POST_VTS_FIELD_COMPONENTS
 
 
 def test_storage_projection_counts_bundles_and_window_payloads():
@@ -10740,6 +10743,36 @@ def test_storage_projection_counts_bundles_and_window_payloads():
                              {"field": "P", "moments": ["first"]}],
                   "covariances": [["Ucat", "Psi"], ["P", "Ucat"]]}
     assert picurv._window_checkpoint_components(normalized) == 6 + 5 + 7 + 6 + 3
+
+
+def test_storage_projection_matches_written_vtk_frames():
+    """!
+    @brief The projected frame is the values the postprocessor writes, with and without particles.
+    @details The sizes were measured on an 8-cell cube: 46656 bytes of values in the `.vts` and 29392
+             in the `.vtp` with 1000 particles thinned by 3 (334 written), and 34992 in the `.vts` of
+             a run without particles, where the writer skips `Psi_nodal`. `position` is listed but
+             written once, as the points.
+    @return None.
+    """
+    picurv = load_picurv_module()
+    case_cfg = yaml.safe_load((FIXTURES / "valid" / "case.yml").read_text(encoding="utf-8"))
+    case_cfg["run_control"].update(start_step=0, total_steps=4)
+    case_cfg["grid"] = {"mode": "programmatic_c", "programmatic_settings": {
+        "im": 8, "jm": 8, "km": 8, "xMins": 0.0, "xMaxs": 1.0, "yMins": 0.0, "yMaxs": 1.0,
+        "zMins": 0.0, "zMaxs": 1.0, "rxs": 1.0, "rys": 1.0, "rzs": 1.0, "cgrids": 0}}
+    case_cfg["models"]["physics"] = {"particles": {"count": 1000, "init_mode": "PointSource"}}
+    monitor_cfg = {"io": {"data_output_frequency": 2}}
+    post_cfg = {"run_control": {"start_step": 0, "end_step": 4, "step_interval": 2},
+                "io": {"eulerian_fields": ["Ucat_nodal", "P_nodal", "Psi_nodal"], "output_particles": True,
+                       "particle_fields": ["position", "velocity", "pid", "CellID"],
+                       "particle_subsampling_frequency": 3}}
+    index_bytes = 2 * 334 * picurv.runtime_petsc_index_bytes()
+    projection = picurv.project_run_storage(case_cfg, monitor_cfg, "case.yml", post_cfg)
+    assert projection["frames"] == 3
+    assert projection["frame_bytes"] == 46656 + (29392 - 2 * 334 * 4) + index_bytes
+    case_cfg["models"]["physics"] = {}
+    post_cfg["io"].update(eulerian_fields=["Ucat_nodal", "Psi_nodal"], output_particles=False)
+    assert picurv.project_run_storage(case_cfg, monitor_cfg, "case.yml", post_cfg)["frame_bytes"] == 34992
 
 
 def test_storage_projection_warns_against_the_quota():
