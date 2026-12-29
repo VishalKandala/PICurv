@@ -1636,9 +1636,12 @@ static PetscErrorCode TestInjectionRefusesAFaceThatIsNotAnInlet(void)
  *        interpolation read after a ghost update are each cell's own planes.
  * @details Every grid cell made of physical nodes and every dual cell the interpolation can form
  *          must give, to rounding, the distances CalculateDistancesToCellFaces() computes from that
- *          cell's own vertices, whatever the fields' sync classes do to the ghosts beyond.
+ *          cell's own vertices, whatever the fields' sync classes do to the ghosts beyond. On a warped
+ *          grid every face is non-planar, so this also holds only if the two cells sharing a face
+ *          build the same plane from it.
+ * @param[in] amplitude Node displacement of PicurvWarpGrid(); 0 keeps the uniform grid.
  */
-static PetscErrorCode TestFacePlanesSurvivePeriodicGhostUpdate(void)
+static PetscErrorCode CheckFacePlanesAcrossSeamAndRanks(PetscReal amplitude)
 {
     SimCtx         *simCtx = NULL;
     UserCtx        *user = NULL;
@@ -1657,6 +1660,7 @@ static PetscErrorCode TestFacePlanesSurvivePeriodicGhostUpdate(void)
     PetscFunctionBeginUser;
     PetscCall(PicurvCreateMinimalContextsWithPeriodicity(&simCtx, &user, 8, 6, 6, PETSC_TRUE, PETSC_FALSE, PETSC_FALSE));
     MarkXPeriodic(user);
+    if (amplitude > 0.0) PetscCall(PicurvWarpGrid(user, amplitude));
     for (size_t f = 0; f < sizeof(fields) / sizeof(fields[0]); ++f) PetscCall(UpdateLocalGhosts(user, fields[f]));
 
     const DMDALocalInfo *info = &user->info;
@@ -1706,6 +1710,22 @@ static PetscErrorCode TestFacePlanesSurvivePeriodicGhostUpdate(void)
     PetscFunctionReturn(0);
 }
 
+/** @brief Runs CheckFacePlanesAcrossSeamAndRanks() on the uniform grid. */
+static PetscErrorCode TestFacePlanesSurvivePeriodicGhostUpdate(void)
+{
+    PetscFunctionBeginUser;
+    PetscCall(CheckFacePlanesAcrossSeamAndRanks(0.0));
+    PetscFunctionReturn(0);
+}
+
+/** @brief Runs CheckFacePlanesAcrossSeamAndRanks() on a warped grid, whose faces are all non-planar. */
+static PetscErrorCode TestFacePlanesAreSharedOnWarpedPeriodicGrid(void)
+{
+    PetscFunctionBeginUser;
+    PetscCall(CheckFacePlanesAcrossSeamAndRanks(0.02));
+    PetscFunctionReturn(0);
+}
+
 /**
  * @brief Runs the unit-mpi PETSc test binary.
  */
@@ -1721,6 +1741,7 @@ int main(int argc, char **argv)
         {"periodic-face-field-synchronization-multi-rank", TestPeriodicFaceFieldSynchronizationMultiRank},
         {"periodic-staggered-field-synchronization-multi-rank", TestPeriodicStaggeredFieldSynchronizationMultiRank},
         {"face-planes-survive-periodic-ghost-update", TestFacePlanesSurvivePeriodicGhostUpdate},
+        {"face-planes-shared-on-warped-periodic-grid", TestFacePlanesAreSharedOnWarpedPeriodicGrid},
         {"spatial-target-decomposition-independent", TestSpatialTargetIsDecompositionIndependent},
         {"statistics-checkpoint-round-trip-multi-rank", TestStatisticsCheckpointRoundTripMultiRank},
         {"les-averaging-decomposition-independent", TestLESAveragingIsDecompositionIndependent},

@@ -221,7 +221,7 @@ typedef struct Cell {
 
 /** @brief One cell face as the particle search tests against it: a plane through the vertex mean. */
 typedef struct FacePlane {
-    Cmpnts normal;   ///< Unit outward normal of (v2 - v1) x (v4 - v1); unnormalised when degenerate.
+    Cmpnts normal;   ///< Unit outward normal of (v3 - v1) x (v4 - v2); unnormalised when degenerate.
     Cmpnts centroid; ///< Mean of the face's four vertices.
 } FacePlane;
 

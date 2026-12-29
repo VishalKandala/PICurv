@@ -1,0 +1,1 @@
+- EXPERIMENTAL: the particle search and cell-centre interpolation take each face plane's normal from the face's two diagonals instead of two edges at one corner, which loses fewer particles and interpolates more accurately on grids with twisted (non-planar) faces; grids with planar faces are unaffected (#10).

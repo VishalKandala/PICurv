@@ -247,6 +247,46 @@ static PetscErrorCode TestFacePlanesMatchPerCellPlanes(void)
 }
 
 /**
+ * @brief Tests that a non-planar face has one plane, whichever vertex its order starts from.
+ * @details The normal must be the unit vector area (hand-computed as (0.1, 0, 1) before normalising),
+ *          for every starting vertex and both directions around the face, with the four vertices at equal
+ *          distances on alternating sides. Control: a planar face gives its geometric normal.
+ */
+static PetscErrorCode TestFacePlaneIsIndependentOfVertexOrder(void)
+{
+    const Cmpnts    warped[4] = {{0.0, 0.0, 0.0}, {1.0, 0.0, 0.2}, {1.0, 1.0, -0.1}, {0.0, 1.0, 0.3}};
+    const Cmpnts    planar[4] = {{0.0, 0.0, 0.0}, {2.0, 0.0, 0.0}, {2.5, 1.0, 0.0}, {0.0, 1.5, 0.0}};
+    const Cmpnts    inside = {0.5, 0.5, -1.0};
+    const PetscReal norm = PetscSqrtReal(1.01);
+
+    PetscFunctionBeginUser;
+    for (PetscInt start = 0; start < 4; ++start) {
+        for (PetscInt step = 1; step <= 3; step += 2) {
+            const PetscInt b = (start + step) % 4, c = (start + 2) % 4, d = (start + 3 * step) % 4;
+            FacePlane      plane;
+            PetscBool      degenerate, ambiguous;
+            PetscReal      dist[4];
+
+            ambiguous = MetricFacePlane(warped[start], warped[b], warped[c], warped[d], inside, &plane, &degenerate);
+            PetscCall(PicurvAssertBool((PetscBool)(!ambiguous && !degenerate), "the warped face has a plane"));
+            PetscCall(PicurvAssertRealNear(0.1 / norm, plane.normal.x, 1.0e-14, "warped face normal x"));
+            PetscCall(PicurvAssertRealNear(0.0, plane.normal.y, 1.0e-14, "warped face normal y"));
+            PetscCall(PicurvAssertRealNear(1.0 / norm, plane.normal.z, 1.0e-14, "warped face normal z"));
+            for (PetscInt v = 0; v < 4; ++v) {
+                dist[v] = (warped[v].x - plane.centroid.x) * plane.normal.x + (warped[v].y - plane.centroid.y) * plane.normal.y +
+                          (warped[v].z - plane.centroid.z) * plane.normal.z;
+            }
+            PetscCall(PicurvAssertBool((PetscBool)(PetscAbsReal(dist[0]) > 0.05), "the warped face is not planar"));
+            for (PetscInt v = 1; v < 4; ++v) PetscCall(PicurvAssertRealNear((v % 2) ? -dist[0] : dist[0], dist[v], 1.0e-14, "vertex distances alternate"));
+
+            (void)MetricFacePlane(planar[start], planar[b], planar[c], planar[d], inside, &plane, &degenerate);
+            PetscCall(PicurvAssertRealNear(1.0, plane.normal.z, 1.0e-14, "planar face normal"));
+        }
+    }
+    PetscFunctionReturn(0);
+}
+
+/**
  * @brief Runs the unit-metric PETSc test binary.
  */
 
@@ -263,6 +303,7 @@ int main(int argc, char **argv)
         {"degenerate-cell-is-refused", TestDegenerateCellIsRefused},
         {"metric-jacobian-is-cell-volume-for-parallelepiped", TestMetricJacobianIsCellVolumeForParallelepiped},
         {"face-planes-match-per-cell-planes", TestFacePlanesMatchPerCellPlanes},
+        {"face-plane-is-independent-of-vertex-order", TestFacePlaneIsIndependentOfVertexOrder},
     };
 
     ierr = PetscInitialize(&argc, &argv, NULL, "PICurv metric tests");

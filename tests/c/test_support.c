@@ -575,6 +575,38 @@ PetscErrorCode PicurvCreateMinimalContexts(SimCtx **simCtx_out, UserCtx **user_o
 }
 
 /**
+ * @brief Implementation of \ref PicurvWarpGrid().
+ * @see PicurvWarpGrid()
+ */
+PetscErrorCode PicurvWarpGrid(UserCtx *user, PetscReal amplitude)
+{
+    const DMDALocalInfo *info = &user->info;
+    Vec                  coordinates = NULL;
+    Cmpnts            ***x = NULL;
+
+    PetscFunctionBeginUser;
+    PetscCall(DMGetCoordinates(user->da, &coordinates));
+    PetscCall(DMDAVecGetArray(user->fda, coordinates, &x));
+    for (PetscInt k = info->zs; k < info->zs + info->zm; k++) {
+        for (PetscInt j = info->ys; j < info->ys + info->ym; j++) {
+            for (PetscInt i = info->xs; i < info->xs + info->xm; i++) {
+                const PetscReal phase = 2.0 * PETSC_PI * (PetscReal)i / (PetscReal)(info->mx - 2);
+                x[k][j][i].x += amplitude * PetscSinReal(phase + 1.7 * j + 0.9 * k);
+                x[k][j][i].y += amplitude * PetscCosReal(phase + 1.1 * j + 2.3 * k);
+                x[k][j][i].z += amplitude * PetscSinReal(phase + 2.1 * j + 1.3 * k + 0.5);
+            }
+        }
+    }
+    PetscCall(DMDAVecRestoreArray(user->fda, coordinates, &x));
+    PetscCall(UpdateLocalGhosts(user, FIELD_ID_COORDINATES));
+    PetscCall(ValidatePeriodicGeometry(user));
+    PetscCall(ComputeCellCenters(user));
+    PetscCall(MetricDestroyFacePlanes(user));
+    PetscCall(MetricComputeFacePlanes(user));
+    PetscFunctionReturn(0);
+}
+
+/**
  * @brief Populates cell center coordinates for a uniform grid on [0,1]^3.
  *
  * Uses the shifted-index convention: cell (i,j,k) is stored at array index

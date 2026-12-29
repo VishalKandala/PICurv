@@ -463,17 +463,22 @@ PetscErrorCode ComputeMetricNorms(UserCtx *user);
 PetscErrorCode CalculateAllGridMetrics(SimCtx *simCtx);
 
 /**
- * @brief Builds one face plane: the unit outward normal of (v2 - v1) x (v4 - v1) and the vertex mean.
+ * @brief Builds one face plane: the unit outward normal of (v3 - v1) x (v4 - v2) and the vertex mean.
+ *
+ * The normal is the direction of the face's vector area, half the cross product of its diagonals. It uses
+ * all four vertices alike, so on a non-planar face it depends neither on the vertex the order starts
+ * from nor on which of the two cells sharing the face builds it, and the four vertices lie at equal
+ * distances from the plane, on alternating sides.
  *
  * The single definition of a cell face plane: the per-cell planes of MetricBuildCellFacePlanes() and
  * the precomputed per-face planes both use it, so their distances are bit-identical. The normal points
  * away from `cell_centroid`. A degenerate face (normal magnitude below 1e-12) is reported
  * through `degenerate` and left unnormalised.
  *
- * @param[in]  v1            First face vertex; the normal's origin.
- * @param[in]  v2            Second face vertex; the normal's first edge is v2 - v1.
- * @param[in]  v3            Third face vertex; it enters only the centroid.
- * @param[in]  v4            Fourth face vertex; the normal's second edge is v4 - v1.
+ * @param[in]  v1            First face vertex, in order around the face.
+ * @param[in]  v2            Second face vertex; the second diagonal is v4 - v2.
+ * @param[in]  v3            Third face vertex; the first diagonal is v3 - v1.
+ * @param[in]  v4            Fourth face vertex.
  * @param[in]  cell_centroid Centroid of the cell the face belongs to, which fixes the outward side.
  * @param[out] plane         The face plane.
  * @param[out] degenerate    Whether the normal magnitude is below 1e-12.
@@ -485,8 +490,7 @@ PetscBool MetricFacePlane(const Cmpnts v1, const Cmpnts v2, const Cmpnts v3, con
 /**
  * @brief Builds the six face planes of a hexahedron, as the particle search tests them.
  *
- * Face vertex orders and orientation are those CalculateDistancesToCellFaces() has always
- * used; degenerate faces set their bit in `degenerate`. `size` is set to 0. This per-cell form
+ * Faces are oriented outward from the cell; degenerate faces set their bit in `degenerate`. `size` is set to 0. This per-cell form
  * serves callers holding only a Cell; MetricComputeFacePlanes() precomputes the shared per-face form.
  *
  * @param[in]  cell   The cell, vertices in RetrieveCurrentCell() order.
