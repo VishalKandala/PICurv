@@ -3,6 +3,7 @@
 @brief Pytest smoke and contract coverage for the `picurv` CLI.
 """
 
+import functools
 import importlib.machinery
 import importlib.util
 import hashlib
@@ -10674,6 +10675,112 @@ def test_analytical_continue_stages_the_checkpoint_its_windows_live_in(tmp_path)
             args, case_cfg, solver_cfg, monitor_cfg, str(source), materialize=False)
         assert is_continue
         assert (resolved is not None) is staged, (statistics, state)
+
+
+def test_storage_projection_lists_the_fields_the_catalogs_checkpoint():
+    """!
+    @brief The projection's field tables are the checkpointed entries of the two C field catalogs.
+    @details Fails when a field gains or loses `*_CAPABILITY_CHECKPOINT`, changes its component
+             count, or becomes conditional on another subsystem, without the projection following.
+    @return None.
+    """
+    picurv = load_picurv_module()
+    root = Path(__file__).resolve().parents[1]
+    eulerian = {}
+    text = re.sub(r"/\*.*?\*/", "", (root / "src/field_catalog.c").read_text(encoding="utf-8"), flags=re.S)
+    for entry in re.split(r"\bFIELD_ENTRY\(", text)[1:]:
+        if "FIELD_CAPABILITY_CHECKPOINT" not in entry:
+            continue
+        name = re.match(r'\s*\w+,\s*"(\w+)"', entry).group(1)
+        dof = int(re.search(r",\s*(\d+),\s*FIELD_DM_", entry).group(1))
+        needs = set(re.findall(r"FIELD_AVAILABILITY_(\w+)", entry)) - {"ALWAYS", "FINEST_LEVEL"}
+        eulerian[name] = (dof, needs.pop() if needs else None)
+    assert eulerian == {name: (dof, needs) for name, dof, needs in picurv.CHECKPOINT_EULERIAN_FIELDS}
+    text = (root / "src/particle_field_catalog.c").read_text(encoding="utf-8")
+    particle = {}
+    for entry in re.split(r"\bPARTICLE_FIELD_ENTRY\(", text)[1:]:
+        if "PARTICLE_FIELD_CAPABILITY_CHECKPOINT" in entry:
+            particle[re.match(r'\s*\w+,\s*"(\w+)"', entry).group(1)] = int(
+                re.search(r",\s*(\d+),\s*PETSC_(?:REAL|INT)", entry).group(1))
+    assert particle == picurv.CHECKPOINT_PARTICLE_FIELDS
+
+
+def test_storage_projection_counts_bundles_and_window_payloads():
+    """!
+    @brief Bundle sizes and counts follow the run's fields, windows, cadence and boundary checkpoints.
+    @details The fixed sizes were measured: an 8-cell cube without particles writes 136000 bytes of
+             values per bundle with one mean-velocity window. The Psi window is 27 values per point:
+             six occupancies, three means (5), second moments (7), covariances (6) and the
+             occupied-state mean of the velocity (3).
+    @return None.
+    """
+    picurv = load_picurv_module()
+    case_cfg = yaml.safe_load((FIXTURES / "valid" / "case.yml").read_text(encoding="utf-8"))
+    case_cfg["run_control"].update(start_step=0, total_steps=10)
+    case_cfg["models"]["physics"] = {}
+    case_cfg["grid"] = {"mode": "programmatic_c", "programmatic_settings": {
+        "im": 8, "jm": 8, "km": 8, "xMins": 0.0, "xMaxs": 1.0, "yMins": 0.0, "yMaxs": 1.0,
+        "zMins": 0.0, "zMaxs": 1.0, "rxs": 1.0, "rys": 1.0, "rzs": 1.0, "cgrids": 0}}
+    window = {"name": "w", "start_time": 0.0, "weighting": "sample", "step_cadence": 1,
+              "fields": [{"field": "Ucat", "moments": ["first"]}]}
+    monitor_cfg = {"io": {"data_output_frequency": 4},
+                   "field_statistics": {"enabled": True, "windows": [window]}}
+
+    project = functools.partial(picurv.project_run_storage, case_cfg, monitor_cfg, "case.yml")
+    first = project()
+    assert (first["bundle_bytes"], first["bundles"]) == (136000, 4)  # steps 0, 4, 8 and the final 10
+    assert first["total_bytes"] == 4 * 136000 and not first["injects_particles"]
+    assert project(continuing=True)["bundles"] == 3
+    monitor_cfg["io"].update(write_initial_checkpoint=False, write_final_checkpoint=False)
+    assert project()["bundles"] == 2
+    case_cfg["run_control"].update(start_step=6, total_steps=2)
+    assert project()["bundles"] == 1  # step 8 only
+    normalized = {"fields": [{"field": "Ucat", "moments": ["first", "second"]},
+                             {"field": "Psi", "moments": ["first", "second"]},
+                             {"field": "P", "moments": ["first"]}],
+                  "covariances": [["Ucat", "Psi"], ["P", "Ucat"]]}
+    assert picurv._window_checkpoint_components(normalized) == 6 + 5 + 7 + 6 + 3
+
+
+def test_storage_projection_warns_against_the_quota():
+    """!
+    @brief The summary covers one run or a sweep, and only a total above the quota warns.
+    @return None.
+    """
+    picurv = load_picurv_module()
+    gib = 1024 ** 3
+    one = {"bundle_bytes": gib, "bundles": 3, "frame_bytes": 0, "frames": 0, "total_bytes": 3 * gib,
+           "injects_particles": False, "statistics_files": False}
+    assert picurv.parse_storage_size("1.5G") == 3 * gib // 2
+    for bad in ("5", "0G", "-1T", "5 TB", 500):
+        with pytest.raises(ValueError, match="expected a size"):
+            picurv.parse_storage_size(bad)
+    cluster = {"resources": {"scratch_quota": "4G"}}
+    summary, warning = picurv.describe_storage_projection([one], cluster)
+    assert "3.0 GiB - 3 checkpoint(s) of 1.0 GiB" in summary and warning is None
+    summary, warning = picurv.describe_storage_projection([one, one, None], cluster)
+    assert "6.0 GiB over 2 case(s)" in summary and "1 case(s) of unknown grid size" in summary
+    assert "exceeds resources.scratch_quota (4G)" in warning
+    assert picurv.describe_storage_projection([one, one], {"resources": {}})[1] is None
+    assert "unknown" in picurv.describe_storage_projection([None], cluster)[0]
+
+
+def test_cluster_config_checks_the_scratch_quota(tmp_path, capsys):
+    """!
+    @brief `resources.scratch_quota` is accepted as a size and refused otherwise, before staging.
+    @param[in] tmp_path Pytest temporary-directory fixture.
+    @param[in] capsys Pytest capture fixture.
+    @return None.
+    """
+    picurv = load_picurv_module()
+    cluster = yaml.safe_load((Path(__file__).resolve().parents[1] / "config" / "schedulers" /
+                              "slurm_default.yml").read_text(encoding="utf-8"))
+    cluster["resources"]["scratch_quota"] = "5T"
+    picurv.validate_cluster_config(cluster, "cluster.yml")
+    cluster["resources"]["scratch_quota"] = "lots"
+    with pytest.raises(SystemExit):
+        picurv.validate_cluster_config(cluster, "cluster.yml")
+    assert "resources.scratch_quota: expected a size" in capsys.readouterr().err
 
 
 def test_post_msd_requires_point_source_seeding(tmp_path, capsys):

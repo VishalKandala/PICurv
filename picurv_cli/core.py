@@ -55,6 +55,7 @@ try:
         require_storage_payload_local,
         runtime_stage_lock,
         storage_state_summary,
+        _human_bytes,
         _rebase_restored_text_paths,
     )
 except ImportError:
@@ -75,6 +76,7 @@ except ImportError:
     require_storage_payload_local = _storage_module.require_storage_payload_local
     runtime_stage_lock = _storage_module.runtime_stage_lock
     storage_state_summary = _storage_module.storage_state_summary
+    _human_bytes = _storage_module._human_bytes
     _rebase_restored_text_paths = _storage_module._rebase_restored_text_paths
 
 _NUMPY_MODULE = None
@@ -9181,7 +9183,7 @@ _POST_SCHEMA = {
 _CLUSTER_SCHEMA = {
     (): {"scheduler", "resources", "notifications", "execution"},
     ("scheduler",): {"type"},
-    ("resources",): {"account", "partition", "nodes", "ntasks_per_node", "mem", "time"},
+    ("resources",): {"account", "partition", "nodes", "ntasks_per_node", "mem", "time", "scratch_quota"},
     ("notifications",): {"mail_user", "mail_type"},
     ("execution",): {
         "module_setup", "launcher", "launcher_args", "sbatch_passthrough", "walltime_guard", "decomposition",
@@ -11274,6 +11276,11 @@ def validate_cluster_config(cluster_cfg: dict, cluster_path: str):
                 errors.append(
                     f"  {cluster_path}: resources.time must be a supported finite Slurm time string ({exc})."
                 )
+        if resources.get("scratch_quota") is not None:
+            try:
+                parse_storage_size(resources["scratch_quota"])
+            except ValueError as exc:
+                errors.append(f"  {cluster_path}: resources.scratch_quota: {exc}.")
         account = resources.get("account")
         if account == CLUSTER_TEMPLATE_PLACEHOLDER_ACCOUNT:
             warnings.append(
@@ -14910,6 +14917,167 @@ def particle_seed_count(case_cfg: dict, case_path: str, staged_grid: "str | None
         axis = order.index(faces[0]) // 2
         cells[axis] = 1
     return int(round(per_cell * cells[0] * cells[1] * cells[2]))
+
+
+#: Eulerian fields a checkpoint holds, as (name, components, availability), mirroring the
+#: entries of `src/field_catalog.c` with `FIELD_CAPABILITY_CHECKPOINT`.
+CHECKPOINT_EULERIAN_FIELDS = (
+    ("Ucat", 3, None), ("Ucont", 3, None), ("Ucont_rm1", 3, None), ("P", 1, None), ("Nvert", 1, None),
+    ("Nu_t", 1, "TURBULENCE"), ("CS", 1, "LES_DYNAMIC"), ("Utau", 1, "WALL_MODEL"),
+    ("InflowFluctuation", 3, "INFLOW_FLUCTUATION"), ("Psi", 1, "PARTICLES"), ("ParticleCount", 1, "PARTICLES"),
+)
+#: Particle fields a checkpoint holds, mirroring `src/particle_field_catalog.c`. Integers are
+#: written as reals, so every component takes 8 bytes.
+CHECKPOINT_PARTICLE_FIELDS = {"position": 3, "velocity": 3, "DMSwarm_CellID": 3, "weight": 3, "Psi": 1,
+                              "DMSwarm_location_status": 1, "DMSwarm_pid": 1}
+#: Point fields `WriteEulerianFile()` can write, and their components.
+POST_VTS_FIELD_COMPONENTS = {"p_nodal": 1, "ucat_nodal": 3, "qcrit_nodal": 1, "psi_nodal": 1}
+
+
+def _window_checkpoint_components(window: dict) -> int:
+    """!
+    @brief Values per grid point one statistics window stores in a checkpoint.
+    @details Mirrors `PicurvWindowStoragePayloadCount()`: three occupancies, a mean per field,
+             the products of a second moment and of a covariance, and, when the window samples the
+             particle field `Psi`, a second set of occupancies with the mean of each field paired
+             with it over the occupied states.
+    @param[in] window Normalized window from `normalize_field_statistics_config()`.
+    @return The number of 8-byte values per grid point.
+    """
+    size = {name: spec["components"] for name, spec in STATISTICS_ELIGIBLE_FIELDS.items()}
+    total = 3
+    for entry in window["fields"]:
+        n = size[entry["field"]]
+        total += n + (n * (n + 1) // 2 if "second" in entry["moments"] else 0)
+    total += sum(size[first] * size[second] for first, second in window["covariances"])
+    if any(entry["field"] == "Psi" for entry in window["fields"]):
+        paired = {name for pair in window["covariances"] if "Psi" in pair for name in pair} - {"Psi"}
+        total += 3 + sum(size[name] for name in paired)
+    return total
+
+
+def project_run_storage(case_cfg: dict, monitor_cfg: dict, case_path: str, post_cfg: "dict | None" = None,
+                        continuing: bool = False, staged_grid: "str | None" = None) -> "dict | None":
+    """!
+    @brief Bytes a staged solve, and its post stage if any, will write in checkpoints and VTK frames.
+    @details Counts the bundles of `WriteCheckpointBundle()`: the initial or branch-start state,
+             every cadence step and the final step. Signal and walltime-guard checkpoints, logs,
+             CSVs, statistics products and spectra are not counted. Particles are the seeded
+             number throughout, so a case whose inlets inject particles is under-counted.
+    @param[in] case_cfg Parsed case configuration.
+    @param[in] monitor_cfg Parsed monitor configuration.
+    @param[in] case_path Path to case.yml, for case-relative grid paths.
+    @param[in] post_cfg Parsed post configuration when a post stage follows, else None.
+    @param[in] continuing True for `--continue`, whose starting checkpoint already exists.
+    @param[in] staged_grid Already staged `inputs/grid/grid.run`, if any.
+    @return `{bundle_bytes, bundles, frame_bytes, frames, total_bytes, injects_particles,
+            statistics_files}`, or None when the grid's size is not known before it is built. The two
+            flags say what the run writes that the total leaves out.
+    """
+    dims = resolve_grid_node_dims(case_cfg, case_path, staged_grid)
+    if not dims:
+        return None
+    particles = particle_seed_count(case_cfg, case_path, staged_grid)
+    injects = case_injects_particles(case_cfg)
+    turbulence = (((case_cfg.get("models") or {}).get("physics") or {}).get("turbulence")) or {}
+    les_code = resolve_les_model_code(turbulence.get("les"))
+    wall_cfg = turbulence.get("wall_function")
+    available = {
+        None: True,
+        "TURBULENCE": bool(les_code),
+        "LES_DYNAMIC": LES_MODEL_NAMES.get(les_code) == "dynamic_smagorinsky",
+        "WALL_MODEL": isinstance(wall_cfg, dict)
+                      and resolve_enabled_flag(wall_cfg, "models.physics.turbulence.wall_function"),
+        "INFLOW_FLUCTUATION": any("fluctuations" in entry
+                                  for block in validate_and_prepare_boundary_conditions(case_cfg) for entry in block),
+        "PARTICLES": bool(particles or injects),
+    }
+    # Every Eulerian vector spans the block's DMDA, one point more than its nodes on each axis.
+    points = sum((im + 1) * (jm + 1) * (km + 1) for im, jm, km in dims)
+    components = sum(n for _, n, needs in CHECKPOINT_EULERIAN_FIELDS if available[needs])
+    statistics = normalize_field_statistics_config(monitor_cfg, case_cfg)
+    if statistics["enabled"]:
+        components += sum(_window_checkpoint_components(window) for window in statistics["windows"])
+    bundle_bytes = 8 * (points * components + particles * sum(CHECKPOINT_PARTICLE_FIELDS.values()))
+
+    run_control, io_cfg = case_cfg["run_control"], monitor_cfg.get("io") or {}
+    start = int(run_control.get("start_step", 0) or 0)
+    end = start + int(run_control["total_steps"])
+    cadence = int(io_cfg.get("data_output_frequency") or 0)
+    bundles = (end // cadence - start // cadence) if cadence > 0 else 0
+    if not continuing and io_cfg.get("write_initial_checkpoint", True):
+        bundles += 1
+    if end > start and (cadence <= 0 or end % cadence) and io_cfg.get("write_final_checkpoint", True):
+        bundles += 1
+
+    frame_bytes = frames = 0
+    statistics_files = False
+    if post_cfg:
+        recipe = post_cfg.get("field_statistics") or {}
+        statistics_files = bool(recipe) and "vtk" in recipe.get("formats", ["vtk"])
+        post_io = post_cfg.get("io") or {}
+        frames = sum(1 for _ in _iter_post_steps(*resolve_post_requested_window(post_cfg, case_cfg)))
+        named = [POST_VTS_FIELD_COMPONENTS.get(str(name).strip().lower(), 0)
+                 for name in post_io.get("eulerian_fields") or []]
+        if named:
+            frame_bytes += 8 * sum(im * jm * km for im, jm, km in dims) * (3 + sum(named))
+        if post_io.get("output_particles") and post_io.get("particle_fields"):
+            per_particle = 3 + sum(CHECKPOINT_PARTICLE_FIELDS.get({"CellID": "DMSwarm_CellID"}.get(name, name), 1)
+                                   for name in post_io["particle_fields"])
+            written = particles // int(post_io.get("particle_subsampling_frequency") or 1)
+            # Each point also carries its connectivity and offset, one index apiece.
+            frame_bytes += written * (8 * per_particle + 2 * runtime_petsc_index_bytes())
+    return {"bundle_bytes": bundle_bytes, "bundles": bundles, "frame_bytes": frame_bytes, "frames": frames,
+            "total_bytes": bundle_bytes * bundles + frame_bytes * frames, "injects_particles": injects,
+            "statistics_files": statistics_files}
+
+
+def parse_storage_size(value) -> int:
+    """!
+    @brief Bytes in a size such as `500G` or `1.5T`, in the binary units Slurm's `mem` uses.
+    @param[in] value Size text: a positive number and K, M, G, T or P.
+    @return The size in bytes.
+    @throws ValueError when the text is not such a size.
+    """
+    match = re.fullmatch(r"(\d+(?:\.\d+)?)([KMGTP])", value.strip()) if isinstance(value, str) else None
+    if not match or float(match.group(1)) <= 0:
+        raise ValueError(f"expected a size such as '500G' or '5T', got {value!r}")
+    return int(float(match.group(1)) * 1024 ** ("KMGTP".index(match.group(2)) + 1))
+
+
+def describe_storage_projection(projections: list, cluster_cfg: "dict | None" = None) -> tuple:
+    """!
+    @brief One line stating what the staged runs will write, and a warning when it exceeds the quota.
+    @param[in] projections `project_run_storage()` results, one per run; None entries are unknown sizes.
+    @param[in] cluster_cfg Parsed cluster.yml, whose optional `resources.scratch_quota` is the limit.
+    @return `(summary, warning)`; either is None when there is nothing to say.
+    """
+    known = [p for p in projections if p]
+    if not known:
+        return ("Projected disk use: unknown, because the grid's size is not known before it is built.", None)
+    total = sum(p["total_bytes"] for p in known)
+    if len(projections) == 1:
+        only = known[0]
+        summary = (f"Projected disk use: {_human_bytes(total)} - {only['bundles']} checkpoint(s) of "
+                   f"{_human_bytes(only['bundle_bytes'])}")
+        if only["frames"]:
+            summary += f" and {only['frames']} post frame(s) of {_human_bytes(only['frame_bytes'])}"
+    else:
+        summary = (f"Projected disk use: {_human_bytes(total)} over {len(known)} case(s), the largest "
+                   f"{_human_bytes(max(p['total_bytes'] for p in known))}")
+    summary += ", plus logs."
+    if len(known) < len(projections):
+        summary += f" {len(projections) - len(known)} case(s) of unknown grid size are not counted."
+    if any(p["injects_particles"] for p in known):
+        summary += " Particles injected at inlets are not counted."
+    if any(p["statistics_files"] for p in known):
+        summary += " Statistics VTK files are not counted."
+    quota = ((cluster_cfg or {}).get("resources") or {}).get("scratch_quota")
+    warning = None
+    if quota is not None and total > parse_storage_size(quota):
+        warning = (f"The projected {_human_bytes(total)} exceeds resources.scratch_quota ({quota}), before counting "
+                   "what the quota already holds. Raise io.data_output_frequency, shorten the run, or free space.")
+    return summary, warning
 
 
 def case_injects_particles(case_cfg: dict) -> bool:
@@ -19036,6 +19204,13 @@ def build_run_dry_plan(args) -> dict:
             plan["warnings"].append(
                 "Could not determine the grid's dimensions without building it, so the "
                 "decomposition was not checked against the multigrid levels.")
+        plan["storage_projection"] = project_run_storage(
+            loaded_case_cfg, loaded_monitor_cfg, case_path,
+            read_yaml_file(args.post) if args.post_process and args.post else None, continuing=continue_mode,
+            staged_grid=os.path.join(run_dir, STAGED_GRID_RELPATH) if continue_mode else None)
+        plan["storage_summary"], quota_warning = describe_storage_projection([plan["storage_projection"]], cluster_cfg)
+        if quota_warning:
+            plan["warnings"].append(quota_warning)
         # A plan that omits what a real run would refuse is not a plan. The run
         # directory does not exist yet, but `realpath` still normalizes it, so the
         # run-root and ancestor verdicts are decidable here.
@@ -19523,6 +19698,8 @@ def render_run_dry_plan(plan: dict, output_format: str = "text"):
     for key, label in (("decomposition", "Solver"), ("post_decomposition", "Post")):
         if plan.get(key):
             print(f"  {label} {plan[key]['summary']}")
+    if plan.get("storage_summary"):
+        print(f"  {plan['storage_summary']}")
     if plan.get("warnings"):
         print("  Warnings        :")
         for warning in plan["warnings"]:
@@ -21031,6 +21208,13 @@ def run_workflow(args):
             ],
         )
         control_file = load_active_run_configuration(run_dir).get("control", control_file)
+        summary, quota_warning = describe_storage_projection([project_run_storage(
+            configs["case"], configs["monitor"], configs["case_path"],
+            read_yaml_file(args.post) if args.post_process and args.post else None,
+            continuing=is_continue, staged_grid=os.path.join(run_dir, STAGED_GRID_RELPATH))], cluster_cfg)
+        print(f"[INFO] {summary}")
+        if quota_warning:
+            print(f"[WARNING] {quota_warning}", file=sys.stderr)
 
         solver_exe = run_executable_path(run_dir, "simulator")
         # Staging is the last point before the binary's identity becomes the one written
@@ -21674,6 +21858,7 @@ def sweep_workflow(args):
     print(f"[INFO] Expanded sweep matrix to {len(combinations)} case(s).")
 
     cluster_tasks = get_cluster_total_tasks(cluster_cfg)
+    projections = []
     case_entries = []
     case_index_file = os.path.join(scheduler_dir, "case_index.tsv")
 
@@ -21793,6 +21978,8 @@ def sweep_workflow(args):
                                                 monitor_cfg, post_decomposition)
         ensure_post_lock_wrapper(run_dir)
 
+        projections.append(project_run_storage(case_cfg, monitor_cfg, case_path, post_cfg,
+                                               staged_grid=os.path.join(run_dir, STAGED_GRID_RELPATH)))
         case_entries.append({
             "index": idx,
             "case_id": case_id,
@@ -21839,6 +22026,10 @@ def sweep_workflow(args):
                     ]
                 ) + "\n"
             )
+    summary, quota_warning = describe_storage_projection(projections, cluster_cfg)
+    print(f"[INFO] {summary}")
+    if quota_warning:
+        print(f"[WARNING] {quota_warning}", file=sys.stderr)
     print(f"[SUCCESS] Wrote sweep case index: {os.path.relpath(case_index_file)}")
 
     max_idx = len(case_entries) - 1

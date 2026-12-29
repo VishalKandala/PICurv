@@ -249,6 +249,7 @@ Verification-pathway rule:
 - `scheduler.type` currently supports `slurm` only.
 - `resources.account/nodes/ntasks_per_node/mem/time` are required.
 - `resources.partition` is optional.
+- `resources.scratch_quota` (a size such as `5T`) is optional. Staging warns when the disk use it projects for the run or sweep exceeds it; the value never reaches Slurm (@ref p36_notes_sec).
 - `notifications.mail_user/mail_type` are optional; email is validated when provided.
 - `execution.module_setup` injects shell lines before launch.
 - `execution.launcher` controls launch style (`srun`, `mpirun`, custom). A multi-word launcher string is accepted for site compatibility, but keeping the executable here and extra flags in `execution.launcher_args` is the preferred portable form.
