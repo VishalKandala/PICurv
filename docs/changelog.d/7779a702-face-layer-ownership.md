@@ -1,0 +1,1 @@
+- EXPERIMENTAL: inlets, outlets and walls keep every boundary-face element when the last MPI rank along an axis holds only two grid points; such layouts, possible on axes multigrid does not coarsen, lost a strip of the inlet and outlet without an error (#60).
