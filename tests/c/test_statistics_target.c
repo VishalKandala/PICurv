@@ -193,14 +193,12 @@ static PetscErrorCode TestFluidMaskThreshold(void)
     PetscCall(PicurvCreateMinimalContexts(&simCtx, &user, TARGET_TEST_N, TARGET_TEST_N, TARGET_TEST_N));
     PetscCall(SpatialTargetPlanCreate(user, FIELD_ID_UCAT, PICURV_STATISTICS_MASK_FLUID, &plan));
 
-    PetscCall(PicurvAssertBool(SpatialTargetPlanMaskAllows(&plan, 0.0),
-                               "open fluid must pass the fluid mask"));
-    PetscCall(PicurvAssertBool(SpatialTargetPlanMaskAllows(&plan, 0.05),
-                               "values below the threshold must pass the fluid mask"));
-    PetscCall(PicurvAssertBool((PetscBool)!SpatialTargetPlanMaskAllows(&plan, 1.0),
+    PetscCall(PicurvAssertBool(SpatialTargetPlanMaskAllows(&plan, CELL_FLUID),
+                               "fluid cells must pass the fluid mask"));
+    PetscCall(PicurvAssertBool((PetscBool)!SpatialTargetPlanMaskAllows(&plan, CELL_IMMERSED_BOUNDARY),
+                               "immersed-boundary cells must fail the fluid mask"));
+    PetscCall(PicurvAssertBool((PetscBool)!SpatialTargetPlanMaskAllows(&plan, CELL_SOLID),
                                "solid cells must fail the fluid mask"));
-    PetscCall(PicurvAssertBool((PetscBool)!SpatialTargetPlanMaskAllows(&plan, PICURV_STATISTICS_FLUID_THRESHOLD),
-                               "the threshold itself is excluded, matching the existing Nvert < 0.1 rule"));
     PetscCall(PicurvAssertBool((PetscBool)!SpatialTargetPlanMaskAllows(NULL, 0.0),
                                "a null plan must not admit points"));
 

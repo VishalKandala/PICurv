@@ -139,7 +139,7 @@ PetscErrorCode CalculateOutletProperties(UserCtx *user);
  *
  * This function computes two key properties of a boundary face in the computational domain:
  * 1. **Geometric Center**: The average (x,y,z) position of all physical nodes on the face
- * 2. **Total Area**: The sum of face area vector magnitudes from all non-solid cells adjacent to the face
+ * 2. **Total Area**: The sum of face area vector magnitudes from all fluid cells adjacent to the face
  *
  * @section architecture Indexing Architecture
  * 
@@ -187,7 +187,7 @@ PetscErrorCode CalculateOutletProperties(UserCtx *user);
  * 
  * **2. Area Calculation (uses INTERIOR cells only):**
  * - Loop over interior cell range to avoid accessing ghost values in nvert
- * - For each face adjacent to a fluid cell (nvert < 0.1):
+ * - For each face adjacent to a fluid cell (CellIsFluid()):
  *   - Compute area magnitude: |csi/eta/zet| = √(x² + y² + z²)
  *   - Accumulate to total area
  * 
@@ -229,7 +229,7 @@ PetscErrorCode CalculateOutletProperties(UserCtx *user);
  * @note This function uses MPI_Allreduce, so it must be called collectively by all ranks
  * @note Only ranks that own the specified boundary face contribute to the calculation
  * @note Center calculation includes ALL physical nodes on the face
- * @note Area calculation ONLY includes faces adjacent to fluid cells (nvert < 0.1)
+ * @note Area calculation ONLY includes faces adjacent to fluid cells (CellIsFluid())
  * @note Dummy/unused indices (e.g., k=97, j=25 for standard test case) are excluded
  *
  * @warning Assumes grid and field arrays have been properly initialized

@@ -5,32 +5,7 @@
 #include "logging.h"
 #include "Metric.h"
 #include  "BodyForces.h"
-#include "poisson.h"   // POISSON_SOLID_THRESHOLD and the face gradient shared with the projection
-
-/** Cells whose `nvert` exceeds this are blanked inner-body cells, which convect as fluid. */
-#define RHS_INNER_BLANK 7.0
-
-/**
- * @brief Whether a cell takes part in convection: fluid, or a blanked inner-body cell. A face
- *        next to any other cell takes ComputeConvection()'s one-sided QUICK stencil.
- * @param[in] nvert The cell's solid field.
- * @return PETSC_TRUE for `nvert < POISSON_SOLID_THRESHOLD` or `nvert > RHS_INNER_BLANK`.
- */
-static inline PetscBool RHSConvectsAsFluid(PetscReal nvert)
-{
-    return (PetscBool)(nvert < POISSON_SOLID_THRESHOLD || nvert > RHS_INNER_BLANK);
-}
-
-/**
- * @brief Whether a cell is a blanked solid cell, which ComputeViscous()'s transverse
- *        differences avoid with a one-sided stencil.
- * @param[in] nvert The cell's solid field.
- * @return PETSC_TRUE for `0.5 < nvert < RHS_INNER_BLANK`.
- */
-static PICURV_ALWAYS_INLINE PetscBool RHSIsBlankedSolid(PetscReal nvert)
-{
-    return (PetscBool)(nvert > 0.5 && nvert < RHS_INNER_BLANK);
-}
+#include "poisson.h"   // The face gradient shared with the projection
 
 /**
  * @brief Computes the viscous contribution to the contravariant momentum RHS.

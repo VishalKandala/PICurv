@@ -182,7 +182,7 @@ PetscErrorCode SpatialTargetPlanGlobalPointCount(const SpatialTargetPlan *plan, 
 PetscBool SpatialTargetPlanMaskAllows(const SpatialTargetPlan *plan, PetscReal nvert_value)
 {
     if (plan == NULL) return PETSC_FALSE;
-    return (PetscBool)(nvert_value < PICURV_STATISTICS_FLUID_THRESHOLD);
+    return CellIsFluid(nvert_value);
 }
 
 /**

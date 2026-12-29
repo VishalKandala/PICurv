@@ -55,8 +55,8 @@ static inline Cmpnts RHSCentralFlux(const Cmpnts ***ucat, const PetscInt c[3], P
  *
  * Interior faces use the central flux when @p central (central differencing or LES) and QUICK
  * otherwise; with central differencing the two end faces of an axis are central as well. A face
- * at the low end of an axis or behind a solid cell is QUICK one-sided toward +n, and one at the
- * high end or ahead of a solid cell one-sided toward -n, except across a periodic seam, which
+ * at the low end of an axis or behind a cell that is not fluid is QUICK one-sided toward +n, and one at the
+ * high end or ahead of one one-sided toward -n, except across a periodic seam, which
  * keeps the full stencil. A face meeting none of these carries no flux.
  */
 static inline Cmpnts RHSConvectiveFaceFlux(const Cmpnts ***ucat, const PetscReal ***nvert,
@@ -70,18 +70,18 @@ static inline Cmpnts RHSConvectiveFaceFlux(const Cmpnts ***ucat, const PetscReal
     /* The cell below exists in the local array everywhere but at s = 0 on a bounded axis. */
     const PetscBool has_m = (PetscBool)(s > 0 || periodic);
     const PetscReal nv_m = has_m ? nvert[c[2] - (n == 2)][c[1] - (n == 1)][c[0] - (n == 0)] : 0.0;
-    const PetscBool full_seam = (PetscBool)(periodic && nv_m < POISSON_SOLID_THRESHOLD && nv_p < POISSON_SOLID_THRESHOLD);
+    const PetscBool full_seam = (PetscBool)(periodic && CellIsFluid(nv_m) && CellIsFluid(nv_p));
 
-    if (s > 0 && s < m - 2 && RHSConvectsAsFluid(nv_p) && RHSConvectsAsFluid(nv_m)) {
+    if (s > 0 && s < m - 2 && CellIsFluid(nv_p) && CellIsFluid(nv_m)) {
         return central ? RHSCentralFlux(ucat, c, n, ucon) : RHSQuickFlux(ucat, c, n, ucon, -1, 2);
     }
-    if (central && (s == 0 || s == m - 2) && RHSConvectsAsFluid(nv_p) && RHSConvectsAsFluid(nv_0)) {
+    if (central && (s == 0 || s == m - 2) && CellIsFluid(nv_p) && CellIsFluid(nv_0)) {
         return RHSCentralFlux(ucat, c, n, ucon);
     }
-    if (s < m - 2 && (s == 0 || nv_m > POISSON_SOLID_THRESHOLD)) {
+    if (s < m - 2 && (s == 0 || !CellIsFluid(nv_m))) {
         return RHSQuickFlux(ucat, c, n, ucon, (full_seam && s == 0) ? -1 : 0, 2);
     }
-    if (s > 0 && (s == m - 2 || nv_p > POISSON_SOLID_THRESHOLD)) {
+    if (s > 0 && (s == m - 2 || !CellIsFluid(nv_p))) {
         return RHSQuickFlux(ucat, c, n, ucon, -1, (full_seam && s == m - 2) ? 2 : 1);
     }
     return zero;
@@ -194,16 +194,16 @@ static PICURV_ALWAYS_INLINE Cmpnts RHSTransverseVelocityDifference(const Cmpnts 
 /**
  * @brief Velocity difference along transverse axis @p b on the face between cell @p c and
  *        `c + e_n`: the average over the two cells beside the face, one-sided away from a
- *        blanked solid cell. Each branch has constant offsets once @p n and @p b are constants.
+ *        cell that is not fluid. Each branch has constant offsets once @p n and @p b are constants.
  */
 static PICURV_ALWAYS_INLINE Cmpnts RHSTransverseFaceDifference(const Cmpnts ***ucat, const PetscReal ***nvert,
                                                                const PetscInt c[3], PetscInt n, PetscInt b)
 {
     static const PoissonTransverseDifference lower = {-1, 0, 0.5}, upper = {0, 1, 0.5}, central = {-1, 1, 0.25};
 
-    if (RHSIsBlankedSolid(PoissonOperator_AtBN(nvert, c, b, 1, n, 0)) || RHSIsBlankedSolid(PoissonOperator_AtBN(nvert, c, b, 1, n, 1)))
+    if (!CellIsFluid(PoissonOperator_AtBN(nvert, c, b, 1, n, 0)) || !CellIsFluid(PoissonOperator_AtBN(nvert, c, b, 1, n, 1)))
         return RHSTransverseVelocityDifference(ucat, c, n, b, lower);
-    if (RHSIsBlankedSolid(PoissonOperator_AtBN(nvert, c, b, -1, n, 0)) || RHSIsBlankedSolid(PoissonOperator_AtBN(nvert, c, b, -1, n, 1)))
+    if (!CellIsFluid(PoissonOperator_AtBN(nvert, c, b, -1, n, 0)) || !CellIsFluid(PoissonOperator_AtBN(nvert, c, b, -1, n, 1)))
         return RHSTransverseVelocityDifference(ucat, c, n, b, upper);
     return RHSTransverseVelocityDifference(ucat, c, n, b, central);
 }
@@ -572,7 +572,7 @@ static PetscErrorCode RHSFaceTermsWithPressureGradient(UserCtx *user, Vec Rct, V
 
 /**
  * @brief Zeroes the residual rows that carry no unknown: the component a 2D run disables, every
- *        component of a solid cell, and each face component whose far cell is solid.
+ *        component of a cell that is not fluid, and each face component whose far cell is not fluid.
  */
 static PetscErrorCode RHSZeroInactiveRows(UserCtx *user, Vec Rhs)
 {
@@ -592,12 +592,12 @@ static PetscErrorCode RHSZeroInactiveRows(UserCtx *user, Vec Rhs)
                 if (two_d == 1)      rhs[k][j][i].x = 0.0;
                 else if (two_d == 2) rhs[k][j][i].y = 0.0;
                 else if (two_d == 3) rhs[k][j][i].z = 0.0;
-                if (nvert[k][j][i] > POISSON_SOLID_THRESHOLD) {
+                if (!CellIsFluid(nvert[k][j][i])) {
                     rhs[k][j][i].x = 0.0; rhs[k][j][i].y = 0.0; rhs[k][j][i].z = 0.0;
                 }
-                if (nvert[k][j][i+1] > POISSON_SOLID_THRESHOLD) rhs[k][j][i].x = 0.0;
-                if (nvert[k][j+1][i] > POISSON_SOLID_THRESHOLD) rhs[k][j][i].y = 0.0;
-                if (nvert[k+1][j][i] > POISSON_SOLID_THRESHOLD) rhs[k][j][i].z = 0.0;
+                if (!CellIsFluid(nvert[k][j][i+1])) rhs[k][j][i].x = 0.0;
+                if (!CellIsFluid(nvert[k][j+1][i])) rhs[k][j][i].y = 0.0;
+                if (!CellIsFluid(nvert[k+1][j][i])) rhs[k][j][i].z = 0.0;
             }
         }
     }

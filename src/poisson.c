@@ -67,7 +67,7 @@ static PICURV_ALWAYS_INLINE PetscReal PoissonOperator_At(const PetscReal ***fiel
  * @brief The rows and weight of the transverse difference along axis @p t at the face between
  *        cell @p c and `c + e_n`, for operator assembly; PoissonOperator_TransverseKind() chooses.
  *
- * @param[in] nvert    Ghosted solid field.
+ * @param[in] nvert    Ghosted cell types.
  * @param[in] c        Cell on the low side of the face.
  * @param[in] n        Face orientation (0, 1, 2 for i, j, k).
  * @param[in] t        Transverse axis, not @p n.
@@ -95,7 +95,7 @@ static PICURV_ALWAYS_INLINE PoissonTransverseDifference PoissonOperator_Transver
  *        through the face between cell @p c and `c + e_n`.
  *
  * @param[in] metrics  Face metric arrays from PoissonOperator_GetFaceMetrics().
- * @param[in] nvert    Ghosted solid field.
+ * @param[in] nvert    Ghosted cell types.
  * @param[in] c        Cell on the low side of the face.
  * @param[in] n        Face orientation (0, 1, 2 for i, j, k).
  * @param[in] m        Grid sizes (mx, my, mz).
@@ -290,9 +290,9 @@ PetscErrorCode AssemblePoissonOperator(UserCtx *user)
                 }
                 PetscCall(AOApplicationToPetsc(ao, 19, columns));
 
-                if (nvert[k][j][i] > POISSON_SOLID_THRESHOLD) {
-                    /* Solid rows keep the fluid row's structure with zero couplings, so a
-                       solid field that changes during a run reassembles in place. */
+                if (!CellIsFluid(nvert[k][j][i])) {
+                    /* The row of a cell that is not fluid keeps a fluid row's structure with zero
+                       couplings, so cell types that change reassemble in place. */
                     coefficients[0] = 1.0;
                     PetscCall(MatSetValues(user->A, 1, &row, 19, columns, coefficients, INSERT_VALUES));
                     continue;
@@ -308,7 +308,7 @@ PetscErrorCode AssemblePoissonOperator(UserCtx *user)
                         const PetscBool upper = (PetscBool)(side == 0);
 
                         across[n] = upper ? 1 : -1;
-                        if (PoissonOperator_At(nvert, c, across) >= POISSON_SOLID_THRESHOLD) continue;
+                        if (!CellIsFluid(PoissonOperator_At(nvert, c, across))) continue;
                         if (c[n] == (upper ? last : first)) continue;
                         if (!upper) { own[n] = -1; face_cell[n] -= 1; }
 
@@ -363,7 +363,7 @@ PetscErrorCode ComputePoissonRHS(UserCtx *user, Vec B)
         for (PetscInt j = info.ys; j < info.ys + info.ym; j++) {
             for (PetscInt i = info.xs; i < info.xs + info.xm; i++) {
                 if (i == 0 || i == mx - 1 || j == 0 || j == my - 1 || k == 0 || k == mz - 1 ||
-                    nvert[k][j][i] > POISSON_SOLID_THRESHOLD) {
+                    !CellIsFluid(nvert[k][j][i])) {
                     rhs[k][j][i] = 0.0;
                 } else {
                     rhs[k][j][i] = -(ucont[k][j][i].x - ucont[k][j][i-1].x +
@@ -461,8 +461,8 @@ PetscErrorCode ProjectVelocity(UserCtx *user)
                     PetscInt       across[3] = {0, 0, 0};
 
                     across[n] = 1;
-                    if (nvert[k][j][i] > POISSON_SOLID_THRESHOLD ||
-                        PoissonOperator_At(nvert, c, across) > POISSON_SOLID_THRESHOLD) continue;
+                    if (!CellIsFluid(nvert[k][j][i]) ||
+                        !CellIsFluid(PoissonOperator_At(nvert, c, across))) continue;
 
                     const PetscReal flux = PoissonOperator_FaceGradientFlux(&metrics, nvert, phi, c, n, m, periodic);
                     const PetscReal correction = flux * scale;
@@ -490,7 +490,7 @@ PetscErrorCode ProjectVelocity(UserCtx *user)
  * @brief Removes the null space of the Neumann pressure problem from a level vector.
  *
  * PETSc first removes the global constant. This callback then subtracts the mean over
- * the interior fluid cells and zeroes the dummy layers and solid cells, which carry no
+ * the interior fluid cells and zeroes the dummy layers and the cells that are not fluid, which carry no
  * unknown.
  */
 static PetscErrorCode PoissonMultigrid_RemoveNullSpace(MatNullSpace nullsp, Vec X, void *ctx)
@@ -518,7 +518,7 @@ static PetscErrorCode PoissonMultigrid_RemoveNullSpace(MatNullSpace nullsp, Vec 
     for (PetscInt k = lzs; k < lze; k++) {
         for (PetscInt j = lys; j < lye; j++) {
             for (PetscInt i = lxs; i < lxe; i++) {
-                if (nvert[k][j][i] < POISSON_SOLID_THRESHOLD) {
+                if (CellIsFluid(nvert[k][j][i])) {
                     local[0] += x[k][j][i];
                     local[1] += 1.0;
                 }
@@ -531,7 +531,7 @@ static PetscErrorCode PoissonMultigrid_RemoveNullSpace(MatNullSpace nullsp, Vec 
     for (PetscInt k = lzs; k < lze; k++) {
         for (PetscInt j = lys; j < lye; j++) {
             for (PetscInt i = lxs; i < lxe; i++) {
-                if (nvert[k][j][i] < POISSON_SOLID_THRESHOLD) x[k][j][i] += shift;
+                if (CellIsFluid(nvert[k][j][i])) x[k][j][i] += shift;
             }
         }
     }
@@ -540,7 +540,7 @@ static PetscErrorCode PoissonMultigrid_RemoveNullSpace(MatNullSpace nullsp, Vec 
         for (PetscInt j = ys; j < ye; j++) {
             for (PetscInt i = xs; i < xe; i++) {
                 if (i == 0 || i == mx - 1 || j == 0 || j == my - 1 || k == 0 || k == mz - 1 ||
-                    nvert[k][j][i] > POISSON_SOLID_THRESHOLD) x[k][j][i] = 0.0;
+                    !CellIsFluid(nvert[k][j][i])) x[k][j][i] = 0.0;
             }
         }
     }
@@ -556,7 +556,7 @@ static PetscErrorCode PoissonMultigrid_RemoveNullSpace(MatNullSpace nullsp, Vec 
  *
  * Each fine cell takes 3/4 of its parent coarse cell and 1/4 of the coarse neighbour on
  * the side it lies towards. The first and last interior cells and semi-coarsened axes use
- * the parent only, as does a neighbour that is solid on the coarse grid.
+ * the parent only, as does a neighbour that is not fluid on the coarse grid.
  */
 static void PoissonMultigrid_InterpolationParent(PetscInt f, PetscInt m, PetscInt semi,
                                                  PetscInt *coarse, PetscInt *direction)
@@ -612,12 +612,12 @@ static PetscErrorCode PoissonMultigrid_Interpolate(Mat P, Vec X, Vec F)
                 PoissonMultigrid_InterpolationParent(i, mx, user->isc, &ic, &ia);
                 PoissonMultigrid_InterpolationParent(j, my, user->jsc, &jc, &ja);
                 PoissonMultigrid_InterpolationParent(k, mz, user->ksc, &kc, &ka);
-                if (ka == -1 && nvert_c[kc-1][jc][ic] > POISSON_SOLID_THRESHOLD) ka = 0;
-                else if (ka == 1 && nvert_c[kc+1][jc][ic] > POISSON_SOLID_THRESHOLD) ka = 0;
-                if (ja == -1 && nvert_c[kc][jc-1][ic] > POISSON_SOLID_THRESHOLD) ja = 0;
-                else if (ja == 1 && nvert_c[kc][jc+1][ic] > POISSON_SOLID_THRESHOLD) ja = 0;
-                if (ia == -1 && nvert_c[kc][jc][ic-1] > POISSON_SOLID_THRESHOLD) ia = 0;
-                else if (ia == 1 && nvert_c[kc][jc][ic+1] > POISSON_SOLID_THRESHOLD) ia = 0;
+                if (ka == -1 && !CellIsFluid(nvert_c[kc-1][jc][ic])) ka = 0;
+                else if (ka == 1 && !CellIsFluid(nvert_c[kc+1][jc][ic])) ka = 0;
+                if (ja == -1 && !CellIsFluid(nvert_c[kc][jc-1][ic])) ja = 0;
+                else if (ja == 1 && !CellIsFluid(nvert_c[kc][jc+1][ic])) ja = 0;
+                if (ia == -1 && !CellIsFluid(nvert_c[kc][jc][ic-1])) ia = 0;
+                else if (ia == 1 && !CellIsFluid(nvert_c[kc][jc][ic+1])) ia = 0;
 
                 f[k][j][i] = (x[kc   ][jc   ][ic   ] * 9 +
                               x[kc   ][jc+ja][ic   ] * 3 +
@@ -634,7 +634,7 @@ static PetscErrorCode PoissonMultigrid_Interpolate(Mat P, Vec X, Vec F)
         for (PetscInt j = ys; j < ye; j++) {
             for (PetscInt i = xs; i < xe; i++) {
                 if (i == 0 || i == mx - 1 || j == 0 || j == my - 1 || k == 0 || k == mz - 1 ||
-                    nvert[k][j][i] > POISSON_SOLID_THRESHOLD) f[k][j][i] = 0.0;
+                    !CellIsFluid(nvert[k][j][i])) f[k][j][i] = 0.0;
             }
         }
     }
@@ -651,8 +651,8 @@ static PetscErrorCode PoissonMultigrid_Interpolate(Mat P, Vec X, Vec F)
 /**
  * @brief Restricts a fine-level residual to the next coarser level (MatShell multiply).
  *
- * Each coarse cell averages the eight fine cells it covers, weighting each by its fluid
- * fraction; coarse dummy and solid cells receive zero. The shell context is the
+ * Each coarse cell averages the eight fine cells it covers, a cell that is not fluid
+ * counting as zero; coarse dummy cells and coarse cells that are not fluid receive zero. The shell context is the
  * coarse-level UserCtx.
  */
 static PetscErrorCode PoissonMultigrid_Restrict(Mat R, Vec X, Vec F)
@@ -683,7 +683,7 @@ static PetscErrorCode PoissonMultigrid_Restrict(Mat R, Vec X, Vec F)
         for (PetscInt j = info.ys; j < info.ys + info.ym; j++) {
             for (PetscInt i = info.xs; i < info.xs + info.xm; i++) {
                 if (i == 0 || i == mx - 1 || j == 0 || j == my - 1 || k == 0 || k == mz - 1 ||
-                    nvert[k][j][i] > POISSON_SOLID_THRESHOLD) {
+                    !CellIsFluid(nvert[k][j][i])) {
                     f[k][j][i] = 0.0;
                     continue;
                 }
@@ -691,14 +691,14 @@ static PetscErrorCode PoissonMultigrid_Restrict(Mat R, Vec X, Vec F)
                 const PetscInt jh = user->jsc ? j : 2 * j;
                 const PetscInt kh = user->ksc ? k : 2 * k;
                 f[k][j][i] = 0.125 *
-                    (x[kh   ][jh   ][ih   ] * PetscMax(0., 1 - nvert_f[kh   ][jh   ][ih   ]) +
-                     x[kh   ][jh   ][ih-ia] * PetscMax(0., 1 - nvert_f[kh   ][jh   ][ih-ia]) +
-                     x[kh   ][jh-ja][ih   ] * PetscMax(0., 1 - nvert_f[kh   ][jh-ja][ih   ]) +
-                     x[kh-ka][jh   ][ih   ] * PetscMax(0., 1 - nvert_f[kh-ka][jh   ][ih   ]) +
-                     x[kh   ][jh-ja][ih-ia] * PetscMax(0., 1 - nvert_f[kh   ][jh-ja][ih-ia]) +
-                     x[kh-ka][jh-ja][ih   ] * PetscMax(0., 1 - nvert_f[kh-ka][jh-ja][ih   ]) +
-                     x[kh-ka][jh   ][ih-ia] * PetscMax(0., 1 - nvert_f[kh-ka][jh   ][ih-ia]) +
-                     x[kh-ka][jh-ja][ih-ia] * PetscMax(0., 1 - nvert_f[kh-ka][jh-ja][ih-ia]));
+                    (x[kh   ][jh   ][ih   ] * CellIsFluid(nvert_f[kh   ][jh   ][ih   ]) +
+                     x[kh   ][jh   ][ih-ia] * CellIsFluid(nvert_f[kh   ][jh   ][ih-ia]) +
+                     x[kh   ][jh-ja][ih   ] * CellIsFluid(nvert_f[kh   ][jh-ja][ih   ]) +
+                     x[kh-ka][jh   ][ih   ] * CellIsFluid(nvert_f[kh-ka][jh   ][ih   ]) +
+                     x[kh   ][jh-ja][ih-ia] * CellIsFluid(nvert_f[kh   ][jh-ja][ih-ia]) +
+                     x[kh-ka][jh-ja][ih   ] * CellIsFluid(nvert_f[kh-ka][jh-ja][ih   ]) +
+                     x[kh-ka][jh   ][ih-ia] * CellIsFluid(nvert_f[kh-ka][jh   ][ih-ia]) +
+                     x[kh-ka][jh-ja][ih-ia] * CellIsFluid(nvert_f[kh-ka][jh-ja][ih-ia]));
             }
         }
     }
@@ -756,7 +756,7 @@ static PetscErrorCode PoissonMultigrid_ShiftBlockFactors(KSP level_ksp)
  * `post_sweeps` after it. When the two differ, the post-smoother is a separate solver
  * that starts as a copy of the configured pre-smoother and reads further options under
  * `ps_mg_levels_N_up_`. Everything built here depends only on the grid metrics, the
- * solid field, and the boundary types; calling it again after one of those changes
+ * cell types, and the boundary types; calling it again after one of those changes
  * rebuilds the solver.
  */
 static PetscErrorCode PoissonMultigrid_Build(UserMG *usermg, PetscInt bi)

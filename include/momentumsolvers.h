@@ -197,7 +197,7 @@ typedef struct {
  * @brief Compute the momentum pseudo-time stability estimate (shadow/diagnostic).
  *
  * Conservative, operator-scaled estimate: lambda = max_cell (a0/dt + lambda_c + lambda_nu),
- * over active, non-solid cells, blocks, and MPI ranks, where lambda_c already includes the
+ * over active fluid cells, blocks, and MPI ranks, where lambda_c already includes the
  * per-direction QUICK scheme factors. Read-only; performs no halo exchange, but does perform
  * global scalar collectives (see implementation). This is a PRACTICAL CONSERVATIVE estimate,
  * not a proven spectral radius. See the Workstream-A design.
@@ -219,8 +219,8 @@ PetscErrorCode ComputeMomentumStabilityEstimate(UserCtx *user, PetscInt block_nu
 /**
  * @brief Active staggered-momentum row mask for a cell (exposed for unit testing).
  *
- * Returns a 3-bit mask (xi=1, eta=2, zeta=4). A solid cell yields 0 (all inactive); a
- * positive solid neighbour or a positive non-periodic physical face clears the corresponding
+ * Returns a 3-bit mask (xi=1, eta=2, zeta=4). A cell that is not fluid yields 0 (all
+ * inactive); a positive neighbour that is not fluid or a positive non-periodic physical face clears the corresponding
  * normal row; TwoD (1/2/3) clears the homogeneous direction's row.
  *
  * @param nvert Local nvert array (ghosted).

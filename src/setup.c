@@ -3589,9 +3589,9 @@ PetscErrorCode ComputeDivergence(UserCtx *user )
 	maxdiv = fabs((ucont[k][j][i].x - ucont[k][j][i-1].x +
 		       ucont[k][j][i].y - ucont[k][j-1][i].y +
 		       ucont[k][j][i].z - ucont[k-1][j][i].z)*aj[k][j][i]);
-	if (nvert[k][j][i] + nvert[k+1][j][i] + nvert[k-1][j][i] +
-	    nvert[k][j+1][i] + nvert[k][j-1][i] +
-	    nvert[k][j][i+1] + nvert[k][j][i-1] > 0.1) maxdiv = 0.;
+	if (!CellIsFluid(nvert[k][j][i]) || !CellIsFluid(nvert[k+1][j][i]) || !CellIsFluid(nvert[k-1][j][i]) ||
+	    !CellIsFluid(nvert[k][j+1][i]) || !CellIsFluid(nvert[k][j-1][i]) ||
+	    !CellIsFluid(nvert[k][j][i+1]) || !CellIsFluid(nvert[k][j][i-1])) maxdiv = 0.;
 	div[k][j][i] = maxdiv;
 
       }

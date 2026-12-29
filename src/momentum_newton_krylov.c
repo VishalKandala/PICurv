@@ -292,11 +292,11 @@ static PetscErrorCode MomentumNewtonKrylov_Validate(UserCtx *user)
 
     PetscCheck(user->Nvert != NULL, PETSC_COMM_SELF, PETSC_ERR_ARG_NULL,
                "Newton Krylov requires the cell-mask vector Nvert.");
-    /* Solid cells no longer disqualify the solver: MomentumRowIsSolidMasked() gives
+    /* Cells that are not fluid do not disqualify the solver: MomentumRowIsNonFluid() gives
        their rows the same constrained treatment as any other row carrying no unknown,
-       which holds the flux on every face of a solid cell at zero. */
+       which holds the flux on every face of such a cell at zero. */
     PetscCall(VecMax(user->Nvert, NULL, &mask_max));
-    LOG_ALLOW(GLOBAL, LOG_DEBUG, "Newton Krylov solid-cell mask maximum Nvert=%g.\n",
+    LOG_ALLOW(GLOBAL, LOG_DEBUG, "Newton Krylov largest cell type Nvert=%g.\n",
               (double)mask_max);
     PROFILE_FUNCTION_END;
     PetscFunctionReturn(PETSC_SUCCESS);
@@ -367,7 +367,7 @@ static PetscErrorCode MomentumNewtonKrylov_ReadLinearizationConfig(
 }
 
 /**
- * @brief Row classification with solid-cell masking folded in.
+ * @brief Row classification with the cell types folded in.
  *
  * A masked row's residual is identically zero for every X, so it has a zero Jacobian
  * row and a zero column and its unknown is undetermined. It therefore needs the same
@@ -381,7 +381,7 @@ static MomentumRowType MomentumNewtonKrylov_ClassifyRow(
     PROFILE_HELPER_BEGIN;
     const MomentumRowType type = ClassifyMomentumRow(user, i, j, k, component, ri, rj, rk);
 
-    if (type == MOM_ROW_PHYSICAL && MomentumRowIsSolidMasked(nvert, i, j, k, component))
+    if (type == MOM_ROW_PHYSICAL && MomentumRowIsNonFluid(nvert, i, j, k, component))
         { PROFILE_HELPER_END; return MOM_ROW_FIXED_HOMOGENEOUS; }
     PROFILE_HELPER_END;
     return type;

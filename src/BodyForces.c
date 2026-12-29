@@ -111,7 +111,7 @@ PetscErrorCode ComputeDrivenChannelFlowSource(UserCtx *user, Vec Rct)
     for (k = lzs; k < lze; k++) {
         for (j = lys; j < lye; j++) {
             for (i = lxs; i < lxe; i++) {
-                if (nvert[k][j][i] < 0.1) { // Apply only to fluid cells
+                if (CellIsFluid(nvert[k][j][i])) { // Apply only to fluid cells
                     PetscReal faceArea = 0.0;
                     PetscReal momentumSource = 0.0;
 

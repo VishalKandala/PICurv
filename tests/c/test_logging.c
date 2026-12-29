@@ -511,6 +511,17 @@ static PetscErrorCode TestStringConversionHelpers(void)
     PetscFunctionBeginUser;
     PetscCall(PicurvAssertBool(strcmp(BCFaceToString(BC_FACE_NEG_X), "-Xi (I-Min)") == 0,
                                "BCFaceToString should report the negative-x face"));
+    PetscCall(PicurvAssertBool((PetscBool)(strcmp(CellTypeToString(CELL_FLUID), "FLUID") == 0 &&
+                                           strcmp(CellTypeToString(CELL_IMMERSED_BOUNDARY), "IMMERSED_BOUNDARY") == 0 &&
+                                           strcmp(CellTypeToString(CELL_SOLID), "SOLID") == 0),
+                               "CellTypeToString should name every cell type"));
+    for (PetscInt type = CELL_FLUID; type <= CELL_SOLID; ++type) {
+        const PetscReal stored = (PetscReal)type;
+        PetscCall(PicurvAssertBool((PetscBool)(CellIsFluid(stored) == (PetscBool)(type == CELL_FLUID) &&
+                                               CellIsImmersedBoundary(stored) == (PetscBool)(type == CELL_IMMERSED_BOUNDARY) &&
+                                               CellIsSolid(stored) == (PetscBool)(type == CELL_SOLID)),
+                                   "each stored cell type must match its own test only"));
+    }
     PetscCall(PicurvAssertBool(strcmp(ParticleInitializationToString(PARTICLE_INIT_VOLUME), "Volume") == 0,
                                "ParticleInitializationToString should report the volume mode"));
     PetscCall(PicurvAssertBool(strcmp(LESModelToString(CONSTANT_SMAGORINSKY), "Constant Smagorinsky") == 0,

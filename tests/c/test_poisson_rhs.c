@@ -802,7 +802,7 @@ static PetscErrorCode TestOperatorAndProjectionShareOneFaceGradient(void)
     for (PetscInt k = PetscMax(user->info.zs, 1); k < PetscMin(user->info.zs + user->info.zm, user->info.mz - 1); k++) {
         for (PetscInt j = PetscMax(user->info.ys, 1); j < PetscMin(user->info.ys + user->info.ym, user->info.my - 1); j++) {
             for (PetscInt i = PetscMax(user->info.xs, 1); i < PetscMin(user->info.xs + user->info.xm, user->info.mx - 1); i++) {
-                if (nvert[k][j][i] > 0.1) continue;
+                if (!CellIsFluid(nvert[k][j][i])) continue;
                 worst = PetscMax(worst, PetscAbsReal(b[k][j][i] + aphi[k][j][i]) / (1.0 + PetscAbsReal(aphi[k][j][i])));
             }
         }

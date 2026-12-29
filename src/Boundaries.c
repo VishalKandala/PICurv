@@ -141,26 +141,23 @@ MomentumRowType ClassifyMomentumRow(UserCtx *user, PetscInt i, PetscInt j, Petsc
 }
 
 /**
- * @brief Implementation of \ref MomentumRowIsSolidMasked().
+ * @brief Implementation of \ref MomentumRowIsNonFluid().
  * @details Full API contract is documented with the header declaration in
  *          `include/Boundaries.h`.
- * @see MomentumRowIsSolidMasked()
+ * @see MomentumRowIsNonFluid()
  */
-PetscBool MomentumRowIsSolidMasked(const PetscReal ***nvert, PetscInt i, PetscInt j,
+PetscBool MomentumRowIsNonFluid(const PetscReal ***nvert, PetscInt i, PetscInt j,
                                    PetscInt k, PetscInt component)
 {
     PROFILE_HELPER_BEGIN;
-    /* PICURV_SOLID_THRESHOLD mirrors the 0.1 fluid test ComputeRHS() applies. */
-    const PetscReal threshold = 0.1;
-
     if (nvert == NULL) { PROFILE_HELPER_END; return PETSC_FALSE; }
-    /* A solid cell carries no momentum equation in any component. */
-    if (nvert[k][j][i] > threshold) { PROFILE_HELPER_END; return PETSC_TRUE; }
-    /* A staggered row also loses its equation when the cell it points into is solid. */
+    /* A cell that is not fluid carries no momentum equation in any component. */
+    if (!CellIsFluid(nvert[k][j][i])) { PROFILE_HELPER_END; return PETSC_TRUE; }
+    /* A staggered row also loses its equation when the cell it points into is not fluid. */
     switch (component) {
-    case 0: PROFILE_HELPER_END; return (PetscBool)(nvert[k][j][i + 1] > threshold);
-    case 1: PROFILE_HELPER_END; return (PetscBool)(nvert[k][j + 1][i] > threshold);
-    case 2: PROFILE_HELPER_END; return (PetscBool)(nvert[k + 1][j][i] > threshold);
+    case 0: PROFILE_HELPER_END; return (PetscBool)!CellIsFluid(nvert[k][j][i + 1]);
+    case 1: PROFILE_HELPER_END; return (PetscBool)!CellIsFluid(nvert[k][j + 1][i]);
+    case 2: PROFILE_HELPER_END; return (PetscBool)!CellIsFluid(nvert[k + 1][j][i]);
     default: PROFILE_HELPER_END; return PETSC_FALSE;
     }
     PROFILE_HELPER_END;
@@ -2360,7 +2357,7 @@ PetscErrorCode ApplyWallFunction(UserCtx *user)
             PetscInt  c_ref[3] = {i, j, k}, c_dummy[3] = {i, j, k}, c_face[3] = {i, j, k};
             PetscReal signed_u_tau = 0.0, u_tau;
 
-            if (nvert[k][j][i] > 0.1) continue;
+            if (!CellIsFluid(nvert[k][j][i])) continue;
             c_ref[axis] = reference;
             c_dummy[axis] = dummy;
             c_face[axis] = face_at;
@@ -2735,7 +2732,7 @@ PetscErrorCode LogBoundaryPressureDiagnostics(UserCtx *user)
                 PetscInt c[3], f[3];
                 c[axis] = cell; c[elements.a] = elements.lo[0] + p; c[elements.b] = elements.lo[1] + q;
                 const PetscInt i = c[0], j = c[1], k = c[2];
-                if (nvert[k][j][i] > 0.1) continue;
+                if (!CellIsFluid(nvert[k][j][i])) continue;
                 f[0] = i; f[1] = j; f[2] = k;
                 f[axis] = elements.layer;
                 const Cmpnts    m    = metric[axis][f[2]][f[1]][f[0]];

@@ -465,7 +465,7 @@ PetscErrorCode SetupDomainRankInfo(SimCtx *simCtx);
  *  - This function should be called AFTER `user->lUcont` and all local metric vectors
  *    (`user->lCsi`, etc.) have been populated with up-to-date ghost values via `UpdateLocalGhosts`.
  *  - It only computes `Ucat` for interior cells (not on physical boundaries) and for
- *    cells not marked as solid/blanked by `user->lNvert`.
+ *    interior cells, whatever their `user->lNvert` type.
  *  - The function performs no communication, does not synchronize periodic duplicate
  *    planes, and does not refresh `user->lUcat`.
  *  - Before stencil consumption, the caller must synchronize periodic cell values with

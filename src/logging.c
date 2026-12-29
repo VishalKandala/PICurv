@@ -1010,7 +1010,6 @@ PetscErrorCode DualKSPMonitor(KSP ksp, PetscInt it, PetscReal rnorm, void *ctx)
     PetscFunctionReturn(0);
 }
 
-#define SOLUTION_CONVERGENCE_FLUID_THRESHOLD 0.1
 #define SOLUTION_CONVERGENCE_REL_EPS 1.0e-30
 
 typedef struct SolutionConvergenceDeterministicPass1 {
@@ -1059,7 +1058,7 @@ static PetscReal SolutionConvergenceSafeRelative(PetscReal numerator, PetscReal 
  * volume-weighted fluid-domain mean speed and mean kinetic energy from `Ucat`.
  *
  * Only physical fluid cells contribute:
- * - solid/immersed cells are excluded using `Nvert`
+ * - cells that are not fluid are excluded using `Nvert`
  * - cells with near-zero metric Jacobian are ignored to avoid invalid volume
  *   weights
  *
@@ -1110,7 +1109,7 @@ static PetscErrorCode ComputeCurrentFlowObservables(SimCtx *simCtx, PetscReal *m
                     PetscReal speed = 0.0;
                     PetscReal ke = 0.0;
 
-                    if (nvert[k][j][i] > SOLUTION_CONVERGENCE_FLUID_THRESHOLD) continue;
+                    if (!CellIsFluid(nvert[k][j][i])) continue;
                     if (PetscAbsReal(jac) <= 1.0e-14) continue;
 
                     cell_volume = 1.0 / jac;
@@ -1290,7 +1289,7 @@ static PetscErrorCode ComputeDeterministicSolutionMetrics(SimCtx *simCtx,
                     PetscReal speed = 0.0;
                     PetscReal ke = 0.0;
 
-                    if (nvert[k][j][i] > SOLUTION_CONVERGENCE_FLUID_THRESHOLD) continue;
+                    if (!CellIsFluid(nvert[k][j][i])) continue;
                     if (PetscAbsReal(jac) <= 1.0e-14) continue;
 
                     cell_volume = 1.0 / jac;
@@ -1384,7 +1383,7 @@ static PetscErrorCode ComputeDeterministicSolutionMetrics(SimCtx *simCtx,
                     PetscReal reference_pressure = 0.0;
                     PetscReal delta_pressure = 0.0;
 
-                    if (nvert[k][j][i] > SOLUTION_CONVERGENCE_FLUID_THRESHOLD) continue;
+                    if (!CellIsFluid(nvert[k][j][i])) continue;
                     if (PetscAbsReal(jac) <= 1.0e-14) continue;
 
                     cell_volume = 1.0 / jac;
@@ -1914,6 +1913,26 @@ const char* ParticleLocationStatusToString(ParticleLocationStatus level)
         case UNINITIALIZED:      name = "UNINITIALIZED"; break;
         case EXITED:             name = "EXITED"; break;
         default:            name = "UNKNOWN_LEVEL"; break;
+    }
+    PROFILE_HELPER_END;
+    return name;
+}
+
+/**
+ * @brief Implementation of \ref CellTypeToString().
+ * @details Full API contract (arguments, ownership, side effects) is documented with
+ *          the header declaration in `include/logging.h`.
+ * @see CellTypeToString()
+ */
+const char* CellTypeToString(CellType type)
+{
+    PROFILE_HELPER_BEGIN;
+    const char *name;
+    switch (type) {
+        case CELL_FLUID:             name = "FLUID"; break;
+        case CELL_IMMERSED_BOUNDARY: name = "IMMERSED_BOUNDARY"; break;
+        case CELL_SOLID:             name = "SOLID"; break;
+        default:                     name = "UNKNOWN_CELL_TYPE"; break;
     }
     PROFILE_HELPER_END;
     return name;

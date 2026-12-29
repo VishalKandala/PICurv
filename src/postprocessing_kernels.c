@@ -609,7 +609,7 @@ PetscErrorCode ComputeQCriterion(UserCtx* user)
                 
                 gq[k][j][i] = 0.5 * (w_norm_sq - s_norm_sq);
 
-                if (lnvert[k][j][i] > 0.1) {
+                if (!CellIsFluid(lnvert[k][j][i])) {
                     gq[k][j][i] = 0.0;
                 }
             }

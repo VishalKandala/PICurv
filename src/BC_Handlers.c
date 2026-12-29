@@ -590,7 +590,7 @@ static inline Cmpnts EvaluateInletCartesianVelocity(const BoundaryCondition *sel
  *          rank owns it asks @p rule for the velocity, stores it as the boundary value,
  *          and sets the face flux to its product with the face metric. A rule whose
  *          velocity is tangent to the face therefore closes the face. A slot whose fluid
- *          side is blanked (`nvert > 0.1`) belongs to an immersed body, whose own boundary
+ *          side is not fluid belongs to an immersed body, whose own boundary
  *          condition applies there, so it is left untouched.
  * @param self Handler being applied.
  * @param ctx  Boundary context naming the face.
@@ -627,7 +627,7 @@ static PetscErrorCode ApplyFaceBoundaryVelocity(BoundaryCondition *self, BCConte
         PetscInt c[3], f[3], d[3];
 
         GetBoundaryFaceElementIndices(&e, p, q, c, f, d);
-        if (nvert[c[2]][c[1]][c[0]] > 0.1) continue;
+        if (!CellIsFluid(nvert[c[2]][c[1]][c[0]])) continue;
 
         const Cmpnts    S = metric[f[2]][f[1]][f[0]];
         const Cmpnts    velocity = rule(self, face_id, f[0], f[1], f[2], S, sign, ucat[c[2]][c[1]][c[0]]);
@@ -768,7 +768,7 @@ static PetscErrorCode Initialize_InletPrescribedVelocity(BoundaryCondition *self
 /**
  * @brief This rank's area-weighted sums over the face, physical: the source's normal speed, the
  *        staged data's when expressions add to it, the area, and the synthetic fluctuations'
- *        inflow (zero without them). Slots blanked by an immersed body are excluded, as in Apply.
+ *        inflow (zero without them). Slots beside a cell that is not fluid are excluded, as in Apply.
  *        The first three are what the bulk rescaling reads; the fluctuations are added after it.
  */
 static PetscErrorCode PrescribedFaceSums(const InletPrescribedVelocityData *data, UserCtx *user, BCFace face_id, PetscReal local[4])
@@ -795,7 +795,7 @@ static PetscErrorCode PrescribedFaceSums(const InletPrescribedVelocityData *data
             PetscInt s_idx[3], c_idx[3];
             s_idx[normal] = slot; s_idx[a] = slots->elements.lo[0] + p; s_idx[b] = slots->elements.lo[1] + q;
             c_idx[normal] = cell; c_idx[a] = s_idx[a]; c_idx[b] = s_idx[b];
-            if (nvert[c_idx[2]][c_idx[1]][c_idx[0]] > 0.1) continue;
+            if (!CellIsFluid(nvert[c_idx[2]][c_idx[1]][c_idx[0]])) continue;
             const Cmpnts m = metric_arr[s_idx[2]][s_idx[1]][s_idx[0]];
             const Cmpnts v = data->velocity[p + slots->elements.n[0] * q];
             const PetscReal area = PetscSqrtReal(m.x * m.x + m.y * m.y + m.z * m.z);
@@ -1371,7 +1371,7 @@ static PetscErrorCode PreStep_OutletConservation(BoundaryCondition *self, BCCont
         PetscInt c[3], f[3], d[3];
 
         GetBoundaryFaceElementIndices(&e, p, q, c, f, d);
-        if (nvert[c[2]][c[1]][c[0]] >= 0.1) continue;
+        if (!CellIsFluid(nvert[c[2]][c[1]][c[0]])) continue;
         const Cmpnts u = ucat[c[2]][c[1]][c[0]], S = metric[f[2]][f[1]][f[0]];
         local_flux_out += u.x * S.x + u.y * S.y + u.z * S.z;
     }
@@ -1437,7 +1437,7 @@ static PetscErrorCode OutletClipPass(UserCtx *user, BCFace face_id, OutletConser
         PetscInt c[3], f[3], d[3];
 
         GetBoundaryFaceElementIndices(&e, p, q, c, f, d);
-        if (nvert[c[2]][c[1]][c[0]] >= 0.1) continue;
+        if (!CellIsFluid(nvert[c[2]][c[1]][c[0]])) continue;
 
         const PetscInt  idx  = q * e.n[0] + p;
         const Cmpnts    S    = metric[f[2]][f[1]][f[0]];
@@ -1602,7 +1602,7 @@ static PetscErrorCode Apply_OutletConservation(BoundaryCondition *self, BCContex
         PetscInt c[3], f[3], d[3];
 
         GetBoundaryFaceElementIndices(&e, p, q, c, f, d);
-        if (nvert[c[2]][c[1]][c[0]] >= 0.1) continue;
+        if (!CellIsFluid(nvert[c[2]][c[1]][c[0]])) continue;
 
         const Cmpnts    u = ucat[c[2]][c[1]][c[0]], S = metric[f[2]][f[1]][f[0]];
         const PetscReal uncorrected_flux = u.x * S.x + u.y * S.y + u.z * S.z;
@@ -1655,7 +1655,7 @@ static PetscErrorCode PostStep_OutletConservation(BoundaryCondition *self, BCCon
         PetscInt c[3], f[3], d[3];
 
         GetBoundaryFaceElementIndices(&e, p, q, c, f, d);
-        if (nvert[c[2]][c[1]][c[0]] >= 0.1) continue;
+        if (!CellIsFluid(nvert[c[2]][c[1]][c[0]])) continue;
         const Cmpnts flux = ucont[f[2]][f[1]][f[0]];
         local_flux += (e.normal == 0) ? flux.x : (e.normal == 1) ? flux.y : flux.z;
     }
@@ -1801,12 +1801,12 @@ static PetscErrorCode MeasureDrivenFluxes(UserCtx *user, char direction,
             if (info.xs == 0) { // Only the rank on the negative face contributes to boundary flux
                 i = 0;
                 for (k = lzs; k < lze; k++) for (j = lys; j < lye; j++) {
-                    if (nvert[k][j][i + 1] < 0.1) localCurrentBoundaryFlux += ucont[k][j][i].x;
+                    if (CellIsFluid(nvert[k][j][i + 1])) localCurrentBoundaryFlux += ucont[k][j][i].x;
                 }
             }
             for (i = info.xs; i < lxe; i++) {
                 for (k = lzs; k < lze; k++) for (j = lys; j < lye; j++) {
-                    if (nvert[k][j][i + 1] < 0.1) localAveragePlanarVolumetricFluxTerm += ucont[k][j][i].x / (PetscReal)(info.mx - 1);
+                    if (CellIsFluid(nvert[k][j][i + 1])) localAveragePlanarVolumetricFluxTerm += ucont[k][j][i].x / (PetscReal)(info.mx - 1);
                 }
             }
             break;
@@ -1814,12 +1814,12 @@ static PetscErrorCode MeasureDrivenFluxes(UserCtx *user, char direction,
             if (info.ys == 0) {
                 j = 0;
                 for (k = lzs; k < lze; k++) for (i = lxs; i < lxe; i++) {
-                    if (nvert[k][j + 1][i] < 0.1) localCurrentBoundaryFlux += ucont[k][j][i].y;
+                    if (CellIsFluid(nvert[k][j + 1][i])) localCurrentBoundaryFlux += ucont[k][j][i].y;
                 }
             }
             for (j = info.ys; j < lye; j++) {
                 for (k = lzs; k < lze; k++) for (i = lxs; i < lxe; i++) {
-                    if (nvert[k][j + 1][i] < 0.1) localAveragePlanarVolumetricFluxTerm += ucont[k][j][i].y / (PetscReal)(info.my - 1);
+                    if (CellIsFluid(nvert[k][j + 1][i])) localAveragePlanarVolumetricFluxTerm += ucont[k][j][i].y / (PetscReal)(info.my - 1);
                 }
             }
             break;
@@ -1827,12 +1827,12 @@ static PetscErrorCode MeasureDrivenFluxes(UserCtx *user, char direction,
             if (info.zs == 0) {
                 k = 0;
                 for (j = lys; j < lye; j++) for (i = lxs; i < lxe; i++) {
-                    if (nvert[k + 1][j][i] < 0.1) localCurrentBoundaryFlux += ucont[k][j][i].z;
+                    if (CellIsFluid(nvert[k + 1][j][i])) localCurrentBoundaryFlux += ucont[k][j][i].z;
                 }
             }
             for (k = info.zs; k < lze; k++) {
                 for (j = lys; j < lye; j++) for (i = lxs; i < lxe; i++) {
-                    if (nvert[k + 1][j][i] < 0.1) localAveragePlanarVolumetricFluxTerm += ucont[k][j][i].z / (PetscReal)(info.mz - 1);
+                    if (CellIsFluid(nvert[k + 1][j][i])) localAveragePlanarVolumetricFluxTerm += ucont[k][j][i].z / (PetscReal)(info.mz - 1);
                 }
             }
             break;
@@ -2141,7 +2141,7 @@ static PetscErrorCode Apply_PeriodicDrivenConstant(BoundaryCondition *self, BCCo
             PetscInt i_nvert = (face_id == BC_FACE_NEG_X) ? info.xs + 1 : info.mx - 2;
 
             for (PetscInt k = lzs; k < lze; k++) for (PetscInt j = lys; j < lye; j++) {
-                if (nvert[k][j][i_nvert] < 0.1) {
+                if (CellIsFluid(nvert[k][j][i_nvert])) {
                     PetscReal faceArea = sqrt(csi[k][j][i_face].x*csi[k][j][i_face].x + csi[k][j][i_face].y*csi[k][j][i_face].y + csi[k][j][i_face].z*csi[k][j][i_face].z);
                     PetscReal fluxTrim = user->simCtx->boundaryVelocityCorrection * faceArea;
                     if(data->enforceSeamFlux) ucont[k][j][i_face].x += fluxTrim;
@@ -2155,7 +2155,7 @@ static PetscErrorCode Apply_PeriodicDrivenConstant(BoundaryCondition *self, BCCo
             PetscInt j_nvert = (face_id == BC_FACE_NEG_Y) ? info.ys + 1 : info.my - 2;
             
             for (PetscInt k = lzs; k < lze; k++) for (PetscInt i = lxs; i < lxe; i++) {
-                if (nvert[k][j_nvert][i] < 0.1) {
+                if (CellIsFluid(nvert[k][j_nvert][i])) {
                     PetscReal faceArea = sqrt(eta[k][j_face][i].x*eta[k][j_face][i].x + eta[k][j_face][i].y*eta[k][j_face][i].y + eta[k][j_face][i].z*eta[k][j_face][i].z);
                     PetscReal fluxTrim = user->simCtx->boundaryVelocityCorrection * faceArea;
                     if(data->enforceSeamFlux) ucont[k][j_face][i].y += fluxTrim;
@@ -2169,7 +2169,7 @@ static PetscErrorCode Apply_PeriodicDrivenConstant(BoundaryCondition *self, BCCo
             PetscInt k_nvert = (face_id == BC_FACE_NEG_Z) ? info.zs + 1 : info.mz - 2;
             
             for (PetscInt j = lys; j < lye; j++) for (PetscInt i = lxs; i < lxe; i++) {
-                if (nvert[k_nvert][j][i] < 0.1) {
+                if (CellIsFluid(nvert[k_nvert][j][i])) {
                     PetscReal faceArea = sqrt(zet[k_face][j][i].x*zet[k_face][j][i].x + zet[k_face][j][i].y*zet[k_face][j][i].y + zet[k_face][j][i].z*zet[k_face][j][i].z);
                     PetscReal fluxTrim = user->simCtx->boundaryVelocityCorrection * faceArea;
                     if(data->enforceSeamFlux) ucont[k_face][j][i].z += fluxTrim;

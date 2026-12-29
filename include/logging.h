@@ -867,6 +867,13 @@ PetscErrorCode LOG_SOLUTION_CONVERGENCE(SimCtx *simCtx);
  */
 const char* ParticleLocationStatusToString(ParticleLocationStatus level); 
 
+/**
+ * @brief The name of a cell type, for logs.
+ * @param[in] type The CellType value.
+ * @return A constant string; "UNKNOWN_CELL_TYPE" for a value outside the enum.
+ */
+const char* CellTypeToString(CellType type);
+
 /*================================================================================*
  *                          PROGRESS BAR UTILITY                                  *
  *================================================================================*/

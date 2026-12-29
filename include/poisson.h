@@ -13,9 +13,9 @@
  * one face-gradient definition, so the Laplacian the solver inverts is exactly the
  * divergence of the gradient the projection applies.
  *
- * Every masked operation reads the solid field from the `UserCtx` of the level it acts
- * on (`lNvert`). Solid cells are excluded from the operator, the right-hand side, the
- * projection, and the multigrid transfers; cells next to a solid face use one-sided
+ * Every masked operation reads the cell types from the `UserCtx` of the level it acts
+ * on (`lNvert`). Cells that are not fluid are excluded from the operator, the right-hand
+ * side, the projection, and the multigrid transfers; faces beside one use one-sided
  * transverse differences.
  */
 
@@ -24,9 +24,6 @@
  *  poisson.c documents the face gradient; the per-face primitives are inline so the
  *  momentum residual's hot loop does not pay a call per face.
  * =========================================================================================== */
-
-/** Cells whose `nvert` exceeds this value are solid. */
-#define POISSON_SOLID_THRESHOLD 0.1
 
 /**
  * @brief Transverse difference used at one face.
@@ -80,11 +77,11 @@ static PICURV_ALWAYS_INLINE PetscReal PoissonOperator_AtBN(const PetscReal ***fi
  *        `c + e_n`.
  *
  * The central difference averages the two cells beside the face over rows -1 and +1.
- * When the +1 row is a non-periodic boundary layer or touches a solid cell, the difference
+ * When the +1 row is a non-periodic boundary layer or touches a cell that is not fluid, the difference
  * falls back to rows -1 and 0, and symmetrically to rows 0 and +1; with neither side
  * available the transverse term vanishes.
  *
- * @param[in] nvert    Ghosted solid field.
+ * @param[in] nvert    Ghosted cell types.
  * @param[in] c        Cell on the low side of the face.
  * @param[in] n        Face orientation (0, 1, 2 for i, j, k).
  * @param[in] t        Transverse axis, not @p n.
@@ -97,15 +94,17 @@ static PICURV_ALWAYS_INLINE PoissonTransverseKind PoissonOperator_TransverseKind
     const PetscInt m[3], const PetscBool periodic[3])
 {
     const PetscInt  s = c[t];
-    const PetscReal solid_plus  = PoissonOperator_AtBN(nvert, c, t, 1, n, 0) + PoissonOperator_AtBN(nvert, c, t, 1, n, 1);
-    const PetscReal solid_minus = PoissonOperator_AtBN(nvert, c, t, -1, n, 0) + PoissonOperator_AtBN(nvert, c, t, -1, n, 1);
+    const PetscBool fluid_plus  = (PetscBool)(CellIsFluid(PoissonOperator_AtBN(nvert, c, t, 1, n, 0)) &&
+                                              CellIsFluid(PoissonOperator_AtBN(nvert, c, t, 1, n, 1)));
+    const PetscBool fluid_minus = (PetscBool)(CellIsFluid(PoissonOperator_AtBN(nvert, c, t, -1, n, 0)) &&
+                                              CellIsFluid(PoissonOperator_AtBN(nvert, c, t, -1, n, 1)));
 
-    if ((s == m[t] - 2 && !periodic[t]) || solid_plus > POISSON_SOLID_THRESHOLD) {
-        return (solid_minus < POISSON_SOLID_THRESHOLD && (s != 1 || periodic[t])) ? POISSON_TRANSVERSE_LOWER
+    if ((s == m[t] - 2 && !periodic[t]) || !fluid_plus) {
+        return (fluid_minus && (s != 1 || periodic[t])) ? POISSON_TRANSVERSE_LOWER
                                                                                   : POISSON_TRANSVERSE_NONE;
     }
-    if ((s == 1 && !periodic[t]) || solid_minus > POISSON_SOLID_THRESHOLD) {
-        return (solid_plus < POISSON_SOLID_THRESHOLD) ? POISSON_TRANSVERSE_UPPER : POISSON_TRANSVERSE_NONE;
+    if ((s == 1 && !periodic[t]) || !fluid_minus) {
+        return fluid_plus ? POISSON_TRANSVERSE_UPPER : POISSON_TRANSVERSE_NONE;
     }
     return POISSON_TRANSVERSE_CENTRAL;
 }
@@ -114,7 +113,7 @@ static PICURV_ALWAYS_INLINE PoissonTransverseKind PoissonOperator_TransverseKind
  * @brief Transverse difference of @p field along axis @p t at the face between cell @p c and
  *        `c + e_n`: `(sum of the row-pair hi - sum of the row-pair lo) * weight`.
  *
- * @param[in] nvert    Ghosted solid field.
+ * @param[in] nvert    Ghosted cell types.
  * @param[in] field    Ghosted cell-centred field.
  * @param[in] c        Cell on the low side of the face.
  * @param[in] n        Face orientation (0, 1, 2 for i, j, k).
@@ -151,7 +150,7 @@ static PICURV_ALWAYS_INLINE PetscReal PoissonOperator_TransverseFieldDifference(
  * the one discrete gradient.
  *
  * @param[in] metrics  Face metric arrays from PoissonOperator_GetFaceMetrics().
- * @param[in] nvert    Ghosted solid field.
+ * @param[in] nvert    Ghosted cell types.
  * @param[in] field    Ghosted cell-centred field whose gradient is taken.
  * @param[in] c        Cell on the low side of the face.
  * @param[in] n        Face orientation (0, 1, 2 for i, j, k).
@@ -224,7 +223,7 @@ extern PetscErrorCode PoissonSolver_Multigrid(UserMG *usermg);
  *
  * Allocates `user->A` on the first call and reassembles its entries on later calls into
  * the same nonzero structure. Fluid rows carry the 19-point curvilinear Laplacian;
- * dummy rows on the domain boundary and solid rows are identities. Non-periodic faces
+ * dummy rows on the domain boundary and rows of cells that are not fluid are identities. Non-periodic faces
  * are homogeneous Neumann; periodic faces wrap to the opposite interior layer.
  *
  * @param[in,out] user Level context supplying metrics, `lNvert`, and boundary types.
@@ -236,7 +235,7 @@ extern PetscErrorCode AssemblePoissonOperator(UserCtx *user);
  * @brief Forms the right-hand side of the pressure-correction equation.
  *
  * Writes the scaled divergence of the ghosted contravariant flux `lUcont` into @p B,
- * zero on dummy and solid cells, and stores its domain integral in
+ * zero on dummy cells and cells that are not fluid, and stores its domain integral in
  * `SimCtx::poissonSourceImbalance`.
  *
  * @param[in]  user Finest-level context.

@@ -180,6 +180,31 @@ typedef enum {
     LEFT = 0, RIGHT, BOTTOM, TOP, FRONT, BACK, NUM_FACES
 } Face;
 
+/** @brief How the solver treats a grid cell, by where the cell's centre lies relative to a body. */
+typedef enum {
+    CELL_FLUID             = 0, /**< The centre is in the fluid; the flow equations are solved. */
+    CELL_IMMERSED_BOUNDARY = 1, /**< The centre is in the fluid, next to a body; the velocity is set from the wall, not solved. */
+    CELL_SOLID             = 2  /**< The centre is inside a body; nothing is solved. Part of the cell can still be fluid. */
+} CellType;
+
+/** @brief Whether a stored cell type is CELL_FLUID. @param[in] value The cell's entry of the type field. @return PETSC_TRUE if so. */
+static PICURV_ALWAYS_INLINE PetscBool CellIsFluid(PetscReal value)
+{
+    return (PetscBool)(value < 0.5);
+}
+
+/** @brief Whether a stored cell type is CELL_IMMERSED_BOUNDARY. @param[in] value The cell's entry of the type field. @return PETSC_TRUE if so. */
+static PICURV_ALWAYS_INLINE PetscBool CellIsImmersedBoundary(PetscReal value)
+{
+    return (PetscBool)(value > 0.5 && value < 1.5);
+}
+
+/** @brief Whether a stored cell type is CELL_SOLID. @param[in] value The cell's entry of the type field. @return PETSC_TRUE if so. */
+static PICURV_ALWAYS_INLINE PetscBool CellIsSolid(PetscReal value)
+{
+    return (PetscBool)(value > 1.5);
+}
+
 /** @brief Selects the authoritative velocity representation in a staged file IC. */
 typedef enum {
     IC_FIELD_UCAT = 0,
