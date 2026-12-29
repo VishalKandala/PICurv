@@ -328,7 +328,6 @@ POST_RECIPE_SIGNATURE_EXCLUDED_KEYS = {"startTime", "endTime", "timeStep", "sour
 CHECKPOINT_FORMAT = "picurv-checkpoint"
 CHECKPOINT_VERSION = 1
 CHECKPOINT_STEP_WIDTH = 12
-CHECKPOINT_REQUIRED_EULERIAN_FIELDS = {"Ucat", "Ucont", "Ucont_rm1", "P", "Nvert"}
 
 WORKSPACE_DIRECTORY_LAYOUT = (
     "config",
@@ -1653,7 +1652,7 @@ def validate_committed_checkpoint(source_dir: str, step: int, require_particles:
             item["field"] for item in payloads
             if item["kind"] == "eulerian" and item["block"] == str(block)
         }
-        missing = CHECKPOINT_REQUIRED_EULERIAN_FIELDS - fields
+        missing = {name for name, _, needs in CHECKPOINT_EULERIAN_FIELDS if needs is None} - fields
         if missing:
             raise ValueError(
                 f"Checkpoint block {block} is missing required Eulerian field(s): "
