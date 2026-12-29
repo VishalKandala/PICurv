@@ -1023,6 +1023,65 @@ static PetscErrorCode TestSetupLifecycleParticleInitialization(void)
 }
 
 /**
+ * @brief Tests that the start-up settlement removes the particles it cannot place, before interpolating.
+ * @details One seeded particle is put beyond a wrapping face whose seam translation overshoots the domain,
+ *          so its walk never ends and it is LOST; another beyond a removing face, so it is EXITED. Both
+ *          lose their host cell. Only the six others may remain, all located, and each kind is counted once.
+ */
+static PetscErrorCode TestSetupLifecycleRemovesUnplacedParticles(void)
+{
+    SimCtx *simCtx = NULL;
+    UserCtx *user = NULL;
+    char tmpdir[PETSC_MAX_PATH_LEN];
+    PetscInt nlocal = 0, *cell_ids = NULL, *status = NULL;
+    PetscReal *positions = NULL;
+
+    PetscFunctionBeginUser;
+    PetscCall(BuildLifecycleContext(PETSC_TRUE, &simCtx, tmpdir, sizeof(tmpdir)));
+    PetscCall(InitializeEulerianState(simCtx));
+    PetscCall(InitializeParticleSwarm(simCtx));
+    user = simCtx->usermg.mgctx[simCtx->usermg.mglevels - 1].user;
+
+    user->boundary_faces[BC_FACE_NEG_X].particle_policy = PARTICLE_BOUNDARY_WRAP;
+    user->boundary_faces[BC_FACE_POS_X].particle_policy = PARTICLE_BOUNDARY_WRAP;
+    user->boundary_faces[BC_FACE_NEG_Y].particle_policy = PARTICLE_BOUNDARY_REMOVE;
+    user->periodic_translation[0].x = 1.5;
+    user->periodic_translation[0].y = 0.0;
+    user->periodic_translation[0].z = 0.0;
+    user->periodic_translation_valid[0] = PETSC_TRUE;
+
+    PetscCall(DMSwarmGetField(user->swarm, "DMSwarm_CellID", NULL, NULL, (void **)&cell_ids));
+    PetscCall(DMSwarmGetField(user->swarm, "position", NULL, NULL, (void **)&positions));
+    for (PetscInt p = 0; p < 2; ++p) {
+        for (PetscInt d = 0; d < 3; ++d) {
+            cell_ids[3 * p + d] = 0;
+            positions[3 * p + d] = (d == p) ? -0.05 : 0.1; /* p = 0 beyond -Xi, p = 1 beyond -Eta */
+        }
+    }
+    PetscCall(DMSwarmRestoreField(user->swarm, "position", NULL, NULL, (void **)&positions));
+    PetscCall(DMSwarmRestoreField(user->swarm, "DMSwarm_CellID", NULL, NULL, (void **)&cell_ids));
+
+    PetscCall(PerformInitializedParticleSetup(simCtx));
+
+    PetscCall(DMSwarmGetLocalSize(user->swarm, &nlocal));
+    PetscCall(PicurvAssertIntEqual(6, nlocal, "the unplaced particles are removed at start-up"));
+    PetscCall(PicurvAssertIntEqual(1, (PetscInt)simCtx->particlesLostCumulative, "the lost particle is counted once"));
+    PetscCall(PicurvAssertIntEqual(1, (PetscInt)simCtx->particlesExitedCumulative, "the exited particle is counted once"));
+    PetscCall(DMSwarmGetField(user->swarm, "DMSwarm_CellID", NULL, NULL, (void **)&cell_ids));
+    PetscCall(DMSwarmGetField(user->swarm, "DMSwarm_location_status", NULL, NULL, (void **)&status));
+    for (PetscInt p = 0; p < nlocal; ++p) {
+        PetscCall(PicurvAssertIntEqual(ACTIVE_AND_LOCATED, status[p], "every remaining particle is located"));
+        PetscCall(PicurvAssertBool((PetscBool)(cell_ids[3 * p] >= 0), "every remaining particle has a host cell"));
+    }
+    PetscCall(DMSwarmRestoreField(user->swarm, "DMSwarm_location_status", NULL, NULL, (void **)&status));
+    PetscCall(DMSwarmRestoreField(user->swarm, "DMSwarm_CellID", NULL, NULL, (void **)&cell_ids));
+
+    PetscCall(PicurvRemoveTempDir(tmpdir));
+    PetscCall(FreeLifecycleContext(&simCtx));
+    PetscFunctionReturn(0);
+}
+
+/**
  * @brief Tests that step-zero scalar verification emits scatter_metrics.csv during initialized setup.
  */
 static PetscErrorCode TestSetupLifecycleScatterMetricsAtStepZero(void)
@@ -1299,6 +1358,7 @@ int main(int argc, char **argv)
     const PicurvTestCase cases[] = {
         {"setup-lifecycle-core-solver-setup", TestSetupLifecycleCoreSolverSetup},
         {"setup-lifecycle-particle-initialization", TestSetupLifecycleParticleInitialization},
+        {"setup-lifecycle-removes-unplaced-particles", TestSetupLifecycleRemovesUnplacedParticles},
         {"setup-lifecycle-scatter-metrics-step-zero", TestSetupLifecycleScatterMetricsAtStepZero},
         {"setup-lifecycle-cleanup-across-initialization-states", TestSetupLifecycleCleanupAcrossInitializationStates},
         {"setup-rejects-unimplemented-feature-flags", TestSetupRejectsUnimplementedFeatureFlags},

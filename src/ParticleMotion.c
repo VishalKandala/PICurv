@@ -1033,7 +1033,7 @@ PetscErrorCode LocateAllParticlesInGrid(UserCtx *user,BoundingBox *bboxlist)
 {
     PetscErrorCode ierr;
     PetscInt       passes = 0;
-    const PetscInt MAX_MIGRATION_PASSES = 50; // Safety break for runaway loops
+    const PetscInt MAX_MIGRATION_PASSES = 50; // A particle still changing ranks on this pass is LOST
     PetscInt       global_migrations_this_pass;
     PetscMPIInt    rank;
     PetscInt total_migrated_this_timestep = 0;
@@ -1132,6 +1132,16 @@ PetscErrorCode LocateAllParticlesInGrid(UserCtx *user,BoundingBox *bboxlist)
                     }
                 }
 
+                // A particle that keeps changing ranks (one caught in a gap between non-planar faces on a
+                // rank-split periodic seam) fails its search, as MAX_TRAVERSAL fails it within one rank.
+                if (final_status == MIGRATING_OUT && passes >= MAX_MIGRATION_PASSES) {
+                    LOG_ALLOW(LOCAL, LOG_ERROR, "[PID %lld]: Search FAILED, still migrating after %" PetscInt_FMT " passes.\n",
+                              (long long)current_particle.PID, passes);
+                    user->simCtx->searchMetrics.maxTraversalFailCount++;
+                    final_status = LOST;
+                    current_particle.cell[0] = -1; current_particle.cell[1] = -1; current_particle.cell[2] = -1;
+                }
+
                 // --- PROCESS THE FINAL, DEFINITIVE STATUS ---
                 current_particle.location_status = final_status;
                 ierr = UpdateSwarmFields(p_idx, &current_particle, pos_p, vel_p, weights_p, cell_p, status_p,NULL,NULL,NULL); CHKERRQ(ierr);
@@ -1190,12 +1200,7 @@ PetscErrorCode LocateAllParticlesInGrid(UserCtx *user,BoundingBox *bboxlist)
 
         LOG_ALLOW(GLOBAL, LOG_INFO, "End of pass %" PetscInt_FMT ". Total particles migrated globally: %" PetscInt_FMT ".\n", passes, global_migrations_this_pass);
 
-    } while (global_migrations_this_pass > 0 && passes < MAX_MIGRATION_PASSES);
-
-    // --- FINAL CHECKS ---
-    if (passes >= MAX_MIGRATION_PASSES) {
-        SETERRQ(PETSC_COMM_WORLD, PETSC_ERR_CONV_FAILED, "Particle migration failed to converge after %" PetscInt_FMT " passes. Check for particles oscillating between ranks.", MAX_MIGRATION_PASSES);
-    }
+    } while (global_migrations_this_pass > 0); // Ends: no particle migrates on pass MAX_MIGRATION_PASSES
 
     user->simCtx->particlesMigratedLastStep = total_migrated_this_timestep;
     user->simCtx->migrationPassesLastStep = passes;

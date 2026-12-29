@@ -743,6 +743,70 @@ static PetscErrorCode TestSettlementClassifiesExitOnceAcrossPasses(void)
     PetscFunctionReturn(0);
 }
 /**
+ * @brief A particle that changes ranks on every settlement pass is LOST; it does not stop the run.
+ * @details The x seam is split between the two ranks. With a seam translation that overshoots the domain,
+ *          a particle beyond -Xi wraps to beyond +Xi on rank 1 and back, forever. It must end LOST, counted
+ *          once, while the particle that moved into rank 1 is located. Control: with the true translation
+ *          both are located, in a few passes.
+ */
+static PetscErrorCode TestSettlementLosesAParticleThatNeverSettles(void)
+{
+    const PetscReal translations[2] = {1.5, 0.875}; /* Overshooting; the fixture's true period, 7 cells of 1/8 */
+    PetscMPIInt     rank = 0, size = 1;
+
+    PetscFunctionBeginUser;
+    PetscCallMPI(MPI_Comm_rank(PETSC_COMM_WORLD, &rank));
+    PetscCallMPI(MPI_Comm_size(PETSC_COMM_WORLD, &size));
+    if (size != 2) {
+        PetscCall(PetscPrintf(PETSC_COMM_WORLD, "     [SKIP] needs exactly two ranks\n"));
+        PetscFunctionReturn(0);
+    }
+    for (PetscInt t = 0; t < 2; ++t) {
+        SimCtx     *simCtx = NULL;
+        UserCtx    *user = NULL;
+        PetscInt   *cell_ids = NULL, *status = NULL, nlocal = 0;
+        PetscReal  *positions = NULL;
+        PetscInt64  local[2], global[2];
+
+        PetscCall(PicurvCreateMinimalContexts(&simCtx, &user, 8, 4, 4));
+        PetscCall(PicurvCreateSwarmPair(user, (rank == 0) ? 2 : 0, "ske"));
+        PetscCall(SetupDomainCellDecompositionMap(user));
+        PetscCall(PicurvAssertBool((PetscBool)(user->info.xm < user->info.mx), "the x axis is split between the ranks"));
+        user->boundary_faces[BC_FACE_NEG_X].particle_policy = PARTICLE_BOUNDARY_WRAP;
+        user->boundary_faces[BC_FACE_POS_X].particle_policy = PARTICLE_BOUNDARY_WRAP;
+        user->periodic_translation[0].x = translations[t];
+        user->periodic_translation_valid[0] = PETSC_TRUE;
+        if (rank == 0) {
+            PetscCall(DMSwarmGetField(user->swarm, "DMSwarm_CellID", NULL, NULL, (void **)&cell_ids));
+            PetscCall(DMSwarmGetField(user->swarm, "position", NULL, NULL, (void **)&positions));
+            PetscCall(DMSwarmGetField(user->swarm, "DMSwarm_location_status", NULL, NULL, (void **)&status));
+            cell_ids[0] = 0; cell_ids[1] = 1; cell_ids[2] = 1;
+            positions[0] = -0.05; positions[1] = 0.4; positions[2] = 0.4;
+            cell_ids[3] = user->RankCellInfoMap[rank].xs_cell + user->RankCellInfoMap[rank].xm_cell - 1; cell_ids[4] = 1; cell_ids[5] = 1;
+            positions[3] = 0.8; positions[4] = 0.4; positions[5] = 0.4;
+            status[0] = status[1] = NEEDS_LOCATION;
+            PetscCall(DMSwarmRestoreField(user->swarm, "DMSwarm_location_status", NULL, NULL, (void **)&status));
+            PetscCall(DMSwarmRestoreField(user->swarm, "position", NULL, NULL, (void **)&positions));
+            PetscCall(DMSwarmRestoreField(user->swarm, "DMSwarm_CellID", NULL, NULL, (void **)&cell_ids));
+        }
+
+        PetscCall(LocateAllParticlesInGrid(user, simCtx->bboxlist));
+
+        local[0] = simCtx->searchMetrics.searchLostCount;
+        local[1] = 0;
+        PetscCall(DMSwarmGetLocalSize(user->swarm, &nlocal));
+        PetscCall(DMSwarmGetField(user->swarm, "DMSwarm_location_status", NULL, NULL, (void **)&status));
+        for (PetscInt p = 0; p < nlocal; ++p) local[1] += (status[p] == ACTIVE_AND_LOCATED);
+        PetscCall(DMSwarmRestoreField(user->swarm, "DMSwarm_location_status", NULL, NULL, (void **)&status));
+        PetscCallMPI(MPI_Allreduce(local, global, 2, MPIU_INT64, MPI_SUM, PETSC_COMM_WORLD));
+        PetscCall(PicurvAssertIntEqual((t == 0) ? 1 : 0, (PetscInt)global[0], "only the particle that never settles is lost"));
+        PetscCall(PicurvAssertIntEqual((t == 0) ? 1 : 2, (PetscInt)global[1], "every other particle is located"));
+        if (t == 1) PetscCall(PicurvAssertBool((PetscBool)(simCtx->migrationPassesLastStep <= 3), "a true wrap settles in a few passes"));
+        PetscCall(PicurvDestroyMinimalContexts(&simCtx, &user));
+    }
+    PetscFunctionReturn(0);
+}
+/**
  * @brief Spatial target domains must not depend on how ranks divide the block.
  *
  * The global point count is a function of layout, global dimensions, and
@@ -1749,6 +1813,7 @@ int main(int argc, char **argv)
         {"profiling-summary-reduces-over-ranks", TestProfilingSummaryReducesOverRanks},
         {"restart-cellid-migration-moves-particle-to-owner", TestRestartCellIdMigrationMovesParticleToOwner},
         {"settlement-classifies-exit-once-across-passes", TestSettlementClassifiesExitOnceAcrossPasses},
+        {"settlement-loses-a-particle-that-never-settles", TestSettlementLosesAParticleThatNeverSettles},
         {"grid-line-fractions-follow-arc-length", TestGridLineFractionsFollowArcLength},
         {"injection-follows-flux-and-is-keyed-on-the-grid", TestInjectionFollowsFluxAndIsKeyedOnTheGrid},
         {"injection-refuses-a-face-that-is-not-an-inlet", TestInjectionRefusesAFaceThatIsNotAnInlet},

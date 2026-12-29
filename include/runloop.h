@@ -147,7 +147,8 @@ PetscErrorCode AdvanceSimulation(SimCtx *simCtx);
  * created but before the main time loop begins. Its responsibilities are:
  *
  * 1.  Settling the particle swarm: Migrates particles to their correct owner ranks and finds their
- *     initial host cells. This includes handling special surface initializations.
+ *     initial host cells. This includes handling special surface initializations. Particles that end
+ *     without a host cell (LOST or EXITED) are removed and counted before anything interpolates.
  * 2.  Coupling the fields: Interpolates the initial Eulerian fields to the settled particle locations.
  * 3.  Preparing for the first step: Scatters particle data back to the grid.
  * 4.  Writing the initial output for step 0.
@@ -163,7 +164,8 @@ PetscErrorCode PerformInitializedParticleSetup(SimCtx *simCtx);
  * This helper function performs the critical sequence of operations required to ensure
  * the loaded Lagrangian and Eulerian states are fully consistent and the solver is
  * ready to proceed. This includes:
- * 1. Verifying particle locations in the grid and building runtime links.
+ * 1. Verifying particle locations in the grid and building runtime links, and removing the particles
+ *    that end without a host cell (LOST or EXITED).
  * 2. Synchronizing particle velocity with the authoritative grid velocity via interpolation.
  * 3. Scattering particle source terms (e.g., volume fraction) back to the grid.
  * 4. Updating the solver's history vectors with the final, fully-coupled state.
