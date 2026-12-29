@@ -128,6 +128,7 @@ Representative named cases by suite (exact strings used in `PicurvTestCase` arra
   - `invert-covariant-metric-diagonal`
   - `metric-velocity-contravariant-identity`
   - `metric-velocity-contravariant-scaled-axes`
+  - `face-plane-is-independent-of-vertex-order`
   - `face-normal-and-area-axis-aligned`
   - `characteristic-length-scale-axis-aligned`
 - `test_boundaries.c`:

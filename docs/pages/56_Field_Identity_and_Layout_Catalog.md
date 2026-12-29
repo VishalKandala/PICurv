@@ -205,9 +205,11 @@ test points against, built once by `MetricComputeFacePlanes()` (`src/Metric.c`) 
 level of a particle run and never checkpointed. Each face has one plane, shared by the cells
 on either side: `PlaneNormal*` is its unit normal toward +i, +j or +k and `PlaneCentroid*` the
 mean of its four vertices, and a zero normal marks a face with no plane. They differ from
-`Csi` and `Centx` by construction: the normal is the edge cross product (v2 - v1) x (v4 - v1)
-the search has always used, not the diagonal area vector, and the centroids come from the raw
-ghosted coordinates with no boundary extrapolation or seam shift. `SearchCellSize` is each
+`Csi` and `Centx` by construction: the normal has the direction of the same diagonal area
+vector, (v3 - v1) x (v4 - v2), but is stored as a unit vector, and normals and centroids come
+from the raw ghosted coordinates with no boundary extrapolation or seam shift. The diagonal
+form uses all four vertices alike, so on a non-planar face both cells sharing it test against
+the same plane. `SearchCellSize` is each
 cell's mean edge length, which scales the search's on-face tolerance. The `DualPlane*` entries
 are the same for the dual cells whose vertices are cell centres; they are filed as
 cell-centred because index (i, j, k) holds the faces whose lower corner is the cell centre

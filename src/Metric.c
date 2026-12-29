@@ -48,11 +48,12 @@ PetscBool MetricFacePlane(const Cmpnts v1, const Cmpnts v2, const Cmpnts v3, con
                           const Cmpnts cell_centroid, FacePlane *plane, PetscBool *degenerate)
 {
     PROFILE_HELPER_BEGIN;
-    const PetscReal edge1_x = v2.x - v1.x, edge1_y = v2.y - v1.y, edge1_z = v2.z - v1.z;
-    const PetscReal edge2_x = v4.x - v1.x, edge2_y = v4.y - v1.y, edge2_z = v4.z - v1.z;
-    PetscReal normal_x = edge1_y * edge2_z - edge1_z * edge2_y;
-    PetscReal normal_y = edge1_z * edge2_x - edge1_x * edge2_z;
-    PetscReal normal_z = edge1_x * edge2_y - edge1_y * edge2_x;
+    // Half the cross product of the diagonals: the face's vector area, the same from any starting vertex.
+    const PetscReal diag1_x = v3.x - v1.x, diag1_y = v3.y - v1.y, diag1_z = v3.z - v1.z;
+    const PetscReal diag2_x = v4.x - v2.x, diag2_y = v4.y - v2.y, diag2_z = v4.z - v2.z;
+    PetscReal normal_x = 0.5 * (diag1_y * diag2_z - diag1_z * diag2_y);
+    PetscReal normal_y = 0.5 * (diag1_z * diag2_x - diag1_x * diag2_z);
+    PetscReal normal_z = 0.5 * (diag1_x * diag2_y - diag1_y * diag2_x);
     const PetscReal normal_magnitude = sqrt(normal_x * normal_x + normal_y * normal_y + normal_z * normal_z);
     PetscBool ambiguous = PETSC_FALSE;
 
@@ -68,7 +69,7 @@ PetscBool MetricFacePlane(const Cmpnts v1, const Cmpnts v2, const Cmpnts v3, con
         if (dot_prod_orientation > 1.0e-9) {
             normal_x = -normal_x; normal_y = -normal_y; normal_z = -normal_z;
         } else if (dot_prod_orientation == 0.0) {
-            ambiguous = PETSC_TRUE; // Keep the (v2-v1)x(v4-v1) direction
+            ambiguous = PETSC_TRUE; // Keep the (v3-v1)x(v4-v2) direction
         }
         normal_x /= normal_magnitude;
         normal_y /= normal_magnitude;
@@ -108,7 +109,7 @@ static inline Cmpnts MetricHexCentroid(const Cell *cell)
 void MetricBuildCellFacePlanes(const Cell *cell, CellFacePlanes *planes)
 {
     PROFILE_HELPER_BEGIN;
-    // Face vertex orders: each face's v1, v2, v4 span its normal, as the walking search has always used.
+    // Each face's four vertices in order around it; v3 - v1 and v4 - v2 are its diagonals.
     static const int face_vertices[NUM_FACES][4] = {
         [LEFT] = {0, 7, 4, 3}, [RIGHT] = {1, 2, 5, 6}, [BOTTOM] = {0, 1, 6, 7},
         [TOP] = {3, 4, 5, 2}, [FRONT] = {4, 7, 6, 5}, [BACK] = {0, 3, 2, 1}};
@@ -120,7 +121,7 @@ void MetricBuildCellFacePlanes(const Cell *cell, CellFacePlanes *planes)
         PetscBool  degenerate;
         if (MetricFacePlane(cell->vertices[v[0]], cell->vertices[v[1]], cell->vertices[v[2]], cell->vertices[v[3]],
                             cell_centroid, &planes->face[f], &degenerate)) {
-            LOG_ALLOW(LOCAL, LOG_WARNING, "Face %d: dot product for normal orientation is zero; keeping the (v2-v1)x(v4-v1) direction.\n", f);
+            LOG_ALLOW(LOCAL, LOG_WARNING, "Face %d: dot product for normal orientation is zero; keeping the (v3-v1)x(v4-v2) direction.\n", f);
         }
         if (degenerate) mask |= (PetscInt)1 << f;
     }
@@ -307,7 +308,7 @@ PetscErrorCode MetricComputeFacePlanes(UserCtx *user)
     PetscCall(VecRestoreArrayRead(user->lCent, &src_flat[1]));
     PetscCall(VecRestoreArrayRead(Coor, &src_flat[0]));
     if (n_ambiguous > 0) {
-        LOG_ALLOW(LOCAL, LOG_WARNING, "Rank %d: %" PetscInt_FMT " particle face plane(s) had an ambiguous orientation and keep the (v2-v1)x(v4-v1) direction; first: face family %" PetscInt_FMT " at (%" PetscInt_FMT ",%" PetscInt_FMT ",%" PetscInt_FMT ").\n",
+        LOG_ALLOW(LOCAL, LOG_WARNING, "Rank %d: %" PetscInt_FMT " particle face plane(s) had an ambiguous orientation and keep the (v3-v1)x(v4-v2) direction; first: face family %" PetscInt_FMT " at (%" PetscInt_FMT ",%" PetscInt_FMT ",%" PetscInt_FMT ").\n",
                   (int)user->simCtx->rank, n_ambiguous, first_ambiguous[0], first_ambiguous[1], first_ambiguous[2], first_ambiguous[3]);
     }
 
