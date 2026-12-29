@@ -407,19 +407,11 @@ PetscErrorCode UpdateSolverHistoryVectors(UserCtx *user, PetscBool preserve_prev
     ierr = VecCopy(user->P, user->P_o); CHKERRQ(ierr);
     LOG_ALLOW(LOCAL,LOG_DEBUG, "Rank %d, Block %" PetscInt_FMT ", Ucat & P  history updated.\n",simCtx->rank,user->_this); 
     
-    if (simCtx->immersed) {
-        ierr = VecCopy(user->Nvert, user->Nvert_o); CHKERRQ(ierr);
-    }
-
     // --- Synchronize Local Ghost Regions for the new history vectors ---
     // This is essential so that stencils in the next time step's calculations
     // have correct values from neighboring processes.
     ierr = UpdateLocalGhosts(user, FIELD_ID_UCONT_O); CHKERRQ(ierr);
     ierr = UpdateLocalGhosts(user, FIELD_ID_UCONT_RM1); CHKERRQ(ierr);
-    
-    if (simCtx->immersed) {
-        ierr = UpdateLocalGhosts(user, FIELD_ID_NVERT_O); CHKERRQ(ierr);
-    }
     
     PROFILE_FUNCTION_END;
     PetscFunctionReturn(0);

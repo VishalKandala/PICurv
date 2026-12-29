@@ -1,0 +1,1 @@
+- EXPERIMENTAL: the unused remains of the legacy immersed-boundary code are removed: the `-imm`, `-fsi`, `-rfsi`, `-mframe`, `-rframe`, `-mhv` and `-lv` switches, the `models.physics.fsi` case block, and the types, members and arguments behind them. A case that still has an `fsi` block must drop it.

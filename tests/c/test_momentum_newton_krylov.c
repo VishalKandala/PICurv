@@ -795,7 +795,7 @@ static PetscErrorCode TestFreeSlipWallsSolve(void)
         PetscCall(PetscOptionsSetValue(NULL, "-mom_nk_preconditioner_model", models[n]));
         PetscCall(PetscOptionsSetValue(NULL, "-mom_nk_preconditioner_structure", structures[n]));
         PetscCall(VecSet(user->Ucont, 0.1));
-        PetscCall(MomentumSolver_NewtonKrylov(user, NULL, NULL));
+        PetscCall(MomentumSolver_NewtonKrylov(user));
         PetscCall(PicurvAssertBool(simCtx->mom_last_converged, "a solve with free-slip walls must converge"));
         PetscCall(DestroyNewtonFixture(&simCtx, tmpdir));
         PetscCall(PetscOptionsClearValue(NULL, "-mom_nk_preconditioner_model"));
@@ -837,7 +837,7 @@ static PetscErrorCode TestTwoDSolveHoldsMaskedComponent(void)
         PetscCall(VecStrideSet(user->Ucont, 2, 0.05));
         PetscCall(VecCopy(user->Ucont, user->Ucont_o));
         PetscCall(VecCopy(user->Ucont, user->Ucont_rm1));
-        PetscCall(MomentumSolver_NewtonKrylov(user, NULL, NULL));
+        PetscCall(MomentumSolver_NewtonKrylov(user));
         PetscCall(PicurvAssertBool(simCtx->mom_last_converged, "a TwoD solve must converge"));
 
         PetscCall(DMDAVecGetArrayRead(user->fda, user->Ucont, &ucont));
@@ -1032,7 +1032,7 @@ static PetscErrorCode TestSmallSolveAndRollback(void)
     PetscCall(PetscOptionsSetValue(NULL, "-mom_nk_snes_max_it", "20"));
     PetscCall(PetscOptionsSetValue(NULL, "-mom_nk_ksp_rtol", "1e-6"));
     simCtx->mom_nk_monitor_history = PETSC_TRUE;
-    PetscCall(MomentumSolver_NewtonKrylov(user, NULL, NULL));
+    PetscCall(MomentumSolver_NewtonKrylov(user));
     PetscCall(PicurvAssertBool(simCtx->mom_last_converged, "small Newton solve must converge"));
     PetscCall(PicurvAssertBool((PetscBool)(user->Rhs != NULL && user->momentumNewtonKrylov != NULL),
                                "successful solve must keep its workspace for the next step"));
@@ -1057,7 +1057,7 @@ static PetscErrorCode TestSmallSolveAndRollback(void)
     PetscCall(VecDuplicate(user->Ucont, &delta));
     PetscCall(VecCopy(user->Ucont, entry));
     PetscCall(PetscOptionsSetValue(NULL, "-mom_nk_snes_max_it", "0"));
-    solve_ierr = MomentumSolver_NewtonKrylov(user, NULL, NULL);
+    solve_ierr = MomentumSolver_NewtonKrylov(user);
     PetscCall(PicurvAssertIntEqual(0, solve_ierr,
                                    "a finite residual no larger than at entry must commit the step"));
     PetscCall(PicurvAssertBool((PetscBool)!simCtx->mom_last_converged,
@@ -1081,7 +1081,7 @@ static PetscErrorCode TestSmallSolveAndRollback(void)
     PetscCall(ApplyBoundaryConditions(user));
     PetscCall(VecCopy(user->Ucont, entry));
     PetscCall(PetscPushErrorHandler(PetscIgnoreErrorHandler, NULL));
-    solve_ierr = MomentumSolver_NewtonKrylov(user, NULL, NULL);
+    solve_ierr = MomentumSolver_NewtonKrylov(user);
     PetscCall(PetscPopErrorHandler());
     PetscCall(PicurvAssertIntEqual(PETSC_ERR_CONV_FAILED, solve_ierr,
                                    "a non-finite residual must report PETSC_ERR_CONV_FAILED"));
@@ -1119,7 +1119,7 @@ static PetscErrorCode TestZeroIterationStructuredLogging(void)
     PetscCall(VecZeroEntries(user->Ucont_rm1));
     PetscCall(SynchronizePeriodicStaggeredFields(user, 1, fields));
     PetscCall(ApplyBoundaryConditions(user));
-    PetscCall(MomentumSolver_NewtonKrylov(user, NULL, NULL));
+    PetscCall(MomentumSolver_NewtonKrylov(user));
     PetscCall(PetscSNPrintf(summary_path, sizeof(summary_path),
                             "%s/Momentum_Solver_Newton_Krylov_Summary_Block_0.csv", simCtx->log_dir));
     PetscCall(AssertNewtonLog(summary_path, 1, ",0,1,0,",
@@ -1172,7 +1172,7 @@ static PetscErrorCode CheckFlatChannelStartup(PetscBool use_point_block)
         PetscCall(PetscOptionsSetValue(NULL, "-mom_nk_preconditioner_structure",
                                        "point_block"));
     }
-    PetscCall(MomentumSolver_NewtonKrylov(user, NULL, NULL));
+    PetscCall(MomentumSolver_NewtonKrylov(user));
     PetscCall(PicurvAssertBool(simCtx->mom_last_converged,
                                "flat-channel BDF1 Newton solve must converge"));
     PetscCall(PetscOptionsClearValue(NULL, "-mom_nk_preconditioner_model"));
@@ -1217,7 +1217,7 @@ static PetscErrorCode TestRestartAndContinuationSolve(void)
      * trivial residual. */
     simCtx->StartStep = 7;
     simCtx->step = simCtx->StartStep + 1;
-    PetscCall(MomentumSolver_NewtonKrylov(user, NULL, NULL));
+    PetscCall(MomentumSolver_NewtonKrylov(user));
     PetscCall(PicurvAssertBool(simCtx->mom_last_converged,
                                "PCNONE Newton Krylov checkpoint restart must converge"));
 
@@ -1236,7 +1236,7 @@ static PetscErrorCode TestRestartAndContinuationSolve(void)
     simCtx->continueMode = PETSC_TRUE;
     simCtx->StartStep = 8;
     simCtx->step = simCtx->StartStep + 1;
-    PetscCall(MomentumSolver_NewtonKrylov(user, NULL, NULL));
+    PetscCall(MomentumSolver_NewtonKrylov(user));
     PetscCall(PicurvAssertBool(simCtx->mom_last_converged,
                                "frozen-momentum Newton Krylov --continue solve must converge"));
     PetscCall(PetscOptionsClearValue(NULL, "-mom_nk_preconditioner_model"));
@@ -1258,30 +1258,9 @@ static PetscErrorCode TestUnsupportedConfigurationFailsBeforeAllocation(void)
 
     PetscFunctionBeginUser;
     PetscCall(BuildNewtonFixture(fixed_wall_bcs, &simCtx, &user, tmpdir, sizeof(tmpdir)));
-    {
-        /* The gradient (Clark) model and wall functions are no longer rejected: both
-           reach the solver through the shared residual, which this solver already
-           evaluates. Neither is verified under Newton-Krylov yet, so neither is
-           claimed as supported; they are simply no longer refused. */
-        PetscInt *unsupported_flags[] = {
-            &simCtx->immersed, &simCtx->movefsi, &simCtx->rotatefsi,
-            &simCtx->moveframe, &simCtx->rotateframe
-        };
-        for (size_t flag = 0; flag < sizeof(unsupported_flags) / sizeof(unsupported_flags[0]); ++flag) {
-            *unsupported_flags[flag] = 1;
-            PetscCall(PetscPushErrorHandler(PetscIgnoreErrorHandler, NULL));
-            solve_ierr = MomentumSolver_NewtonKrylov(user, NULL, NULL);
-            PetscCall(PetscPopErrorHandler());
-            PetscCall(PicurvAssertBool((PetscBool)(solve_ierr != PETSC_SUCCESS),
-                                       "unsupported Newton feature flag must fail"));
-            PetscCall(PicurvAssertBool((PetscBool)(user->Rhs == NULL),
-                                       "feature validation must precede workspace allocation"));
-            *unsupported_flags[flag] = 0;
-        }
-    }
     simCtx->block_number = 2;
     PetscCall(PetscPushErrorHandler(PetscIgnoreErrorHandler, NULL));
-    solve_ierr = MomentumSolver_NewtonKrylov(user, NULL, NULL);
+    solve_ierr = MomentumSolver_NewtonKrylov(user);
     PetscCall(PetscPopErrorHandler());
     PetscCall(PicurvAssertBool((PetscBool)(solve_ierr != PETSC_SUCCESS), "multiblock must fail"));
     simCtx->block_number = 1;
@@ -1294,7 +1273,7 @@ static PetscErrorCode TestUnsupportedConfigurationFailsBeforeAllocation(void)
        populates Nvert with a nonzero value. */
     PetscCall(VecSet(user->Nvert, 1.0));
     PetscCall(VecSet(user->lNvert, 1.0));
-    solve_ierr = MomentumSolver_NewtonKrylov(user, NULL, NULL);
+    solve_ierr = MomentumSolver_NewtonKrylov(user);
     PetscCall(PicurvAssertBool((PetscBool)(solve_ierr == PETSC_SUCCESS),
                                "a fully masked domain must resolve to identity rows, not a rejection"));
     /* That solve kept a context built for the all-solid mask; release it so the remaining
@@ -1307,7 +1286,7 @@ static PetscErrorCode TestUnsupportedConfigurationFailsBeforeAllocation(void)
     user->boundary_faces[BC_FACE_NEG_X].mathematical_type = PERIODIC;
     user->boundary_faces[BC_FACE_NEG_X].handler_type = BC_HANDLER_PERIODIC_DRIVEN_CONSTANT_FLUX;
     PetscCall(PetscPushErrorHandler(PetscIgnoreErrorHandler, NULL));
-    solve_ierr = MomentumSolver_NewtonKrylov(user, NULL, NULL);
+    solve_ierr = MomentumSolver_NewtonKrylov(user);
     PetscCall(PetscPopErrorHandler());
     PetscCall(PicurvAssertBool((PetscBool)(solve_ierr != PETSC_SUCCESS),
                                "driven constant-flux controller must fail"));
@@ -1337,7 +1316,7 @@ static PetscErrorCode TestPostAllocationFailureCleanup(void)
     PetscCall(VecDuplicate(user->Ucont, &delta));
     PetscCall(PetscOptionsSetValue(NULL, "-mom_nk_pc_type", "jacobi"));
     PetscCall(PetscPushErrorHandler(PetscIgnoreErrorHandler, NULL));
-    solve_ierr = MomentumSolver_NewtonKrylov(user, NULL, NULL);
+    solve_ierr = MomentumSolver_NewtonKrylov(user);
     PetscCall(PetscPopErrorHandler());
     PetscCall(PetscOptionsClearValue(NULL, "-mom_nk_pc_type"));
     PetscCall(PicurvAssertIntEqual(PETSC_ERR_SUP, solve_ierr,

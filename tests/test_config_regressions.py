@@ -2753,12 +2753,11 @@ def _validate_flat_channel(tmp_path, mutate):
                        "--monitor", str(example / "Standard_Output.yml")])
 
 
-def test_unimplemented_domain_and_body_switches_are_refused(tmp_path):
+def test_unimplemented_domain_switches_are_refused(tmp_path):
     """!
     @brief Test that switches whose feature is planned, not implemented, fail validation.
 
-    Each was accepted before and ran a different problem without saying so: blocks were
-    never coupled, no immersed body was ever loaded, and a moving body did nothing. A
+    Blocks were accepted before and never coupled, a different problem. A
     dimensionality other than the two canonical spellings silently ran in 3D.
     @param tmp_path Pytest temporary directory for the mutated case files.
     @return None.
@@ -2774,10 +2773,8 @@ def test_unimplemented_domain_and_body_switches_are_refused(tmp_path):
     refusals = {
         "models.domain.blocks must be 1":
             lambda case: case["models"].setdefault("domain", {}).update(blocks=2),
-        "models.physics.fsi.immersed must be false":
-            lambda case: physics(case).setdefault("fsi", {}).update(immersed=True),
-        "models.physics.fsi.moving_fsi must be false":
-            lambda case: physics(case).setdefault("fsi", {}).update(moving_fsi=True),
+        "unsupported key at models.physics: 'fsi'":
+            lambda case: physics(case).update(fsi={"immersed": True}),
         "models.physics.dimensionality must be one of":
             lambda case: physics(case).update(dimensionality="2d"),
     }

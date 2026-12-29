@@ -40,7 +40,7 @@
 /* ======================================================================== */
 
 #define FP_FIELD_COUNT 16
-#define FP_SCALAR_COUNT 9
+#define FP_SCALAR_COUNT 7
 
 typedef struct {
     Vec value[FP_FIELD_COUNT];
@@ -67,9 +67,8 @@ static void FpGetScalars(UserCtx *user, PetscReal scalar[FP_SCALAR_COUNT])
     SimCtx *s = user->simCtx;
     scalar[0] = s->FluxInSum; scalar[1] = s->FluxOutSum;
     scalar[2] = s->FarFluxInSum; scalar[3] = s->FarFluxOutSum;
-    scalar[4] = s->Fluxsum; scalar[5] = s->AreaInSum;
-    scalar[6] = s->AreaOutSum; scalar[7] = s->bulkVelocityCorrection;
-    scalar[8] = s->boundaryVelocityCorrection;
+    scalar[4] = s->AreaOutSum; scalar[5] = s->bulkVelocityCorrection;
+    scalar[6] = s->boundaryVelocityCorrection;
 }
 
 /** @brief Deep-copies the audited persistent state into a test-owned snapshot. */
@@ -100,9 +99,8 @@ static PetscErrorCode FpRestore(UserCtx *user, const FpSnapshot *snap)
         if (field[i] && snap->value[i]) PetscCall(VecCopy(snap->value[i], field[i]));
     s->FluxInSum = snap->scalar[0]; s->FluxOutSum = snap->scalar[1];
     s->FarFluxInSum = snap->scalar[2]; s->FarFluxOutSum = snap->scalar[3];
-    s->Fluxsum = snap->scalar[4]; s->AreaInSum = snap->scalar[5];
-    s->AreaOutSum = snap->scalar[6]; s->bulkVelocityCorrection = snap->scalar[7];
-    s->boundaryVelocityCorrection = snap->scalar[8];
+    s->AreaOutSum = snap->scalar[4]; s->bulkVelocityCorrection = snap->scalar[5];
+    s->boundaryVelocityCorrection = snap->scalar[6];
     PetscFunctionReturn(PETSC_SUCCESS);
 }
 
@@ -455,7 +453,7 @@ static PetscErrorCode TestNewtonKrylovProductionRegression(void)
      * committed step; a failed step releases it. */
     PetscCall(FpRestore(user, &entry));
     PetscCall(VecDestroy(&user->Rhs));
-    prod_ierr = MomentumSolver_NewtonKrylov_BoundaryFixedpointPrivateCopy(user, NULL, NULL);
+    prod_ierr = MomentumSolver_NewtonKrylov_BoundaryFixedpointPrivateCopy(user);
     if (!user->Rhs) PetscCall(VecDuplicate(user->Ucont, &user->Rhs));
     PetscCall(VecDuplicate(user->Ucont, &Xfinal)); PetscCall(VecCopy(user->Ucont, Xfinal));
     PetscCall(PetscPrintf(PETSC_COMM_WORLD,

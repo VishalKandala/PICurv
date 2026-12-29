@@ -490,12 +490,8 @@ PetscErrorCode CreateSimulationContext(int argc, char **argv, SimCtx **p_simCtx)
     simCtx->restartHistoryAvailable = PETSC_FALSE;
 
     // --- Group 3: High-Level Physics & Model Selection Flags ---
-    simCtx->immersed = 0; simCtx->movefsi = 0; simCtx->rotatefsi = 0;
     simCtx->invicid = 0;
-    simCtx->TwoD = 0; simCtx->moveframe = 0; simCtx->rotateframe = 0;
-
-    // --- Group 4: Immersed-body flux corrections (refused; see Group 3 parsing) ---
-    simCtx->MHV=0; simCtx->LV=0;
+    simCtx->TwoD = 0;
 
     // --- Group 5: Solver & Numerics Parameters ---
     simCtx->mom_solver_type = MOMENTUM_SOLVER_DUALTIME_PICARD_JAMESON_RK; simCtx->mom_max_pseudo_steps = 50;
@@ -524,10 +520,8 @@ PetscErrorCode CreateSimulationContext(int argc, char **argv, SimCtx **p_simCtx)
     simCtx->mom_last_converged  = PETSC_TRUE;
     simCtx->mom_max_unconverged_steps = 0; /* off: unconverged steps never stop a run unless asked */
     simCtx->mom_unconverged_streak = 0;
-    simCtx->mom_last_lambda_max = 0.0;   /* populated after first momentum solve */
     simCtx->mom_nk_monitor_history = PETSC_FALSE;
     simCtx->ps_ksp_pic_monitor_true_residual = PETSC_FALSE;
-    simCtx->cdisx = 0.0; simCtx->cdisy = 0.0; simCtx->cdisz = 0.0;
     simCtx->initialConditionStaged = PETSC_FALSE;
     simCtx->initialConditionField = IC_FIELD_UCAT;
     strcpy(simCtx->initialConditionDirectory, "config/initial_condition");
@@ -547,17 +541,13 @@ PetscErrorCode CreateSimulationContext(int argc, char **argv, SimCtx **p_simCtx)
     simCtx->verificationScalar.expression = NULL;
 
     // --- Group 6: Physical & Geometric Parameters ---
-    simCtx->Flux_in = 1.0; simCtx->angle = 0.0;
-    simCtx->max_angle = -54. * 3.1415926 / 180.;
-    simCtx->CMx_c=0.0; simCtx->CMy_c=0.0; simCtx->CMz_c=0.0;
     simCtx->wall_roughness_height = 1e-16;
     simCtx->schmidt_number = 1.0; simCtx->Turbulent_schmidt_number = 0.7;
     simCtx->iem_constant = 2.0;
 
     // --- Group 7: Grid, Domain, and Boundary Condition Settings ---
-    simCtx->block_number = 1; simCtx->inletprofile = 1;
+    simCtx->block_number = 1;
     simCtx->i_periodic = 0; simCtx->j_periodic = 0; simCtx->k_periodic = 0;
-    simCtx->pseudo_periodic = 0;
     strcpy(simCtx->grid_file, "config/grid.run");
     simCtx->generate_grid = PETSC_FALSE;
     simCtx->da_procs_x = PETSC_DECIDE;
@@ -566,7 +556,7 @@ PetscErrorCode CreateSimulationContext(int argc, char **argv, SimCtx **p_simCtx)
     simCtx->num_bcs_files = 1;
     ierr = PetscMalloc1(1, &simCtx->bcs_files); CHKERRQ(ierr);
     ierr = PetscStrallocpy("config/bcs.run", &simCtx->bcs_files[0]); CHKERRQ(ierr);
-    simCtx->FluxInSum = 0.0; simCtx->FluxOutSum = 0.0; simCtx->Fluxsum = 0.0;
+    simCtx->FluxInSum = 0.0; simCtx->FluxOutSum = 0.0;
     simCtx->drivingForceMagnitude = 0.0, simCtx->forceScalingFactor = 1.8;
     simCtx->drivingForceStep = -1;
     simCtx->drivenFluxMeasured = 0.0; simCtx->drivenFluxArea = 0.0;
@@ -574,9 +564,7 @@ PetscErrorCode CreateSimulationContext(int argc, char **argv, SimCtx **p_simCtx)
     simCtx->drivenFluxTargetLatched = PETSC_FALSE;
     simCtx->bulkVelocityCorrection = 0.0;
     simCtx->boundaryVelocityCorrection = 0.0;
-    simCtx->AreaInSum = 0.0; simCtx->AreaOutSum = 0.0;
-    simCtx->ccc = 0;
-    simCtx->ratio = 0.0;
+    simCtx->AreaOutSum = 0.0;
     
     
     // --- Group 8: Turbulence Modeling (LES) ---
@@ -620,10 +608,6 @@ PetscErrorCode CreateSimulationContext(int argc, char **argv, SimCtx **p_simCtx)
     simCtx->searchMetrics.bboxGuessFallbackCount = 0;
     simCtx->searchMetrics.maxParticlePassDepth = 0;
     simCtx->searchMetrics.currentSettlementPass = 0;
-    simCtx->C_IEM = 2.0;
-
-    // --- Group 10: Immersed Boundary & FSI Data Object Pointers ---
-    simCtx->ibm = NULL; simCtx->ibmv = NULL; simCtx->fsi = NULL;
 
     // --- Group 11: Logging and Custom Configuration ---
     strcpy(simCtx->allowedFile, "config/whitelist.run");
@@ -845,36 +829,11 @@ PetscErrorCode CreateSimulationContext(int argc, char **argv, SimCtx **p_simCtx)
 
     //  --- Group 3
     LOG_ALLOW(GLOBAL,LOG_DEBUG, "Parsing Group 3: High-Level Physics & Model Selection Flags\n");    
-    ierr = PetscOptionsGetInt(NULL, NULL, "-imm", &simCtx->immersed, NULL); CHKERRQ(ierr);
-    ierr = PetscOptionsGetInt(NULL, NULL, "-fsi", &simCtx->movefsi, NULL); CHKERRQ(ierr);
-    ierr = PetscOptionsGetInt(NULL, NULL, "-rfsi", &simCtx->rotatefsi, NULL); CHKERRQ(ierr);
     ierr = PetscOptionsGetInt(NULL, NULL, "-inv", &simCtx->invicid, NULL); CHKERRQ(ierr);
     ierr = PetscOptionsGetInt(NULL, NULL, "-TwoD", &simCtx->TwoD, NULL); CHKERRQ(ierr);
-    ierr = PetscOptionsGetInt(NULL, NULL, "-mframe", &simCtx->moveframe, NULL); CHKERRQ(ierr);
-    ierr = PetscOptionsGetInt(NULL, NULL, "-rframe", &simCtx->rotateframe, NULL); CHKERRQ(ierr);
-
-    /* Immersed boundaries, moving bodies and moving reference frames are planned, not
-       implemented. No body geometry is ever loaded, and the IBM interpolation the
-       momentum solvers would call is commented out and defined nowhere, so -imm only
-       reconfigures the Poisson solve around a body that is not there. The moving-frame
-       convection branch in ComputeRHS is commented out as well, so -mframe/-rframe would
-       drop the convective term. Each would run a different problem without saying so;
-       the conductor refuses the YAML switches, and this refuses the same flags arriving
-       through a PETSc passthrough. */
-    PetscCheck(!simCtx->immersed && !simCtx->movefsi && !simCtx->rotatefsi, PETSC_COMM_WORLD, PETSC_ERR_SUP,
-               "Immersed boundaries and moving bodies (-imm, -fsi, -rfsi) are planned, not implemented.");
-    PetscCheck(!simCtx->moveframe && !simCtx->rotateframe, PETSC_COMM_WORLD, PETSC_ERR_SUP,
-               "Moving and rotating reference frames (-mframe, -rframe) are planned, not implemented: "
-               "their convection branch is absent, so the convective term would be dropped.");
 
     //  --- Group 4
-    LOG_ALLOW(GLOBAL,LOG_DEBUG, "Parsing Group 4: Immersed-Body Flux Corrections and Driven-Flow Controls\n");
-    ierr = PetscOptionsGetInt(NULL, NULL, "-mhv", &simCtx->MHV, NULL); CHKERRQ(ierr);
-    ierr = PetscOptionsGetInt(NULL, NULL, "-lv", &simCtx->LV, NULL); CHKERRQ(ierr);
-    /* The heart-valve volume-flux corrections balance flux across an immersed body, which
-       cannot exist while immersed boundaries are unimplemented (see the Group 3 check). */
-    PetscCheck(!simCtx->MHV && !simCtx->LV, PETSC_COMM_WORLD, PETSC_ERR_SUP,
-               "The -mhv/-lv immersed-body flux corrections need immersed boundaries, which are planned, not implemented.");
+    LOG_ALLOW(GLOBAL,LOG_DEBUG, "Parsing Group 4: Driven-Flow Controls\n");
     ierr = PetscOptionsGetReal(NULL,NULL,"-driven_flow_initial_force",&simCtx->drivingForceMagnitude,NULL);CHKERRQ(ierr);
     ierr = PetscOptionsGetReal(NULL,NULL,"-driven_flow_scaling_factor",&simCtx->forceScalingFactor,NULL);CHKERRQ(ierr);
     //  --- Group 5
@@ -1006,7 +965,6 @@ PetscErrorCode CreateSimulationContext(int argc, char **argv, SimCtx **p_simCtx)
               simCtx->initialConditionField);
     }
     ierr = VerificationFieldsCreate(simCtx); CHKERRQ(ierr);
-    // NOTE: cdisx,cdisy,cdisz haven't been parsed, add if necessary.
 
      //  --- Group 6
     LOG_ALLOW(GLOBAL,LOG_DEBUG, "Parsing Group 6: Physical & Geometric Parameters \n");   
@@ -1018,9 +976,6 @@ PetscErrorCode CreateSimulationContext(int argc, char **argv, SimCtx **p_simCtx)
                PETSC_COMM_WORLD, PETSC_ERR_ARG_OUTOFRANGE,
                "-iem_constant must be a non-negative finite number (got %g).", (double)simCtx->iem_constant);
     ierr = PetscOptionsGetReal(NULL,NULL,"-wall_roughness",&simCtx->wall_roughness_height,NULL);CHKERRQ(ierr);
-    // NOTE: angle is not parsed in the original code, it set programmatically. We will follow that.
-    // NOTE: max_angle is calculated based on other flags (like MHV) in the legacy code.
-    // We will defer that logic to a later setup stage and not parse them directly.
     // The Scaling Information is calculated here
     ierr = ParseScalingInformation(simCtx); CHKERRQ(ierr);
 
@@ -1033,14 +988,12 @@ PetscErrorCode CreateSimulationContext(int argc, char **argv, SimCtx **p_simCtx)
     PetscCheck(simCtx->block_number == 1, PETSC_COMM_WORLD, PETSC_ERR_SUP,
                "Multi-block domains are planned, not implemented: blocks are never coupled (got -nblk %" PetscInt_FMT ").",
                simCtx->block_number);
-    ierr = PetscOptionsGetInt(NULL, NULL, "-inlet", &simCtx->inletprofile, NULL); CHKERRQ(ierr);
     // NOTE: channelz was not parsed, likely set programmatically. We will omit its parsing call.
     ierr = PetscOptionsGetBool(NULL, NULL, "-grid", &simCtx->generate_grid, NULL); CHKERRQ(ierr);
     ierr = PetscOptionsGetString(NULL, NULL, "-grid_file", simCtx->grid_file, PETSC_MAX_PATH_LEN, NULL); CHKERRQ(ierr);
     ierr = PetscOptionsGetInt(NULL, NULL, "-da_processors_x", &simCtx->da_procs_x, NULL); CHKERRQ(ierr);
     ierr = PetscOptionsGetInt(NULL, NULL, "-da_processors_y", &simCtx->da_procs_y, NULL); CHKERRQ(ierr);
     ierr = PetscOptionsGetInt(NULL, NULL, "-da_processors_z", &simCtx->da_procs_z, NULL); CHKERRQ(ierr);
-    // NOTE: pseudo_periodic was not parsed. We will omit its parsing call. 
     PetscBool bcs_flg;
     char      file_list_str[PETSC_MAX_PATH_LEN * 10]; // Buffer for comma-separated list
 
@@ -1161,9 +1114,6 @@ PetscErrorCode CreateSimulationContext(int argc, char **argv, SimCtx **p_simCtx)
                PETSC_ERR_ARG_WRONG,
                "Particle field initial values cannot be combined with the verification scalar source, "
                "which prescribes Psi at every step.");
-    // --- Group 10
-    LOG_ALLOW(GLOBAL,LOG_DEBUG, "Parsing Group 10: Immersed Boundary & FSI Data Object Pointers \n");
-
     // --- Group 11
     LOG_ALLOW(GLOBAL,LOG_DEBUG, "Parsing Group 11: Top-Level Managers & Custom Configuration \n");
     ierr = PetscOptionsGetInt(NULL, NULL, "-logfreq", &simCtx->LoggingFrequency, NULL); CHKERRQ(ierr);
@@ -1221,7 +1171,6 @@ PetscErrorCode CreateSimulationContext(int argc, char **argv, SimCtx **p_simCtx)
     } else {
       LOG_ALLOW(GLOBAL, LOG_INFO, "  - Field/restart output cadence: DISABLED\n");
     }
-    LOG_ALLOW(GLOBAL, LOG_INFO, "  - Immersed Boundary: %s\n", simCtx->immersed ? "ENABLED" : "DISABLED");
     LOG_ALLOW(GLOBAL, LOG_INFO, "  - Particles: %" PetscInt_FMT "\n", simCtx->np);
     if (ParticlesEnabled(simCtx)) {
       if (simCtx->particleConsoleOutputFreq > 0) {
@@ -2150,8 +2099,6 @@ PetscErrorCode CreateAndInitializeAllVectors(SimCtx *simCtx)
                 ierr = VecDuplicate(user->P,     &user->P_o);       CHKERRQ(ierr); ierr = VecSet(user->P_o, 0.0); CHKERRQ(ierr);
 	              ierr = VecDuplicate(user->lUcont, &user->lUcont_o);   CHKERRQ(ierr); ierr = VecSet(user->lUcont_o, 0.0); CHKERRQ(ierr);
                 ierr = VecDuplicate(user->lUcont, &user->lUcont_rm1); CHKERRQ(ierr); ierr = VecSet(user->lUcont_rm1, 0.0); CHKERRQ(ierr);
-                ierr = DMCreateLocalVector(user->da, &user->lNvert_o); CHKERRQ(ierr); ierr = VecSet(user->lNvert_o, 0.0); CHKERRQ(ierr);
-		            ierr = VecDuplicate(user->Nvert, &user->Nvert_o); CHKERRQ(ierr); ierr = VecSet(user->Nvert_o, 0.0); CHKERRQ(ierr);
               }
 
 	    // --- Group D: Grid Metrics (Face-Centered) ---
@@ -2796,12 +2743,9 @@ PetscErrorCode SetupBoundaryConditions(SimCtx *simCtx)
     LOG_ALLOW(GLOBAL,LOG_INFO,"Computing grid metrics with boundary condition information.\n");
     ierr = CalculateAllGridMetrics(simCtx); CHKERRQ(ierr);
 
-    // --- Phase 2: Calculate inlet/outlet properties (requires computed metrics) ---
-    LOG_ALLOW(GLOBAL,LOG_INFO,"Calculating inlet and outlet face properties.\n");
+    // --- Phase 2: Calculate outlet properties (requires computed metrics) ---
+    LOG_ALLOW(GLOBAL,LOG_INFO,"Calculating outlet face properties.\n");
     for (PetscInt bi = 0; bi < simCtx->block_number; bi++) {
-        // Call the function to calculate the center of the inlet face & the inlet area, which may be used to calculate Boundary values.
-        ierr = CalculateInletProperties(&user_finest[bi]); CHKERRQ(ierr);
-
         // Call the function to calculate the center of the outlet face & the outlet area, which may be used to calculate Boundary values.
         ierr = CalculateOutletProperties(&user_finest[bi]); CHKERRQ(ierr);
     }
@@ -3923,10 +3867,8 @@ PetscErrorCode DestroyUserVectors(UserCtx *user)
     if (user->Ucont_rm1) { ierr = VecDestroy(&user->Ucont_rm1); CHKERRQ(ierr); }
     if (user->Ucat_o) { ierr = VecDestroy(&user->Ucat_o); CHKERRQ(ierr); }
     if (user->P_o) { ierr = VecDestroy(&user->P_o); CHKERRQ(ierr); }
-    if (user->Nvert_o) { ierr = VecDestroy(&user->Nvert_o); CHKERRQ(ierr); }
     if (user->lUcont_o) { ierr = VecDestroy(&user->lUcont_o); CHKERRQ(ierr); }
     if (user->lUcont_rm1) { ierr = VecDestroy(&user->lUcont_rm1); CHKERRQ(ierr); }
-    if (user->lNvert_o) { ierr = VecDestroy(&user->lNvert_o); CHKERRQ(ierr); }
 
     // --- Group D: Grid Metrics - Face Centered (All levels) ---
     if (user->Csi) { ierr = VecDestroy(&user->Csi); CHKERRQ(ierr); }
@@ -4250,19 +4192,6 @@ PetscErrorCode FinalizeSimulation(SimCtx *simCtx)
         ierr = PetscFree(simCtx->pps); CHKERRQ(ierr);
         simCtx->pps = NULL;
         LOG_ALLOW(LOCAL, LOG_DEBUG, "  PostProcessParams freed.\n");
-    }
-
-    // --- IBM/FSI Objects ---
-    // Note: These are initialized to NULL and currently have no dedicated destroy functions.
-    // If these modules are extended with cleanup routines, call them here.
-    if (simCtx->ibm != NULL) {
-        LOG_ALLOW(GLOBAL, LOG_WARNING, "  WARNING: simCtx->ibm is non-NULL but no destroy function exists. Potential memory leak.\n");
-    }
-    if (simCtx->ibmv != NULL) {
-        LOG_ALLOW(GLOBAL, LOG_WARNING, "  WARNING: simCtx->ibmv is non-NULL but no destroy function exists. Potential memory leak.\n");
-    }
-    if (simCtx->fsi != NULL) {
-        LOG_ALLOW(GLOBAL, LOG_WARNING, "  WARNING: simCtx->fsi is non-NULL but no destroy function exists. Potential memory leak.\n");
     }
 
     // --- Logging Allowed Functions (Array of strings) ---

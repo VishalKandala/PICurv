@@ -91,6 +91,7 @@ through a PETSc passthrough, where they now surface as PETSc "unused option" war
 | `-read_fields` | `readFields` | legacy field-read switch; `-euler_field_source load` owns this |
 | `-rs_fsi`, `-duplicate` | `rstart_fsi`, `duplicate` | legacy FSI restart switches |
 | `-no_of_bodies` | `NumberOfBodies` | removed with the legacy immersed-body flux routine of `poisson.c`, its only reader |
+| `-inlet` | `inletprofile` | legacy inlet-profile code; removed 2026-12-29 with the other unread `SimCtx` members and `CalculateInletProperties()`, which only filled some of them |
 | `-poisson_tol` | `poisson_tol` | a Poisson tolerance nothing read; removed with the `poisson_solver.tolerance` YAML key, which validation now refuses in favour of `absolute_tolerance`/`relative_tolerance`, and the conductor no longer emits it beside `-ps_ksp_atol` |
 
 Recover any of them from history (the parent of the commit that removes this table's
@@ -119,6 +120,26 @@ closure, and only its two RANS-specific pairing refusals (`cabot` and `werner` u
 RANS) went with the selector.
 
 A future implementation starts from the charter on page 57, not from this history.
+
+## Removed Immersed-Boundary Leftovers
+
+Internal record; not published. On 2026-12-29 the unused remains of the legacy
+immersed-boundary, moving-body and moving-frame code were removed. Every switch was
+refused when set, so no run could depend on them. The `Nvert` mask and the branches that
+honour it stay.
+
+| Removed | Where it lived | What it was |
+| --- | --- | --- |
+| `-imm`, `-fsi`, `-rfsi`, `-mframe`, `-rframe`, `-mhv`, `-lv` and their `SimCtx` fields | `setup.c`, `variables.h` | switches refused as not implemented; a passthrough that still sets one surfaces as a PETSc "unused option" warning |
+| `models.physics.fsi` (`immersed`, `moving_fsi`) | `picurv_cli/core.py` | case keys refused when true; the block is refused as an unknown key |
+| `IBMNodes`, `IBMVNodes`, `IBMInfo`, `IBMList`, `IBMListNode`, `FSInfo`, `SurfElmtInfo`, `Cstart`, `node`, `List`, `Node_List`, `Cpt2D` | `variables.h` | legacy types nothing allocated |
+| `SimCtx::ibm`, `ibmv`, `fsi`, `angle`, `max_angle`; `UserCtx::ibm`, `ibmlist`, `Distance` | `variables.h`, `setup.c` | members nothing read |
+| `ibm` and `fsi` arguments | the three momentum solvers | always `NULL` |
+| `Nvert_o`, `lNvert_o`, `FIELD_ID_NVERT_O` | `variables.h`, `field_catalog.c`, `setup.c`, `runloop.c` | the previous step's mask, copied only with `immersed` set |
+| commented-out calls to `ibm_interpolation_advanced`, `InitializeImmersedBoundary` and `Calc_forces_Ogrid` | `momentumsolvers.c`, `solvers.c`, `simulator.c` | functions defined nowhere |
+| the `Immersed Boundary` banner line | `io.c`, `setup.c` | always `DISABLED` |
+
+An implementation starts from the charter on page 57, not from this history.
 
 ## Change-Safety Checklist
 

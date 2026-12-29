@@ -4,8 +4,7 @@
  * @brief Main header file for a complex fluid dynamics solver.
  *
  * This file defines the core data structures, global variables, and function
- * prototypes for a CFD application. It combines features for a curvilinear,
- * multi-block, immersed boundary (IBM) solver with fluid-structure interaction (FSI),
+ * prototypes for a CFD application. It combines features for a curvilinear solver,
  * a modern particle tracking system, a modular boundary condition framework,
  * and post-processing utilities. It heavily utilizes the PETSc library.
  *
@@ -119,9 +118,6 @@ typedef struct UserCtx UserCtx;
 typedef struct BC_Param_s BC_Param; /* Retains _s for linked list safety */
 typedef struct BoundaryCondition BoundaryCondition;
 typedef struct BoundaryFaceConfig BoundaryFaceConfig;
-typedef struct IBMNodes IBMNodes;
-typedef struct IBMVNodes IBMVNodes;
-typedef struct FSInfo FSInfo;
 typedef struct UserMG UserMG;
 typedef struct BoundingBox BoundingBox;
 typedef struct Cell Cell;
@@ -129,13 +125,10 @@ typedef struct Particle Particle;
 typedef struct RankNeighbors RankNeighbors;
 typedef struct RankCellInfo RankCellInfo;
 typedef struct MigrationInfo MigrationInfo;
-typedef struct Cstart Cstart;
 typedef struct MGCtx MGCtx;
 typedef struct PostProcessParams PostProcessParams;
 typedef struct VTKFieldInfo VTKFieldInfo;
 typedef struct VTKMetaData VTKMetaData;
-typedef struct IBMInfo IBMInfo;
-typedef struct SurfElmtInfo SurfElmtInfo;
 typedef struct ScalingCtx ScalingCtx;
 
 // --- Foundational Geometric and Data Types ---
@@ -144,11 +137,6 @@ typedef struct ScalingCtx ScalingCtx;
 typedef struct Cmpnts {
     PetscScalar x, y, z;
 } Cmpnts;
-
-/** @brief A 2D point or vector with PetscScalar components. */
-typedef struct Cmpnts2 {
-    PetscScalar x, y;
-} Cmpnts2;
 
 /** @brief A symmetric second-order tensor stored by its six independent components.
  *
@@ -161,11 +149,6 @@ typedef struct Cmpnts2 {
 typedef struct SymTensor {
     PetscReal xx, xy, xz, yy, yz, zz;
 } SymTensor;
-
-/** @brief A 2D vector of PETSc real numbers (for geometry/coordinates). */
-typedef struct Cpt2D {
-  PetscReal	x, y;
-} Cpt2D;
 
 /** @brief Boundary condition data used by the BC pipeline and ghost cell machinery. */
 typedef struct BCS {
@@ -429,148 +412,6 @@ typedef struct BoundaryFaceConfig {
     BC_Param           *params;
     BoundaryCondition *handler;
 } BoundaryFaceConfig;
-
-//--------------------------------------------------------------------------------
-//               6. IMBERSED BOUNDARY METHOD (IBM) & FSI STRUCTS
-//--------------------------------------------------------------------------------
-
-/** @brief Holds interpolation and distance information for a single IBM point. */
-typedef struct IBMInfo {
-  PetscInt	i1, j1, k1, i2, j2, k2, i3, j3, k3;
-  PetscReal	cr1, cr2, cr3;
-  PetscReal	d_i;
-  PetscInt	imode;
-  PetscInt	ni, nj, nk;
-  PetscReal	d_s;
-  Cmpnts	pmin;
-  PetscInt	cell;
-  PetscReal	cs1, cs2, cs3;
-  PetscInt	i11, j11, k11, i22, j22, k22, i33, j33, k33;
-  PetscReal	cr11, cr22, cr33;
-  PetscReal	d_ii;
-  PetscInt	iimode;
-  PetscReal	cs11, cs22, cs33;
-  PetscInt	ii1, jj1, kk1, ii2, jj2, kk2, ii3, jj3, kk3;
-  PetscReal	ct1, ct2, ct3;
-  PetscInt	smode;
-  PetscInt	ii11, jj11, kk11, ii22, jj22, kk22, ii33, jj33, kk33;
-  PetscReal	ct11, ct22, ct33;
-  PetscReal	d_ss;
-  PetscInt	ssmode;
-} IBMInfo;
-
-/** @brief Represents a collection of nodes forming a surface for the IBM. */
-typedef struct IBMNodes {
-  PetscInt	nbnumber;
-  PetscInt	n_v, n_elmt;
-  PetscInt	*nv1, *nv2, *nv3;
-  PetscReal	*nf_x, *nf_y, *nf_z;
-  PetscReal	*x_bp, *y_bp, *z_bp;
-  PetscReal	*x_bp0, *y_bp0, *z_bp0;
-  PetscReal	*x_bp_o, *y_bp_o, *z_bp_o;
-  PetscReal *cf, *cfsum, *CCp;
-  PetscReal	x_bp_in[101][3270], y_bp_in[101][3270], z_bp_in[101][3270];
-  Cmpnts	*u, *uold, *urm1;
-  PetscReal *dA, *nt_x, *nt_y, *nt_z, *ns_x, *ns_y, *ns_z;
-  PetscReal *cent_x, *cent_y, *cent_z;
-  PetscReal *pres, *tau0, *tauN, *Bvel_u, *Bvel_v, *Bvel_w;
-  PetscReal x_min, x_max, y_min, y_max, z_min, z_max;
-  Cmpnts    *qvec;
-  PetscReal *radvec;
-} IBMNodes;
-
-/** @brief Represents a collection of nodes forming a volume for the IBM. */
-typedef struct IBMVNodes {
-  PetscInt	nbnumber;
-  PetscInt	n_v, n_elmt;
-  PetscInt	*nv1, *nv2, *nv3, *nv4;
-  PetscReal	*x_bp, *y_bp, *z_bp;
-  PetscReal	*x_bp0, *y_bp0, *z_bp0;
-  PetscReal	*x_bp_o, *y_bp_o, *z_bp_o;
-  Cmpnts	*u, *uold, *urm1;
-  PetscReal V, *dV0;
-  PetscReal *cent_x, *cent_y, *cent_z;
-  PetscReal x_c, y_c, z_c;
-  PetscReal J[3][3], I_inv[3][3];
-} IBMVNodes;
-
-/** @brief A generic C-style linked list node for integers. */
-typedef struct node{
-  PetscInt Node;
-  struct node *next;
-} node;
-
-/** @brief Head of a generic C-style linked list. */
-typedef struct list{
-  node *head;
-} List;
-
-/** @brief A generic C-style linked list node for indices. */
-typedef struct list_node {
-  PetscInt	index;
-  struct list_node *next;
-} Node_List;
-
-/** @brief A linked list node containing IBM interpolation info. */
-typedef struct IBMListNode {
-  IBMInfo ibm_intp;
-  struct IBMListNode* next;
-} IBMListNode;
-
-/** @brief Head of a linked list for IBM data. */
-typedef struct IBMList {
-  IBMListNode *head;
-} IBMList;
-
-/** @brief Information about a surface element for FSI calculations. */
-typedef struct SurfElmtInfo {
-  PetscReal     P;
-  PetscInt      n_P;
-  PetscReal     Tow_ws, Tow_wt, Tow_wn;
-  PetscInt      Clsnbpt_i, Clsnbpt_j, Clsnbpt_k;
-  PetscInt      icell, jcell, kcell;
-  PetscInt      FoundAroundcell, Need3rdPoint;
-} SurfElmtInfo;
-
-/** @brief Holds all data related to the state and motion of a body in FSI. */
-typedef struct FSInfo {
-  PetscReal    S_new[6], S_old[6], S_real[6], S_realm1[6];
-  PetscReal    S_ang_n[6], S_ang_o[6], S_ang_r[6], S_ang_rm1[6];
-  PetscReal    red_vel, damp, mu_s;
-  PetscReal    F_x, F_y, F_z, A_tot;
-  PetscReal    F_x_old, F_y_old, F_z_old;
-  PetscReal    F_x_real, F_y_real, F_z_real;
-  PetscReal    M_x, M_y, M_z;
-  PetscReal    M_x_old, M_y_old, M_z_old;
-  PetscReal    M_x_real, M_y_real, M_z_real;
-  PetscReal    M_x_rm2, M_y_rm2, M_z_rm2;
-  PetscReal    M_x_rm3, M_y_rm3, M_z_rm3;
-  PetscReal    x_c, y_c, z_c;
-  PetscReal    a_c[3];
-  PetscReal    Mdpdn_x, Mdpdn_y, Mdpdn_z;
-  PetscReal    Mdpdn_x_old, Mdpdn_y_old, Mdpdn_z_old;
-  PetscReal    Power, clone;
-  PetscInt     pbc[3];
-  PetscReal    I_inv[3][3];
-  PetscReal    L_n[3], L_o[3], L_r[3];
-  PetscReal    alpha[3], acc[3];
-  PetscReal    R[3][3], q[4], q_r[4];
-  PetscReal    dS[6], dS_o[6], atk, atk_o;
-  SurfElmtInfo *elmtinfo;
-  IBMInfo      *fsi_intp;
-  PetscReal    Max_xbc, Min_xbc, Max_ybc, Min_ybc, Max_zbc, Min_zbc;
-  PetscInt     CV_ys, CV_ye, CV_zs, CV_ze;
-} FSInfo;
-
-/** @brief Defines prescribed body motion using splines. */
-typedef struct Cstart {
-  PetscInt   n_time, n_midp, n_subit;
-  PetscReal  *x_midp, *y_midp, *z_midp;
-  PetscReal  *x_com, *y_com, *head_ang;
-  PetscReal  *s1, *s2, *s3, *st1, *st2, *st3;
-  Mat        Mphi;
-  PetscReal  xmin, xmax, ymin, ymax, zmin, zmax;
-} Cstart;
 
 //--------------------------------------------------------------------------------
 //               7. LES TURBULENCE MODEL STRUCTS & ENUMS
@@ -947,13 +788,9 @@ typedef struct SimCtx {
     PetscBool restartHistoryAvailable;
 
     //================ Group 3: High-Level Physics & Model Selection Flags ================
-    PetscInt  immersed, movefsi, rotatefsi;   ///< Refused at setup: immersed boundaries and moving bodies are not implemented.
-    PetscInt  invicid, TwoD, moveframe, rotateframe; ///< moveframe/rotateframe are refused at setup.
+    PetscInt  invicid, TwoD;
     struct AnalyticalField *analyticalField; /**< The prescribed field's source, once read; see AnalyticalSolutionEngine(). */
   
-    //================ Group 4: Immersed-Body Flux Corrections ================
-    PetscInt  MHV, LV;                         ///< Heart-valve flux corrections for immersed bodies; refused at setup.
-
     //================ Group 5: Solver & Numerics Parameters ================
     MomentumSolverType mom_solver_type;
     PetscInt  mom_max_pseudo_steps;
@@ -962,7 +799,7 @@ typedef struct SimCtx {
     PetscInt  poisson;
     PetscInt  central;
 
-    PetscReal ren, pseudo_cfl, cdisx, cdisy, cdisz;
+    PetscReal ren, pseudo_cfl;
     PetscReal pseudo_cfl_reduction_factor, pseudo_cfl_growth_factor; // st, vnn
     PetscReal max_pseudo_cfl, min_pseudo_cfl; // New addition for adaptive pseudo-CFL
     PetscReal mom_dt_jameson_residual_norm_noise_allowance_factor; // New addition for divergence detection
@@ -971,7 +808,6 @@ typedef struct SimCtx {
     PetscBool mom_last_converged;     /* Set after each momentum solve: true if pseudo-time converged */
     PetscInt  mom_max_unconverged_steps; /* Stop after this many consecutive unconverged momentum steps; 0 never stops. */
     PetscInt  mom_unconverged_streak; /* Consecutive momentum steps committed unconverged, up to the current one. */
-    PetscReal mom_last_lambda_max;   /* Global spectral radius [1/s] from the last momentum solve; for diagnostics */
     PetscBool mom_nk_monitor_history; /* Write PICurv's structured per-Newton-iteration residual history. */
     PetscBool ps_ksp_pic_monitor_true_residual; // Parsed once from options for custom Poisson monitor logging.
     PetscBool initialConditionStaged; /* A staged velocity field is part of the initial source. */
@@ -997,8 +833,6 @@ typedef struct SimCtx {
     VerificationFieldConfig verificationScalar;
     
     //================ Group 6: Physical & Geometric Parameters ================
-    PetscReal Flux_in, angle,max_angle;
-    PetscReal CMx_c, CMy_c, CMz_c;
     PetscReal psrc_x, psrc_y, psrc_z;  /**< Point source location for PARTICLE_INIT_POINT_SOURCE */
     ScalingCtx scaling;
     PetscReal  wall_roughness_height;
@@ -1006,14 +840,14 @@ typedef struct SimCtx {
     PetscReal iem_constant;            /**< IEM mixing constant C_IEM in Omega = C_IEM Gamma / Delta^2 (default 2.0). */
 
     //================ Group 7: Grid, Domain, and Boundary Condition Settings ================
-    PetscInt  block_number, inletprofile;
-    PetscInt  i_periodic, j_periodic, k_periodic, pseudo_periodic;
+    PetscInt  block_number;
+    PetscInt  i_periodic, j_periodic, k_periodic;
     PetscBool generate_grid;        
     char grid_file[PETSC_MAX_PATH_LEN];
     PetscInt da_procs_x, da_procs_y, da_procs_z;
     PetscInt num_bcs_files;
     char **bcs_files;
-    PetscReal  FluxInSum, FluxOutSum,Fluxsum,FarFluxInSum,FarFluxOutSum;
+    PetscReal  FluxInSum, FluxOutSum,FarFluxInSum,FarFluxOutSum;
     // Turbulent Flat Channel with Forcing term
     PetscReal drivingForceMagnitude,forceScalingFactor;
     /* Physical step whose smoothed driving force `drivingForceMagnitude` holds
@@ -1033,9 +867,7 @@ typedef struct SimCtx {
      * `bulkVelocityCorrection` from this step. Kept so the driven-flow diagnostics can
      * report them without repeating the controller's global reductions. */
     PetscReal drivenFluxMeasured, drivenFluxArea;
-    PetscReal  AreaInSum, AreaOutSum;
-    PetscInt   ccc;
-    PetscReal  ratio;
+    PetscReal  AreaOutSum;
   
     //================ Group 8: Turbulence Modeling (LES) ================
     PetscInt  les;                  ///< Active LES closure; an ::LESModelType value.
@@ -1071,12 +903,6 @@ typedef struct SimCtx {
     PetscReal particlesPerCellMean; /**< Particles counted in cells divided by the cell count */
     PetscReal particleLoadImbalance;
     SearchMetricsState searchMetrics;
-    PetscReal C_IEM;
-
-    //================ Group 10: Immersed Boundary & FSI Data Object Pointers ================
-    IBMNodes  *ibm;
-    IBMVNodes *ibmv;
-    FSInfo    *fsi;
 
     //================ Group 11: Top-Level Managers, Custom Configuration,Logging/Monitoring ====
     UserMG    usermg;
@@ -1131,9 +957,6 @@ typedef struct SimCtx {
     char      PostprocessingControlFile[PETSC_MAX_PATH_LEN];
     PostProcessParams *pps;
     
-   //=============== Group 13: Miscellaneous =============================================
-   PetscReal	r[101], tin[101], uinr[101][1001];
-
 } SimCtx;
 
 /**
@@ -1202,7 +1025,7 @@ typedef struct UserCtx {
     Vec DiffusivityGradient, lDiffusivityGradient;
 
     // --- Time-Stepping & Solver Workspace Fields ---
-    Vec Ucont_o, lUcont_o, Ucat_o, P_o, Nvert_o, lNvert_o;
+    Vec Ucont_o, lUcont_o, Ucat_o, P_o;
     /* Rhs, dUcont, pUcont and pRhs are the implicit momentum solvers' workspaces: allocated on
        a solver's first call and kept for the run (Rhs is zeroed on each step's entry). */
     Vec Ucont_rm1, lUcont_rm1, Rhs, dUcont, pUcont, pRhs;
@@ -1257,14 +1080,11 @@ typedef struct UserCtx {
   Vec 	KCsi, KEta, KZet, KAj, lKCsi, lKEta, lKZet, lKAj;
 
   // --- Turbulence Modeling (LES) ---
-  Vec Nu_t, lNu_t, CS, lCs, Distance;
+  Vec Nu_t, lNu_t, CS, lCs;
   LESDiagnosticsState les_diagnostics; ///< Pre-clipping statistics from the last dynamic update.
   WallModelDiagnosticsState wall_diagnostics; ///< Near-wall statistics from the last wall-model pass.
   PetscInt wall_yplus_excursions; ///< Consecutive diagnostic samples with the first cell outside the selected law's valid y+ range.
   PetscBool wall_yplus_max_reported; ///< The local y+ maximum has already been reported above the law's range.
-
-  // --- Immersed Boundary Method (IBM) ---
-  IBMNodes *ibm; IBMList *ibmlist;
 
   // --- Multigrid Hierarchy ---
   PetscInt thislevel, mglevels;

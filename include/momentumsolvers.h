@@ -1,7 +1,7 @@
 #ifndef MOMENTUMSOLVERS_H
 #define MOMENTUMSOLVERS_H
 
-#include "variables.h" // Provides definitions for UserCtx, SimCtx, IBMNodes, etc.
+#include "variables.h" // Provides definitions for UserCtx, SimCtx, etc.
 #include "logging.h"
 #include "rhs.h"
 #include "Boundaries.h"
@@ -13,8 +13,6 @@
 /**
  * @brief Advances the momentum equations using an explicit 4th-order Runge-Kutta scheme.
  * @param user Array of UserCtx structs for all blocks.
- * @param ibm  (Optional) Pointer to IBM data. Pass NULL if disabled.
- * @param fsi  (Optional) Pointer to FSI data. Pass NULL if disabled.
  * @return PetscErrorCode 0 on success.
  *
  * @note Testing status:
@@ -22,7 +20,7 @@
  *       positive-path bespoke coverage; today it is weaker than the dual-time
  *       path in the test surface.
  */
-extern PetscErrorCode MomentumSolver_Explicit_RungeKutta4(UserCtx *user, IBMNodes *ibm, FSInfo *fsi);
+extern PetscErrorCode MomentumSolver_Explicit_RungeKutta4(UserCtx *user);
 
 /**
  * @brief Solves one physical momentum step with matrix-free Newton--Krylov.
@@ -44,14 +42,12 @@ extern PetscErrorCode MomentumSolver_Explicit_RungeKutta4(UserCtx *user, IBMNode
  * component-disabled rows are rejected before setup.
  *
  * @param user Single-block momentum context.
- * @param ibm  Must be NULL; immersed boundaries are not supported in version one.
- * @param fsi  Must be NULL; moving-body coupling is not supported in version one.
  * @return 0 when the step is committed: on SNES convergence, or when SNES fails but the
  *         residual at its iterate is finite and no larger than at entry (then
  *         `simCtx->mom_last_converged` is false). PETSC_ERR_CONV_FAILED after rollback
  *         when that residual is non-finite or grew.
  */
-PetscErrorCode MomentumSolver_NewtonKrylov(UserCtx *user, IBMNodes *ibm, FSInfo *fsi);
+PetscErrorCode MomentumSolver_NewtonKrylov(UserCtx *user);
 
 /**
  * @brief Releases the Newton--Krylov solve context MomentumSolver_NewtonKrylov() keeps for the run.
@@ -99,8 +95,6 @@ PetscErrorCode MomentumSolver_NewtonKrylov_Destroy(UserCtx *user);
  * =================================================================================================
  *
  * @param user Primary `UserCtx` input for the operation.
- * @param ibm Optional immersed-boundary state; NULL when IBM is disabled.
- * @param fsi Optional fluid-structure state; NULL when FSI is disabled.
  * @return PetscErrorCode 0 on success.
  *
  * @note Testing status:
@@ -108,7 +102,7 @@ PetscErrorCode MomentumSolver_NewtonKrylov_Destroy(UserCtx *user);
  *       tests. A smaller direct invariant-style positive-path harness remains
  *       part of the next-gap backlog.
  */
-PetscErrorCode MomentumSolver_DualTime_Picard_JamesonRK(UserCtx *user, IBMNodes *ibm, FSInfo *fsi);
+PetscErrorCode MomentumSolver_DualTime_Picard_JamesonRK(UserCtx *user);
 
 /** @deprecated Use MomentumSolver_DualTime_Picard_JamesonRK(). */
 #define MomentumSolver_DualTime_Picard_RK4 MomentumSolver_DualTime_Picard_JamesonRK

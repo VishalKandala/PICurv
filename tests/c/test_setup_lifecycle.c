@@ -177,16 +177,14 @@ static PetscErrorCode BuildContextOnly(SimCtx **simCtx_out, char *tmpdir, size_t
 /**
  * @brief Tests that setup refuses every flag whose feature is planned but not implemented.
  *
- * Multi-block coupling, immersed boundaries, moving bodies, moving frames and the
- * immersed-body flux corrections were all accepted before, and each ran a different
- * problem without saying so. The conductor refuses the YAML switches; this covers the
+ * Multi-block coupling was accepted before and ran a different problem without saying
+ * so. The conductor refuses the YAML switch; this covers the
  * same flags arriving through a PETSc passthrough. Each flag is appended to an otherwise
  * valid control file, so a later duplicate overrides the fixture's own value.
  */
 static PetscErrorCode TestSetupRejectsUnimplementedFeatureFlags(void)
 {
-    const char *refused[] = {"-nblk 2", "-imm 1", "-fsi 1", "-rfsi 1",
-                             "-mframe 1", "-rframe 1", "-mhv 1", "-lv 1"};
+    const char *refused[] = {"-nblk 2"};
 
     PetscFunctionBeginUser;
     for (size_t n = 0; n < sizeof(refused) / sizeof(refused[0]); ++n) {

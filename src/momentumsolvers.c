@@ -94,10 +94,9 @@ PetscErrorCode ComputeTotalResidual(UserCtx *user)
  * @brief Implementation of \ref MomentumSolver_Explicit_RungeKutta4().
  * @see MomentumSolver_Explicit_RungeKutta4()
  */
-PetscErrorCode MomentumSolver_Explicit_RungeKutta4(UserCtx *user, IBMNodes *ibm, FSInfo *fsi)
+PetscErrorCode MomentumSolver_Explicit_RungeKutta4(UserCtx *user)
 {
     PetscErrorCode ierr;
-    (void)fsi;
     // --- Context Acquisition ---
     // Get the master simulation context from the first block's UserCtx.
     // This is the bridge to access all former global variables.
@@ -121,17 +120,6 @@ PetscErrorCode MomentumSolver_Explicit_RungeKutta4(UserCtx *user, IBMNodes *ibm,
 
         ierr = ApplyBoundaryConditions(&user[bi]); CHKERRQ(ierr);
 
-        /*
-        // Immersed boundary interpolation (if enabled)
-        if (simCtx->immersed) {
-            LOG_ALLOW(LOCAL, LOG_DEBUG, "  Performing pre-RK IBM interpolation for block %d.\n", bi);
-            for (PetscInt ibi = 0; ibi < simCtx->NumberOfBodies; ibi++) {
-                // The 'ibm' and 'fsi' pointers are passed directly from FlowSolver
-                ierr = ibm_interpolation_advanced(&user[bi], &ibm[ibi], ibi, 1); CHKERRQ(ierr);
-            }
-        }
-        */
-        
         // Allocate the persistent RHS vector for this block's context
         ierr = VecDuplicate(user[bi].Ucont, &user[bi].Rhs); CHKERRQ(ierr);
     }
@@ -181,16 +169,6 @@ PetscErrorCode MomentumSolver_Explicit_RungeKutta4(UserCtx *user, IBMNodes *ibm,
                            "'Dual Time Picard Jameson RK', which has no such limit.",
                            bi, simCtx->step, (double)dt);
             }
-
-            /*
-            // Final IBM Interpolation for the block (if enabled)
-            if (simCtx->immersed) {
-                LOG_ALLOW(LOCAL, LOG_DEBUG, "  Performing post-RK IBM interpolation for block %d.\n", bi);
-                for (PetscInt ibi = 0; ibi < simCtx->NumberOfBodies; ibi++) {
-                    ierr = ibm_interpolation_advanced(&user[bi], &ibm[ibi], ibi, 1); CHKERRQ(ierr);
-                }
-            }
-            */
 
         } // End loop over blocks
 
@@ -801,10 +779,8 @@ static PetscErrorCode AppendPicardHistoryRows(SimCtx *simCtx, PetscInt block_num
  * @brief Implementation of \ref MomentumSolver_DualTime_Picard_JamesonRK().
  * @see MomentumSolver_DualTime_Picard_JamesonRK()
  */
-PetscErrorCode MomentumSolver_DualTime_Picard_JamesonRK(UserCtx *user, IBMNodes *ibm, FSInfo *fsi)
+PetscErrorCode MomentumSolver_DualTime_Picard_JamesonRK(UserCtx *user)
 {
-    (void)ibm;
-    (void)fsi;
     // --- CONTEXT ACQUISITION BLOCK ---
     SimCtx *simCtx = user[0].simCtx;
     const PetscInt block_number = simCtx->block_number;
@@ -891,8 +867,6 @@ PetscErrorCode MomentumSolver_DualTime_Picard_JamesonRK(UserCtx *user, IBMNodes 
     for (PetscInt bi = 0; bi < block_number; bi++) {
         ierr = ApplyBoundaryConditions(&user[bi]); CHKERRQ(ierr);
         
-        // Immersed boundary interpolation (if enabled)
-
         // Workspace, allocated on the first step and kept for the run. pRhs is the backup of Rhs
         // at the last accepted pseudo-state; Rhs is zeroed for each step, and the others are
         // overwritten before they are read.
@@ -1032,8 +1006,6 @@ PetscErrorCode MomentumSolver_DualTime_Picard_JamesonRK(UserCtx *user, IBMNodes 
                 ierr = ComputeTotalResidual(&user[bi]); CHKERRQ(ierr);
       
             } // End RK Stages
-
-            // Immersed boundary interpolation (if enabled)
 
             // === Convergence Metrics Calculation ===
             
@@ -1328,7 +1300,6 @@ PetscErrorCode MomentumSolver_DualTime_Picard_JamesonRK(UserCtx *user, IBMNodes 
 
     /* Store the CFL number (not dtau) so it remains meaningful across physical timesteps. */
     simCtx->pseudo_cfl        = next_cfl_warmstart;
-    simCtx->mom_last_lambda_max = lambda_max;    
 
     /* Expose the last accepted finite state. On converged or floor-break exits pUcont==Ucont
        already (VecCopy would be an identity), but ghosts may have gone stale; always re-sync

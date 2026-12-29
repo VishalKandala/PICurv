@@ -55,7 +55,7 @@ typedef struct MomentumNewtonKrylovContext {
     /* These objects are owned by the solve context, which MomentumSolver_NewtonKrylov() builds
      * on its first call and keeps for the run (UserCtx::momentumNewtonKrylov): nothing they are
      * built from changes between steps. The point-block pattern follows Nvert, which is fixed
-     * for the run; an immersed boundary that moves would need it rebuilt. */
+     * for the run. */
     MomentumNewtonJacobian jacobian;
     MomentumPreconditionerEngine preconditioning_engine;
     Vec solution, entry_backup;
@@ -243,12 +243,6 @@ static PetscErrorCode MomentumNewtonKrylov_Validate(UserCtx *user)
     PetscCheck(simCtx->block_number == 1, PETSC_COMM_WORLD, PETSC_ERR_SUP,
                "Newton Krylov version one supports exactly one block (got %" PetscInt_FMT ").",
                simCtx->block_number);
-    PetscCheck(!simCtx->immersed, PETSC_COMM_WORLD, PETSC_ERR_SUP,
-               "Newton Krylov version one does not support immersed boundaries.");
-    PetscCheck(!simCtx->movefsi && !simCtx->rotatefsi, PETSC_COMM_WORLD, PETSC_ERR_SUP,
-               "Newton Krylov version one does not support moving or rotating bodies/FSI.");
-    PetscCheck(!simCtx->moveframe && !simCtx->rotateframe, PETSC_COMM_WORLD, PETSC_ERR_SUP,
-               "Newton Krylov version one does not support moving or rotating reference frames.");
     for (PetscInt face = 0; face < 6; ++face) {
         const BoundaryFaceConfig *cfg = &user->boundary_faces[face];
         PetscBool supported = PETSC_FALSE;
@@ -299,9 +293,8 @@ static PetscErrorCode MomentumNewtonKrylov_Validate(UserCtx *user)
     PetscCheck(user->Nvert != NULL, PETSC_COMM_SELF, PETSC_ERR_ARG_NULL,
                "Newton Krylov requires the cell-mask vector Nvert.");
     /* Solid cells no longer disqualify the solver: MomentumRowIsSolidMasked() gives
-       their rows the same constrained treatment as any other row carrying no unknown.
-       The immersed-boundary method itself remains unsupported above, because its
-       velocity reconstruction does not run inside this solver's residual. */
+       their rows the same constrained treatment as any other row carrying no unknown,
+       which holds the flux on every face of a solid cell at zero. */
     PetscCall(VecMax(user->Nvert, NULL, &mask_max));
     LOG_ALLOW(GLOBAL, LOG_DEBUG, "Newton Krylov solid-cell mask maximum Nvert=%g.\n",
               (double)mask_max);
@@ -1300,7 +1293,7 @@ static PetscErrorCode MomentumNewtonKrylov_AssessIterate(MomentumNewtonKrylovCon
  * first call and kept for the run. The public header owns the rendered API contract; this
  * definition retains the detailed lifecycle and rollback behavior below.
  */
-PetscErrorCode MomentumSolver_NewtonKrylov(UserCtx *user, IBMNodes *ibm, FSInfo *fsi)
+PetscErrorCode MomentumSolver_NewtonKrylov(UserCtx *user)
 {
     PetscErrorCode ierr = PETSC_SUCCESS, cleanup_ierr;
     SimCtx        *simCtx;
@@ -1319,8 +1312,6 @@ PetscErrorCode MomentumSolver_NewtonKrylov(UserCtx *user, IBMNodes *ibm, FSInfo 
     PetscFunctionBeginUser;
     PROFILE_FUNCTION_BEGIN;
     PetscCall(MomentumNewtonKrylov_Validate(user));
-    PetscCheck(ibm == NULL && fsi == NULL, PETSC_COMM_WORLD, PETSC_ERR_SUP,
-               "Newton Krylov version one does not accept IBM or FSI objects.");
     simCtx = user->simCtx;
 
     /* Rhs is kept for the run and zeroed for each step. */

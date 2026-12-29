@@ -1,7 +1,7 @@
 #ifndef SOLVERS_H
 #define SOLVERS_H
 
-#include "variables.h" // Provides definitions for UserCtx, SimCtx, IBMNodes, etc.
+#include "variables.h" // Provides definitions for UserCtx, SimCtx, etc.
 #include "momentumsolvers.h"
 #include "rhs.h"
 #include "logging.h"

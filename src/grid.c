@@ -1111,57 +1111,6 @@ PetscErrorCode BroadcastAllBoundingBoxes(UserCtx *user, BoundingBox **bboxlist)
 }
 
 /**
- * @brief Implementation of \ref CalculateInletProperties().
- * @details Full API contract (arguments, ownership, side effects) is documented with
- *          the header declaration in `include/grid.h`.
- * @see CalculateInletProperties()
- */
-PetscErrorCode CalculateInletProperties(UserCtx *user)
-{
-    PetscErrorCode ierr;
-    BCFace         inlet_face_id = -1;
-    PetscBool      inlet_found = PETSC_FALSE;
-
-    PetscFunctionBeginUser;
-    PROFILE_FUNCTION_BEGIN;
-
-    // 1. Identify the primary inlet face from the configuration
-    for (int i = 0; i < 6; i++) {
-        if (user->boundary_faces[i].mathematical_type == INLET) {
-            inlet_face_id = user->boundary_faces[i].face_id;
-            inlet_found = PETSC_TRUE;
-            break; // Use the first inlet found
-        }
-    }
-
-    if (!inlet_found) {
-        LOG_ALLOW(GLOBAL, LOG_INFO, "No INLET face found. Skipping inlet center calculation.\n");
-        PROFILE_FUNCTION_END;
-        PetscFunctionReturn(0);
-    }
-    
-    Cmpnts inlet_center;
-    PetscReal inlet_area;
-
-    // 2. Call the generic utility to compute  the center and area of any face.
-    ierr = CalculateFaceCenterAndArea(user,inlet_face_id,&inlet_center,&inlet_area); CHKERRQ(ierr);
-
-    // 3. Store results in the SimCtx
-    user->simCtx->CMx_c = inlet_center.x;
-    user->simCtx->CMy_c = inlet_center.y;
-    user->simCtx->CMz_c = inlet_center.z;
-    user->simCtx->AreaInSum = inlet_area;
-
-    LOG_ALLOW(GLOBAL, LOG_INFO,
-              "Rank[%d] Inlet Center: (%.6f, %.6f, %.6f), Area: %.6f\n",
-              user->simCtx->rank, inlet_center.x, inlet_center.y, inlet_center.z, inlet_area);
-
-    PROFILE_FUNCTION_END;
-    PetscFunctionReturn(0);
-
-}
-
-/**
  * @brief Implementation of \ref CalculateOutletProperties().
  * @details Full API contract (arguments, ownership, side effects) is documented with
  *          the header declaration in `include/grid.h`.

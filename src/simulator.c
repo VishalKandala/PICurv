@@ -4,8 +4,7 @@
  *
  * This version focuses on establishing the core architecture for a particle-coupled
  * flow simulation. It initializes the grid, solver objects, and a DMSwarm of
- * Lagrangian particles. Hooks for the Immersed Boundary Method (IBM) are present
- * but are currently inactive to allow for iterative development.
+ * Lagrangian particles.
  *
  * ARCHITECTURE:
  * 1. A central `SimulationContext` (simCtx) holds all simulation-wide configuration.
@@ -78,16 +77,6 @@ int main(int argc, char **argv)
   LOG_ALLOW(GLOBAL,LOG_INFO," Setup Completed.\n");
   
   
-  /*
-    * --- IBM/FSI FEATURE HOOK (Currently Inactive) ---
-    * The logic for initializing immersed bodies would be enabled here.
-    * The `-immersed` command-line flag would control this block.
-    *
-  if (simCtx->immersed) {
-      ierr = InitializeImmersedBoundary(simCtx); CHKERRQ(ierr);
-  }
-  */
-
   // === IV. EXECUTE =========================================================
   // Display a summary banner and run the main time-stepping loop.
 
