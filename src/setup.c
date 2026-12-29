@@ -2074,12 +2074,12 @@ PetscErrorCode CreateAndInitializeAllVectors(SimCtx *simCtx)
             ierr = DMCreateGlobalVector(user->fda, &user->Ucont); CHKERRQ(ierr); ierr = VecSet(user->Ucont, 0.0); CHKERRQ(ierr);
             ierr = DMCreateGlobalVector(user->fda, &user->Ucat);  CHKERRQ(ierr); ierr = VecSet(user->Ucat, 0.0); CHKERRQ(ierr);
             ierr = DMCreateGlobalVector(user->da,  &user->P);     CHKERRQ(ierr); ierr = VecSet(user->P, 0.0); CHKERRQ(ierr);
-            ierr = DMCreateGlobalVector(user->da,  &user->Nvert); CHKERRQ(ierr); ierr = VecSet(user->Nvert, 0.0); CHKERRQ(ierr);
+            ierr = DMCreateGlobalVector(user->da,  &user->CellType); CHKERRQ(ierr); ierr = VecSet(user->CellType, 0.0); CHKERRQ(ierr);
 
             ierr = DMCreateLocalVector(user->fda, &user->lUcont); CHKERRQ(ierr); ierr = VecSet(user->lUcont, 0.0); CHKERRQ(ierr);
             ierr = DMCreateLocalVector(user->fda, &user->lUcat);  CHKERRQ(ierr); ierr = VecSet(user->lUcat, 0.0); CHKERRQ(ierr);
             ierr = DMCreateLocalVector(user->da,  &user->lP);     CHKERRQ(ierr); ierr = VecSet(user->lP, 0.0); CHKERRQ(ierr);
-            ierr = DMCreateLocalVector(user->da,  &user->lNvert); CHKERRQ(ierr); ierr = VecSet(user->lNvert, 0.0); CHKERRQ(ierr);
+            ierr = DMCreateLocalVector(user->da,  &user->lCellType); CHKERRQ(ierr); ierr = VecSet(user->lCellType, 0.0); CHKERRQ(ierr);
 
             // -- Group A2: Derived Flow Fields (Global and Local) ---
             ierr = VecDuplicate(user->P,&user->Diffusivity); CHKERRQ(ierr); ierr = VecSet(user->Diffusivity, 0.0); CHKERRQ(ierr);
@@ -3262,7 +3262,7 @@ PetscErrorCode Contra2Cart(UserCtx *user)
     Cmpnts       ***lcsi_arr, ***leta_arr, ***lzet_arr; // Local metric arrays
     Cmpnts       ***lucont_arr;                       // Local contravariant velocity array
     Cmpnts       ***gucat_arr;                        // Global Cartesian velocity array
-    PetscReal    ***lnvert_arr;                       // Local Nvert array
+    PetscReal    ***cell_type;                       // Local CellType array
     PetscReal    ***laj_arr;                          // Local Jacobian Determinant inverse array
 
     PetscFunctionBeginUser;
@@ -3273,8 +3273,8 @@ PetscErrorCode Contra2Cart(UserCtx *user)
     // All inputs (lUcont, lCsi, etc.) and outputs (Ucat) are on DMs from the UserCtx.
     // We get local info from fda, which governs the layout of most arrays here.
     info = user->info;
-    if (!user->lUcont || !user->lCsi || !user->lEta || !user->lZet || !user->lNvert || !user->Ucat) {
-        SETERRQ(PETSC_COMM_SELF, PETSC_ERR_ARG_WRONGSTATE, "Contra2Cart requires lUcont, lCsi/Eta/Zet, lNvert, and Ucat to be non-NULL.");
+    if (!user->lUcont || !user->lCsi || !user->lEta || !user->lZet || !user->lCellType || !user->Ucat) {
+        SETERRQ(PETSC_COMM_SELF, PETSC_ERR_ARG_WRONGSTATE, "Contra2Cart requires lUcont, lCsi/Eta/Zet, lCellType, and Ucat to be non-NULL.");
     }
 
 
@@ -3283,7 +3283,7 @@ PetscErrorCode Contra2Cart(UserCtx *user)
     ierr = DMDAVecGetArrayRead(user->fda, user->lCsi,   &lcsi_arr);   CHKERRQ(ierr);
     ierr = DMDAVecGetArrayRead(user->fda, user->lEta,   &leta_arr);   CHKERRQ(ierr);
     ierr = DMDAVecGetArrayRead(user->fda, user->lZet,   &lzet_arr);   CHKERRQ(ierr);
-    ierr = DMDAVecGetArrayRead(user->da,  user->lNvert, &lnvert_arr); CHKERRQ(ierr);
+    ierr = DMDAVecGetArrayRead(user->da,  user->lCellType, &cell_type); CHKERRQ(ierr);
     ierr = DMDAVecGetArrayRead(user->da,  user->lAj, &laj_arr); CHKERRQ(ierr);
 
     // --- 3. Get Write-Only Array Access to the Global Output Vector ---
@@ -3312,7 +3312,7 @@ PetscErrorCode Contra2Cart(UserCtx *user)
             for (PetscInt i_cell = i_start; i_cell < i_end; ++i_cell) {
 
                 // Check if the cell is a fluid cell (not solid/blanked)
-	      //    if (lnvert_arr[k_cell][j_cell][i_cell] > 0.1) continue; // Skip solid/blanked cells
+	      //    if (cell_type[k_cell][j_cell][i_cell] > 0.1) continue; // Skip solid/blanked cells
 
                 const Cmpnts centre = {0.5, 0.5, 0.5};
                 ierr = ContravariantToCartesianInCell(lucont_arr, lcsi_arr, leta_arr, lzet_arr, i_cell, j_cell, k_cell,
@@ -3326,7 +3326,7 @@ PetscErrorCode Contra2Cart(UserCtx *user)
     ierr = DMDAVecRestoreArrayRead(user->fda, user->lCsi,   &lcsi_arr);   CHKERRQ(ierr);
     ierr = DMDAVecRestoreArrayRead(user->fda, user->lEta,   &leta_arr);   CHKERRQ(ierr);
     ierr = DMDAVecRestoreArrayRead(user->fda, user->lZet,   &lzet_arr);   CHKERRQ(ierr);
-    ierr = DMDAVecRestoreArrayRead(user->da,  user->lNvert, &lnvert_arr); CHKERRQ(ierr);
+    ierr = DMDAVecRestoreArrayRead(user->da,  user->lCellType, &cell_type); CHKERRQ(ierr);
     ierr = DMDAVecRestoreArrayRead(user->da,  user->lAj, &laj_arr); CHKERRQ(ierr);
     ierr = DMDAVecRestoreArray(user->fda, user->Ucat, &gucat_arr); CHKERRQ(ierr);
 
@@ -3558,7 +3558,7 @@ PetscErrorCode ComputeDivergence(UserCtx *user )
   PetscInt	i, j, k;
 
   Vec		Div;
-  PetscReal	***div, ***aj, ***nvert;
+  PetscReal	***div, ***aj, ***cell_type;
   Cmpnts	***ucont;
   PetscReal	maxdiv;
 
@@ -3581,7 +3581,7 @@ PetscErrorCode ComputeDivergence(UserCtx *user )
   DMDAVecGetArray(da, user->lAj, &aj);
   VecDuplicate(user->P, &Div);
   DMDAVecGetArray(da, Div, &div);
-  DMDAVecGetArray(da, user->lNvert, &nvert);
+  DMDAVecGetArray(da, user->lCellType, &cell_type);
 
   for (k=lzs; k<lze; k++) {
     for (j=lys; j<lye; j++) {
@@ -3589,9 +3589,9 @@ PetscErrorCode ComputeDivergence(UserCtx *user )
 	maxdiv = fabs((ucont[k][j][i].x - ucont[k][j][i-1].x +
 		       ucont[k][j][i].y - ucont[k][j-1][i].y +
 		       ucont[k][j][i].z - ucont[k-1][j][i].z)*aj[k][j][i]);
-	if (nvert[k][j][i] + nvert[k+1][j][i] + nvert[k-1][j][i] +
-	    nvert[k][j+1][i] + nvert[k][j-1][i] +
-	    nvert[k][j][i+1] + nvert[k][j][i-1] > 0.1) maxdiv = 0.;
+	if (!CellIsFluid(cell_type[k][j][i]) || !CellIsFluid(cell_type[k+1][j][i]) || !CellIsFluid(cell_type[k-1][j][i]) ||
+	    !CellIsFluid(cell_type[k][j+1][i]) || !CellIsFluid(cell_type[k][j-1][i]) ||
+	    !CellIsFluid(cell_type[k][j][i+1]) || !CellIsFluid(cell_type[k][j][i-1])) maxdiv = 0.;
 	div[k][j][i] = maxdiv;
 
       }
@@ -3679,7 +3679,7 @@ PetscErrorCode ComputeDivergence(UserCtx *user )
   LOG_ALLOW(GLOBAL,LOG_INFO,"[Step %" PetscInt_FMT "] The Maximum Divergence(%e) is at location [%" PetscInt_FMT "][%" PetscInt_FMT "][%" PetscInt_FMT "]. \n", ti, maxdiv, max_location[0], max_location[1], max_location[2]);
 
   
- DMDAVecRestoreArray(da, user->lNvert, &nvert);
+ DMDAVecRestoreArray(da, user->lCellType, &cell_type);
  DMDAVecRestoreArray(fda, user->lUcont, &ucont);
  DMDAVecRestoreArray(da, user->lAj, &aj);
  VecDestroy(&Div);
@@ -3849,8 +3849,8 @@ PetscErrorCode DestroyUserVectors(UserCtx *user)
     if (user->lUcat) { ierr = VecDestroy(&user->lUcat); CHKERRQ(ierr); }
     if (user->P) { ierr = VecDestroy(&user->P); CHKERRQ(ierr); }
     if (user->lP) { ierr = VecDestroy(&user->lP); CHKERRQ(ierr); }
-    if (user->Nvert) { ierr = VecDestroy(&user->Nvert); CHKERRQ(ierr); }
-    if (user->lNvert) { ierr = VecDestroy(&user->lNvert); CHKERRQ(ierr); }
+    if (user->CellType) { ierr = VecDestroy(&user->CellType); CHKERRQ(ierr); }
+    if (user->lCellType) { ierr = VecDestroy(&user->lCellType); CHKERRQ(ierr); }
 
     // --- Group A2: Derived Flow Fields (Conditional) ---
     if(user->Diffusivity) {ierr = VecDestroy(&user->Diffusivity); CHKERRQ(ierr);}

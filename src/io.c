@@ -1314,6 +1314,40 @@ PetscErrorCode ReadFieldData(UserCtx *user,
 
 
 /**
+ * @brief Select the name a field's payload has in the checkpoint block directory being read.
+ *
+ * @details A renamed field keeps its earlier name as a catalog alias, and checkpoints written
+ *          under that name stay readable. The canonical name is returned when neither payload
+ *          exists, so that ReadFieldData() reports the missing file by its current name.
+ *
+ * @param[in]  simCtx     Simulation context whose `current_io_directory` is the block directory.
+ * @param[in]  descriptor Catalog entry of the field.
+ * @param[out] saved_name Canonical name or alias, owned by the catalog.
+ * @return PetscErrorCode 0 on success. Collective.
+ */
+static PetscErrorCode SelectCheckpointFieldName(SimCtx *simCtx, const FieldDescriptor *descriptor,
+                                                const char **saved_name)
+{
+    const char *names[] = {descriptor->canonical_name, descriptor->alias_1, descriptor->alias_2};
+
+    PetscFunctionBeginUser;
+    PROFILE_FUNCTION_BEGIN;
+    *saved_name = descriptor->canonical_name;
+    if (descriptor->alias_1) {
+        for (PetscInt n = 0; n < 3 && names[n]; ++n) {
+            char      path[PETSC_MAX_PATH_LEN];
+            PetscBool exists = PETSC_FALSE;
+
+            PetscCall(PetscSNPrintf(path, sizeof(path), "%s/%s.dat", simCtx->current_io_directory, names[n]));
+            PetscCall(VerifyPathExistence(path, PETSC_FALSE, PETSC_TRUE, "checkpoint field payload", &exists));
+            if (exists) { *saved_name = names[n]; break; }
+        }
+    }
+    PROFILE_FUNCTION_END;
+    PetscFunctionReturn(0);
+}
+
+/**
  * @brief Restore a latched driven-flow flux target from a checkpoint manifest.
  *
  * @details Only `initial_flux` needs this. Its target is derived from the field
@@ -1428,6 +1462,7 @@ PetscErrorCode ReadSimulationFields(UserCtx *user,PetscInt ti)
 
     for (PetscInt raw_id = 0; raw_id < FIELD_ID_COUNT; ++raw_id) {
         const FieldDescriptor *descriptor = NULL;
+        const char *saved_name = NULL;
         FieldView view;
 
         PetscCall(FieldGetDescriptor((FieldId)raw_id, &descriptor));
@@ -1449,7 +1484,8 @@ PetscErrorCode ReadSimulationFields(UserCtx *user,PetscInt ti)
         if ((descriptor->availability & FIELD_AVAILABILITY_INFLOW_FLUCTUATION) && !inflow_saved) continue;
         if (descriptor->availability & FIELD_AVAILABILITY_INFLOW_FLUCTUATION) simCtx->inflowFluctuationsRestored = PETSC_TRUE;
         PetscCall(FieldGetView(user, descriptor->id, &view));
-        PetscCall(ReadFieldData(user, descriptor->canonical_name, view.global_vec, "dat"));
+        PetscCall(SelectCheckpointFieldName(simCtx, descriptor, &saved_name));
+        PetscCall(ReadFieldData(user, saved_name, view.global_vec, "dat"));
         /* A dimensionalizing post-processor scales each field as it is loaded, so a field
            is scaled exactly once per load: one that this step skipped keeps its earlier,
            already scaled, value instead of being scaled again. */

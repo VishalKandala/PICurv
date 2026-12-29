@@ -166,7 +166,7 @@ PetscErrorCode SetupGridAndSolvers(SimCtx *simCtx);
  *
  * This function iterates through every UserCtx in the multigrid and multi-block
  * hierarchy. For each context, it creates the comprehensive set of global and
- * local PETSc Vecs required by the flow solver (e.g., Ucont, P, Nvert, metrics,
+ * local PETSc Vecs required by the flow solver (e.g., Ucont, P, CellType, metrics,
  * turbulence fields, etc.). Each vector is initialized to zero.
  *
  * @param simCtx The master SimCtx, containing the configured UserCtx hierarchy.
@@ -456,7 +456,7 @@ PetscErrorCode SetupDomainRankInfo(SimCtx *simCtx);
  * `user->lCsi`, etc.) to ensure stencils are valid across processor boundaries.
  *
  * @param[in,out] user      Pointer to the UserCtx structure. The function reads from
- *                          `user->lUcont`, `user->lCsi`, `user->lEta`, `user->lZet`, `user->lNvert`
+ *                          `user->lUcont`, `user->lCsi`, `user->lEta`, `user->lZet`, `user->lCellType`
  *                          and writes to the global `user->Ucat` vector.
  *
  * @return PetscErrorCode 0 on success.
@@ -465,7 +465,7 @@ PetscErrorCode SetupDomainRankInfo(SimCtx *simCtx);
  *  - This function should be called AFTER `user->lUcont` and all local metric vectors
  *    (`user->lCsi`, etc.) have been populated with up-to-date ghost values via `UpdateLocalGhosts`.
  *  - It only computes `Ucat` for interior cells (not on physical boundaries) and for
- *    cells not marked as solid/blanked by `user->lNvert`.
+ *    interior cells, whatever their `user->lCellType` type.
  *  - The function performs no communication, does not synchronize periodic duplicate
  *    planes, and does not refresh `user->lUcat`.
  *  - Before stencil consumption, the caller must synchronize periodic cell values with
@@ -707,7 +707,7 @@ PetscErrorCode LESConfigSetDefaults(LESConfig *config);
  *
  * This helper function systematically destroys the Vec objects stored in a UserCtx.
  * The vectors are organized into functional groups for clarity:
- *   - Primary flow fields (Ucont, Ucat, P, Nvert)
+ *   - Primary flow fields (Ucont, Ucat, P, CellType)
  *   - Solver work vectors (Phi)
  *   - Time-stepping vectors (Ucont_o, Ucont_rm1, etc.)
  *   - Grid metrics (cell-centered, face-centered, coordinates)

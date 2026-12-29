@@ -125,7 +125,7 @@ A future implementation starts from the charter on page 57, not from this histor
 
 Internal record; not published. On 2026-12-29 the unused remains of the legacy
 immersed-boundary, moving-body and moving-frame code were removed. Every switch was
-refused when set, so no run could depend on them. The `Nvert` mask and the branches that
+refused when set, so no run could depend on them. The cell-type field (`CellType`, then named `Nvert`) and the branches that
 honour it stay.
 
 | Removed | Where it lived | What it was |

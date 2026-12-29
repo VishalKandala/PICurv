@@ -1,0 +1,1 @@
+- EXPERIMENTAL: the cell mask is read through one enum, `CellType` (`CELL_FLUID`, `CELL_IMMERSED_BOUNDARY`, `CELL_SOLID`), and `CellIsFluid()`, `CellIsImmersedBoundary()` and `CellIsSolid()`, in place of separate threshold constants and comparisons. Results are unchanged.

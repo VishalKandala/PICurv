@@ -406,7 +406,7 @@ static PetscErrorCode ConfigureCandidateFixture(SimCtx *simCtx, UserCtx *user)
     simCtx->bulkVelocityCorrection = 0.0;
     if (!user->lNu_t) PetscCall(DMCreateLocalVector(user->da, &user->lNu_t));
     PetscCall(VecSet(user->P, 0.0)); PetscCall(UpdateLocalGhosts(user, FIELD_ID_P));
-    PetscCall(VecSet(user->lNvert, 0.0)); PetscCall(VecSet(user->Nvert, 0.0));
+    PetscCall(VecSet(user->lCellType, 0.0)); PetscCall(VecSet(user->CellType, 0.0));
     PetscFunctionReturn(0);
 }
 
@@ -1227,16 +1227,16 @@ static PetscErrorCode TraceStateAResidualStages(UserCtx *user, Vec Ubase, Vec Rh
     rhs2 = VecNorm2Array(ract, map->n);
     rhsinf = VecNormInfArray(ract, map->n);
     {
-        PetscReal ***nvert;
-        PetscCall(DMDAVecGetArrayRead(user->da, user->lNvert, &nvert));
+        PetscReal ***cell_type;
+        PetscCall(DMDAVecGetArrayRead(user->da, user->lCellType, &cell_type));
         for (PetscInt m = 0; m < map->n; m++) {
-            const PetscInt rows = MomCellActiveRows(nvert, map->ck[m], map->cj[m], map->ci[m],
+            const PetscInt rows = MomCellActiveRows(cell_type, map->ck[m], map->cj[m], map->ci[m],
                                                     user->info.mx, user->info.my, user->info.mz,
                                                     PETSC_FALSE, PETSC_FALSE, PETSC_FALSE, 0);
             if (rows & (1 << map->comp[m])) active_rows[map->comp[m]]++;
             else active_rows[3]++;
         }
-        PetscCall(DMDAVecRestoreArrayRead(user->da, user->lNvert, &nvert));
+        PetscCall(DMDAVecRestoreArrayRead(user->da, user->lCellType, &cell_type));
     }
     PetscCall(PetscPrintf(PETSC_COMM_WORLD,
         "  --- observable State A residual trace (mixed perturbation, amp=1e-6) ---\n"

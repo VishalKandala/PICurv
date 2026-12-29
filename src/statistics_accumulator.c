@@ -996,7 +996,7 @@ PetscErrorCode PicurvWindowValidFractionRange(UserCtx *user, const PicurvWindowD
                                               PetscReal *minimum, PetscReal *maximum)
 {
     SpatialTargetPlan plan;
-    PetscReal ***nvert = NULL;
+    PetscReal ***cell_type = NULL;
     PetscReal ***count_arr = NULL;
     PetscReal local_min = PETSC_MAX_REAL;
     PetscReal local_max = 0.0;
@@ -1013,7 +1013,7 @@ PetscErrorCode PicurvWindowValidFractionRange(UserCtx *user, const PicurvWindowD
 
     PetscCall(SpatialTargetPlanCreate(user, (FieldId)definition->fields[0].field_id,
                                       PICURV_STATISTICS_MASK_FLUID, &plan));
-    PetscCall(DMDAVecGetArrayRead(user->da, user->Nvert, &nvert));
+    PetscCall(DMDAVecGetArrayRead(user->da, user->CellType, &cell_type));
     PetscCall(DMDAVecGetArrayRead(user->da, storage->count, &count_arr));
     for (PetscInt k = plan.start[2]; k < plan.end[2]; ++k) {
         for (PetscInt j = plan.start[1]; j < plan.end[1]; ++j) {
@@ -1029,7 +1029,7 @@ PetscErrorCode PicurvWindowValidFractionRange(UserCtx *user, const PicurvWindowD
         }
     }
     PetscCall(DMDAVecRestoreArrayRead(user->da, storage->count, &count_arr));
-    PetscCall(DMDAVecRestoreArrayRead(user->da, user->Nvert, &nvert));
+    PetscCall(DMDAVecRestoreArrayRead(user->da, user->CellType, &cell_type));
 
     /* A rank owning no targeted point must not drag the minimum down, so its
      * sentinel is neutral under the reduction rather than zero. */
@@ -1049,7 +1049,7 @@ PetscErrorCode PicurvWindowAccumulate(UserCtx *user, const PicurvWindowDefinitio
                                       PicurvWindowStorage *storage, PetscReal weight)
 {
     SpatialTargetPlan plan;
-    PetscReal ***nvert = NULL, ***particles = NULL;
+    PetscReal ***cell_type = NULL, ***particles = NULL;
     /* Occupancy of each sample set, indexed by SampleSet. */
     PetscReal ***count_arr[2] = {NULL, NULL}, ***weight_arr[2] = {NULL, NULL}, ***weight_sq_arr[2] = {NULL, NULL};
     const PetscBool occupied_set = (PetscBool)(storage != NULL && storage->occupied_count != NULL);
@@ -1067,7 +1067,7 @@ PetscErrorCode PicurvWindowAccumulate(UserCtx *user, const PicurvWindowDefinitio
     PetscCall(SpatialTargetPlanCreate(user, (FieldId)definition->fields[0].field_id,
                                       PICURV_STATISTICS_MASK_FLUID, &plan));
 
-    PetscCall(DMDAVecGetArrayRead(user->da, user->Nvert, &nvert));
+    PetscCall(DMDAVecGetArrayRead(user->da, user->CellType, &cell_type));
     for (PetscInt set = 0; set < (occupied_set ? 2 : 1); ++set) {
         Vec count = NULL, sum = NULL, sum_sq = NULL;
 
@@ -1086,7 +1086,7 @@ PetscErrorCode PicurvWindowAccumulate(UserCtx *user, const PicurvWindowDefinitio
     for (PetscInt k = plan.start[2]; k < plan.end[2]; ++k) {
         for (PetscInt j = plan.start[1]; j < plan.end[1]; ++j) {
             for (PetscInt i = plan.start[0]; i < plan.end[0]; ++i) {
-                if (!SpatialTargetPlanMaskAllows(&plan, nvert[k][j][i])) continue;
+                if (!SpatialTargetPlanMaskAllows(&plan, cell_type[k][j][i])) continue;
                 for (PetscInt set = 0; set < (occupied_set ? 2 : 1); ++set) {
                     if (set == SAMPLE_SET_OCCUPIED && particles[k][j][i] <= 0.0) continue;
                     count_arr[set][k][j][i]     += 1.0;
@@ -1130,7 +1130,7 @@ PetscErrorCode PicurvWindowAccumulate(UserCtx *user, const PicurvWindowDefinitio
         for (PetscInt k = plan.start[2]; k < plan.end[2]; ++k) {
             for (PetscInt j = plan.start[1]; j < plan.end[1]; ++j) {
                 for (PetscInt i = plan.start[0]; i < plan.end[0]; ++i) {
-                    if (!SpatialTargetPlanMaskAllows(&plan, nvert[k][j][i])) continue;
+                    if (!SpatialTargetPlanMaskAllows(&plan, cell_type[k][j][i])) continue;
                     if (set == SAMPLE_SET_OCCUPIED && particles[k][j][i] <= 0.0) continue;
                     for (PetscInt c = 0; c < components; ++c) {
                         /* A scalar member contributes its single value against every
@@ -1194,7 +1194,7 @@ PetscErrorCode PicurvWindowAccumulate(UserCtx *user, const PicurvWindowDefinitio
                     PetscReal prior_weight_sq = 0.0;
                     PetscReal prior_count = 0.0;
 
-                    if (!SpatialTargetPlanMaskAllows(&plan, nvert[k][j][i])) continue;
+                    if (!SpatialTargetPlanMaskAllows(&plan, cell_type[k][j][i])) continue;
                     if (occupied && particles[k][j][i] > 0.0) {
                         for (PetscInt c = 0; c < dof; ++c) {
                             PicurvMomentState moment;
@@ -1262,7 +1262,7 @@ PetscErrorCode PicurvWindowAccumulate(UserCtx *user, const PicurvWindowDefinitio
         PetscCall(DMDAVecRestoreArray(user->da, sum, &weight_arr[set]));
         PetscCall(DMDAVecRestoreArray(user->da, count, &count_arr[set]));
     }
-    PetscCall(DMDAVecRestoreArrayRead(user->da, user->Nvert, &nvert));
+    PetscCall(DMDAVecRestoreArrayRead(user->da, user->CellType, &cell_type));
     PROFILE_FUNCTION_END;
     PetscFunctionReturn(0);
 }

@@ -209,16 +209,16 @@ static PetscErrorCode TestDimensionalizeFieldUsesCatalogDimensions(void)
     PetscCall(VecSet(user->Ucat, 1.0));
     PetscCall(VecSet(user->Ucont, 1.0));
     PetscCall(VecSet(user->Phi, 1.0));
-    PetscCall(VecSet(user->Nvert, 1.0));
+    PetscCall(VecSet(user->CellType, 1.0));
 
     PetscCall(DimensionalizeField(user, "Ucat"));
     PetscCall(DimensionalizeField(user, "Ucont"));
     PetscCall(DimensionalizeField(user, "Phi"));
-    PetscCall(DimensionalizeField(user, "Nvert"));
+    PetscCall(DimensionalizeField(user, "CellType"));
     PetscCall(PicurvAssertVecConstant(user->Ucat, 3.0, 1.0e-12, "velocity scales by U"));
     PetscCall(PicurvAssertVecConstant(user->Ucont, 12.0, 1.0e-12, "a face flux scales by U L^2"));
     PetscCall(PicurvAssertVecConstant(user->Phi, 45.0, 1.0e-12, "the pressure correction is a pressure"));
-    PetscCall(PicurvAssertVecConstant(user->Nvert, 1.0, 1.0e-12, "the solid marker is dimensionless"));
+    PetscCall(PicurvAssertVecConstant(user->CellType, 1.0, 1.0e-12, "the solid marker is dimensionless"));
 
     PetscCall(PetscPushErrorHandler(PetscIgnoreErrorHandler, NULL));
     refused = DimensionalizeField(user, "NotAField");
@@ -354,9 +354,9 @@ static PetscErrorCode TestComputeQCriterionZeroFlow(void)
     PetscCall(VecSet(user->Ucat, 0.0));
     PetscCall(DMGlobalToLocalBegin(user->fda, user->Ucat, INSERT_VALUES, user->lUcat));
     PetscCall(DMGlobalToLocalEnd(user->fda, user->Ucat, INSERT_VALUES, user->lUcat));
-    PetscCall(VecSet(user->Nvert, 0.0));
-    PetscCall(DMGlobalToLocalBegin(user->da, user->Nvert, INSERT_VALUES, user->lNvert));
-    PetscCall(DMGlobalToLocalEnd(user->da, user->Nvert, INSERT_VALUES, user->lNvert));
+    PetscCall(VecSet(user->CellType, 0.0));
+    PetscCall(DMGlobalToLocalBegin(user->da, user->CellType, INSERT_VALUES, user->lCellType));
+    PetscCall(DMGlobalToLocalEnd(user->da, user->CellType, INSERT_VALUES, user->lCellType));
 
     PetscCall(ComputeQCriterion(user));
     PetscCall(PicurvAssertVecConstant(user->Qcrit, 0.0, 1.0e-12, "ComputeQCriterion should be zero for uniform flow"));

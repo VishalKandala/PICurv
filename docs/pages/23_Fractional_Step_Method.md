@@ -45,7 +45,7 @@ In curvilinear form, gradient components use metric terms (`ICsi/IEta/IZet`, etc
 
 Key implementation details:
 
-- one-sided derivative stencils are used when centered stencils touch solids (`Nvert` checks),
+- one-sided derivative stencils are used when centered stencils touch a cell that is not fluid (`CellType` checks),
 - periodic edges are corrected in dedicated boundary loops,
 - driven-periodic channel cases call the flux-profile corrector in projection path.
 

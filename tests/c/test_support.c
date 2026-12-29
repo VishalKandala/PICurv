@@ -471,8 +471,8 @@ PetscErrorCode PicurvCreateMinimalContextsWithPeriodicity(SimCtx **simCtx_out,
     PetscCall(CreateZeroedLocalVector(user->da, &user->lP));
     PetscCall(CreateZeroedGlobalVector(user->da, &user->Phi));
     PetscCall(CreateZeroedLocalVector(user->da, &user->lPhi));
-    PetscCall(CreateZeroedGlobalVector(user->da, &user->Nvert));
-    PetscCall(CreateZeroedLocalVector(user->da, &user->lNvert));
+    PetscCall(CreateZeroedGlobalVector(user->da, &user->CellType));
+    PetscCall(CreateZeroedLocalVector(user->da, &user->lCellType));
     PetscCall(CreateZeroedGlobalVector(user->da, &user->ParticleCount));
     PetscCall(CreateZeroedLocalVector(user->da, &user->lParticleCount));
     PetscCall(CreateZeroedGlobalVector(user->da, &user->Psi));
@@ -707,8 +707,8 @@ PetscErrorCode PicurvPopulateIdentityMetrics(UserCtx *user)
     PetscCall(DMGlobalToLocalEnd(user->fda, user->KEta, INSERT_VALUES, user->lKEta));
     PetscCall(DMGlobalToLocalBegin(user->fda, user->KZet, INSERT_VALUES, user->lKZet));
     PetscCall(DMGlobalToLocalEnd(user->fda, user->KZet, INSERT_VALUES, user->lKZet));
-    PetscCall(DMGlobalToLocalBegin(user->da, user->Nvert, INSERT_VALUES, user->lNvert));
-    PetscCall(DMGlobalToLocalEnd(user->da, user->Nvert, INSERT_VALUES, user->lNvert));
+    PetscCall(DMGlobalToLocalBegin(user->da, user->CellType, INSERT_VALUES, user->lCellType));
+    PetscCall(DMGlobalToLocalEnd(user->da, user->CellType, INSERT_VALUES, user->lCellType));
     PetscCall(DMGlobalToLocalBegin(user->da, user->Aj, INSERT_VALUES, user->lAj));
     PetscCall(DMGlobalToLocalEnd(user->da, user->Aj, INSERT_VALUES, user->lAj));
     PetscCall(DMGlobalToLocalBegin(user->da, user->IAj, INSERT_VALUES, user->lIAj));
@@ -938,8 +938,8 @@ PetscErrorCode PicurvDestroyMinimalContexts(SimCtx **simCtx_ptr, UserCtx **user_
         PetscCall(DestroyVecIfSet(&user->lP));
         PetscCall(DestroyVecIfSet(&user->Phi));
         PetscCall(DestroyVecIfSet(&user->lPhi));
-        PetscCall(DestroyVecIfSet(&user->Nvert));
-        PetscCall(DestroyVecIfSet(&user->lNvert));
+        PetscCall(DestroyVecIfSet(&user->CellType));
+        PetscCall(DestroyVecIfSet(&user->lCellType));
         PetscCall(DestroyVecIfSet(&user->ParticleCount));
         PetscCall(DestroyVecIfSet(&user->lParticleCount));
         PetscCall(DestroyVecIfSet(&user->Psi));

@@ -1,0 +1,1 @@
+- EXPERIMENTAL: the cell mask field `Nvert` is named `CellType`, and checkpoints store it as `CellType.dat`. Checkpoints that hold `Nvert.dat` still restart and post-process, except for statistics windows that accumulated `Nvert`; `monitor.yml` must name `CellType`. Builds before this commit cannot read the new checkpoints.

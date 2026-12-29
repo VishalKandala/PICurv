@@ -96,14 +96,14 @@ statistics pipeline. See
 **Status: planned, not implemented.** The legacy CURVIB code this solver descends from
 imposed immersed bodies on the curvilinear grid, moved them, and coupled their motion to
 the flow. No option, case key, type or call of that method is in this tree. What an
-implementation can build on is the cell mask `Nvert`: the momentum residual, the
+implementation can build on is the cell-type field `CellType`: the momentum residual, the
 pressure-Poisson operator, right-hand side, projection and multigrid transfers, the
 boundary handlers, the LES closure and the statistics exclude or go one-sided next to a
 cell it marks. Nothing sets it to anything but fluid, so those branches are not taken in
 any run, and the coarse multigrid levels receive no mask.
 
 **What must exist before a selector is added.** Loading a body surface and
-classifying cells against it into `Nvert`; the interpolation that sets velocity at the
+classifying cells against it into `CellType`; the interpolation that sets velocity at the
 immersed-boundary nodes each stage, in every momentum solver that claims support;
 the mask on the coarse multigrid levels; an end-to-end check that the projection conserves
 mass around a real body;

@@ -129,7 +129,7 @@ output_root = pathlib.Path(sys.argv[1])
 first_step = int(sys.argv[2])
 last_step = int(sys.argv[3])
 index_bytes = int(sys.argv[4])  # the PetscInt width of the build under test
-fields = ("Ucat", "Ucont", "Ucont_rm1", "P", "Nvert")
+fields = ("Ucat", "Ucont", "Ucont_rm1", "P", "CellType")
 
 for step in range(first_step, last_step + 1):
     bundle = output_root / "checkpoints" / f"step_{step:012d}"
@@ -2853,7 +2853,7 @@ run_single_rank_signal_smoke() {
 # Ucat and Ucont, which a same-rank restart does too. That recomputation is not a
 # decomposition effect, so it is held constant rather than asserted away:
 #
-#   1. Payloads that are pure load-and-store (P, Nvert, Ucont_rm1) must come back
+#   1. Payloads that are pure load-and-store (P, CellType, Ucont_rm1) must come back
 #      byte identical to the multi-rank base bundle after a single-rank restart.
 #      This is the direct natural-ordering round-trip proof.
 #   2. Restarting the one identical base bundle at two different rank counts must
@@ -2908,7 +2908,7 @@ run_rank_change_restart_smoke() {
   require_dir "${restart_one_run}/${step_dir}" "rank-change single-rank branch_start bundle"
 
   # (1) Load-and-store payloads must survive the decomposition change untouched.
-  for payload in P.dat Nvert.dat Ucont_rm1.dat; do
+  for payload in P.dat CellType.dat Ucont_rm1.dat; do
     require_files_identical \
       "${base_run}/${block_dir}/${payload}" \
       "${restart_one_run}/${block_dir}/${payload}" \

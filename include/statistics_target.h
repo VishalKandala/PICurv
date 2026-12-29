@@ -25,9 +25,6 @@
 #include "variables.h"
 #include "field_catalog.h"
 
-/** @brief Threshold below which a cell counts as fluid for the default mask. */
-#define PICURV_STATISTICS_FLUID_THRESHOLD 0.1
-
 /** @brief Spatial mapping kind. Only the pointwise identity is implemented. */
 typedef enum {
     PICURV_TARGET_POINTWISE = 0
@@ -113,15 +110,15 @@ PetscErrorCode SpatialTargetPlanGlobalPointCount(const SpatialTargetPlan *plan, 
 /**
  * @brief Reports whether a point passes the plan's mask.
  *
- * Because `Nvert` changes when immersed bodies move, the mask is treated as
+ * Because `CellType` changes when immersed bodies move, the mask is treated as
  * potentially moving: callers accumulate a per-point valid count and weight
  * rather than assuming a point contributes to every accepted state.
  *
  * @param[in] plan        Resolved plan.
- * @param[in] nvert_value Node-blanking value at the point.
+ * @param[in] cell_type Cell type stored at the point.
  * @return `PETSC_TRUE` when the point is eligible.
  */
-PetscBool SpatialTargetPlanMaskAllows(const SpatialTargetPlan *plan, PetscReal nvert_value);
+PetscBool SpatialTargetPlanMaskAllows(const SpatialTargetPlan *plan, PetscReal cell_type);
 
 /** @brief Largest reduction buffer a directional average will allocate, in entries. */
 #define PICURV_SPATIAL_AVERAGE_MAX_BUFFER 4000000
@@ -152,7 +149,7 @@ PetscBool SpatialTargetPlanMaskAllows(const SpatialTargetPlan *plan, PetscReal n
  * solver's boundary, dummy, and duplicate-periodic indices, so no physical point is
  * counted twice.
  *
- * @param[in]  user        Block context supplying the DMDA and the solid mask.
+ * @param[in]  user        Block context supplying the DMDA and the cell types.
  * @param[in]  plan        Resolved iteration domain, from `SpatialTargetPlanCreate()`.
  * @param[in]  numerator   Field to average in the numerator, ghosted local or global, on
  *                         any DMDA sharing the block's layout. Its components are averaged

@@ -95,7 +95,7 @@ fixed point of the boundary map, and re-applying it reveals the offset.
 **Measured behavior.**
 
 - The perturbation is confined to the outlet plane. The interior is untouched.
-- `P`, `Nvert`, and `Ucont_rm1` are bit-exact across the restart.
+- `P`, `CellType`, and `Ucont_rm1` are bit-exact across the restart.
 - One step later it is domain-wide, which is expected: the elliptic pressure solve
   couples any boundary perturbation everywhere in a single step.
 - It then decays monotonically and does not amplify. On 24x24x48 with a restart at

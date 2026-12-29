@@ -512,7 +512,7 @@ PetscErrorCode ComputeQCriterion(UserCtx* user)
     PetscErrorCode ierr;
     DMDALocalInfo  info;
     const Cmpnts   ***lucat, ***lcsi, ***leta, ***lzet;
-    const PetscReal***laj, ***lnvert;
+    const PetscReal***laj, ***cell_type;
     PetscReal      ***gq;
 
     PetscFunctionBeginUser;
@@ -525,7 +525,7 @@ PetscErrorCode ComputeQCriterion(UserCtx* user)
     ierr = UpdateLocalGhosts(user, FIELD_ID_ETA);   CHKERRQ(ierr);
     ierr = UpdateLocalGhosts(user, FIELD_ID_ZET);   CHKERRQ(ierr);
     ierr = UpdateLocalGhosts(user, FIELD_ID_AJ);    CHKERRQ(ierr);
-    ierr = UpdateLocalGhosts(user, FIELD_ID_NVERT); CHKERRQ(ierr);
+    ierr = UpdateLocalGhosts(user, FIELD_ID_CELL_TYPE); CHKERRQ(ierr);
 
     // --- 2. Get DMDA info and array pointers ---
     info = user->info;
@@ -535,7 +535,7 @@ PetscErrorCode ComputeQCriterion(UserCtx* user)
     ierr = DMDAVecGetArrayRead(user->fda, user->lEta,   (void*)&leta);    CHKERRQ(ierr);
     ierr = DMDAVecGetArrayRead(user->fda, user->lZet,   (void*)&lzet);    CHKERRQ(ierr);
     ierr = DMDAVecGetArrayRead(user->da,  user->lAj,    (void*)&laj);     CHKERRQ(ierr);
-    ierr = DMDAVecGetArrayRead(user->da,  user->lNvert, (void*)&lnvert);  CHKERRQ(ierr);
+    ierr = DMDAVecGetArrayRead(user->da,  user->lCellType, (void*)&cell_type);  CHKERRQ(ierr);
     ierr = DMDAVecGetArray(user->da,  user->Qcrit, (void*)&gq);       CHKERRQ(ierr);
 
     // --- 3. Define Loop Bounds for INTERIOR Cells ---
@@ -609,7 +609,7 @@ PetscErrorCode ComputeQCriterion(UserCtx* user)
                 
                 gq[k][j][i] = 0.5 * (w_norm_sq - s_norm_sq);
 
-                if (lnvert[k][j][i] > 0.1) {
+                if (!CellIsFluid(cell_type[k][j][i])) {
                     gq[k][j][i] = 0.0;
                 }
             }
@@ -622,7 +622,7 @@ PetscErrorCode ComputeQCriterion(UserCtx* user)
     ierr = DMDAVecRestoreArrayRead(user->fda, user->lEta,   (void*)&leta);    CHKERRQ(ierr);
     ierr = DMDAVecRestoreArrayRead(user->fda, user->lZet,   (void*)&lzet);    CHKERRQ(ierr);
     ierr = DMDAVecRestoreArrayRead(user->da,  user->lAj,    (void*)&laj);     CHKERRQ(ierr);
-    ierr = DMDAVecRestoreArrayRead(user->da,  user->lNvert, (void*)&lnvert);  CHKERRQ(ierr);
+    ierr = DMDAVecRestoreArrayRead(user->da,  user->lCellType, (void*)&cell_type);  CHKERRQ(ierr);
     ierr = DMDAVecRestoreArray(user->da,  user->Qcrit, (void*)&gq);       CHKERRQ(ierr);
 
     /* With dimensionalize on, Ucat already carries U_ref but the metrics are still

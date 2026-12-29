@@ -28,7 +28,9 @@ of the solver's state, not the state itself.
 **`Csi` / `Eta` / `Zet`** — face area vectors for the three computational directions
 \f$\xi, \eta, \zeta\f$.
 
-**`Nvert`** — per-cell classification marking blanked or boundary-adjacent cells.
+**`CellType`** — how the solver treats each cell: 0 fluid, 1 next to an immersed body (the
+velocity is set from the wall), 2 centre inside a body (not solved). Checkpoints that store
+it under the name `Nvert` are read as well.
 
 **Shifted index architecture** — cell-centred data for geometric cell `i` is stored at
 array index `i+1`. This is deliberate: it makes boundary handling symmetric. See

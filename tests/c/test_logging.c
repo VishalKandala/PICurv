@@ -511,6 +511,17 @@ static PetscErrorCode TestStringConversionHelpers(void)
     PetscFunctionBeginUser;
     PetscCall(PicurvAssertBool(strcmp(BCFaceToString(BC_FACE_NEG_X), "-Xi (I-Min)") == 0,
                                "BCFaceToString should report the negative-x face"));
+    PetscCall(PicurvAssertBool((PetscBool)(strcmp(CellTypeToString(CELL_FLUID), "FLUID") == 0 &&
+                                           strcmp(CellTypeToString(CELL_IMMERSED_BOUNDARY), "IMMERSED_BOUNDARY") == 0 &&
+                                           strcmp(CellTypeToString(CELL_SOLID), "SOLID") == 0),
+                               "CellTypeToString should name every cell type"));
+    for (PetscInt type = CELL_FLUID; type <= CELL_SOLID; ++type) {
+        const PetscReal stored = (PetscReal)type;
+        PetscCall(PicurvAssertBool((PetscBool)(CellIsFluid(stored) == (PetscBool)(type == CELL_FLUID) &&
+                                               CellIsImmersedBoundary(stored) == (PetscBool)(type == CELL_IMMERSED_BOUNDARY) &&
+                                               CellIsSolid(stored) == (PetscBool)(type == CELL_SOLID)),
+                                   "each stored cell type must match its own test only"));
+    }
     PetscCall(PicurvAssertBool(strcmp(ParticleInitializationToString(PARTICLE_INIT_VOLUME), "Volume") == 0,
                                "ParticleInitializationToString should report the volume mode"));
     PetscCall(PicurvAssertBool(strcmp(LESModelToString(CONSTANT_SMAGORINSKY), "Constant Smagorinsky") == 0,
@@ -1050,7 +1061,7 @@ static PetscErrorCode TestStatisticsConsoleSnapshotLogging(void)
 
     PetscFunctionBeginUser;
     PetscCall(PicurvCreateMinimalContexts(&simCtx, &user, 4, 4, 4));
-    PetscCall(VecSet(user->Nvert, 0.0));
+    PetscCall(VecSet(user->CellType, 0.0));
     PetscCall(PicurvWindowInit(&window, &definition));
     PetscCall(PicurvWindowStorageCreate(user, &definition, &storage));
 
@@ -1170,7 +1181,7 @@ static PetscErrorCode TestConsoleCadenceDoesNotChangeAccumulation(void)
     PetscFunctionBeginUser;
     definition.fields[0].want_second = PETSC_TRUE;
     PetscCall(PicurvCreateMinimalContexts(&simCtx, &user, 4, 4, 4));
-    PetscCall(VecSet(user->Nvert, 0.0));
+    PetscCall(VecSet(user->CellType, 0.0));
     PetscCall(PicurvWindowStorageCreate(user, &definition, &reported_storage));
     PetscCall(PicurvWindowStorageCreate(user, &definition, &silent_storage));
 
@@ -1545,7 +1556,7 @@ static PetscErrorCode TestSolutionConvergenceSteadyLogging(void)
     char row2[4096];
     char mode[128];
     Cmpnts ***ucat = NULL;
-    PetscReal ***nvert = NULL;
+    PetscReal ***cell_type = NULL;
     PetscReal mean_speed = NAN;
     PetscReal mean_speed_ref = NAN;
     PetscReal mean_speed_abs = NAN;
@@ -1565,9 +1576,9 @@ static PetscErrorCode TestSolutionConvergenceSteadyLogging(void)
     simCtx->ti = 0.1;
     PetscCall(SetUniformVelocityField(user, user->Ucat, 1.0, 0.0, 0.0));
     PetscCall(SetUniformScalarField(user, user->P, 11.0));
-    PetscCall(DMDAVecGetArray(user->da, user->Nvert, &nvert));
-    nvert[1][1][1] = 1.0;
-    PetscCall(DMDAVecRestoreArray(user->da, user->Nvert, &nvert));
+    PetscCall(DMDAVecGetArray(user->da, user->CellType, &cell_type));
+    cell_type[1][1][1] = 1.0;
+    PetscCall(DMDAVecRestoreArray(user->da, user->CellType, &cell_type));
     PetscCall(DMDAVecGetArray(user->fda, user->Ucat, &ucat));
     ucat[1][1][1].x = 999.0;
     PetscCall(DMDAVecRestoreArray(user->fda, user->Ucat, &ucat));

@@ -179,10 +179,10 @@ PetscErrorCode SpatialTargetPlanGlobalPointCount(const SpatialTargetPlan *plan, 
  * @brief Implementation of \ref SpatialTargetPlanMaskAllows().
  * @see SpatialTargetPlanMaskAllows()
  */
-PetscBool SpatialTargetPlanMaskAllows(const SpatialTargetPlan *plan, PetscReal nvert_value)
+PetscBool SpatialTargetPlanMaskAllows(const SpatialTargetPlan *plan, PetscReal cell_type)
 {
     if (plan == NULL) return PETSC_FALSE;
-    return (PetscBool)(nvert_value < PICURV_STATISTICS_FLUID_THRESHOLD);
+    return CellIsFluid(cell_type);
 }
 
 /**
@@ -215,7 +215,7 @@ PetscErrorCode PicurvSpatialRatioAverage(UserCtx *user, const SpatialTargetPlan 
     PetscInt       buffer_size = 1;
     PetscInt       averaged_count = 0;
     PetscInt       dof = 1;
-    PetscReal   ***den = NULL, ***inc = NULL, ***nvert = NULL;
+    PetscReal   ***den = NULL, ***inc = NULL, ***cell_type = NULL;
     PetscScalar ****num = NULL, ****out = NULL;
     PetscReal     *num_sum = NULL, *den_sum = NULL;
 
@@ -249,7 +249,7 @@ PetscErrorCode PicurvSpatialRatioAverage(UserCtx *user, const SpatialTargetPlan 
     if (denominator) PetscCall(DMDAVecGetArrayRead(da, denominator, &den));
     if (inclusion) PetscCall(DMDAVecGetArrayRead(da, inclusion, &inc));
     if (ratio) PetscCall(DMDAVecGetArrayDOF(numerator_dm, ratio, &out));
-    PetscCall(DMDAVecGetArrayRead(da, user->lNvert, &nvert));
+    PetscCall(DMDAVecGetArrayRead(da, user->lCellType, &cell_type));
 
     if (averaged_count == 0) {
         /* Pointwise: the empty averaging set, which is a legitimate request rather
@@ -261,7 +261,7 @@ PetscErrorCode PicurvSpatialRatioAverage(UserCtx *user, const SpatialTargetPlan 
         for (PetscInt j = plan->start[1]; j < plan->end[1]; j++)
         for (PetscInt i = plan->start[0]; i < plan->end[0]; i++) {
             const PetscReal divisor = denominator ? den[k][j][i] : 1.0;
-            const PetscBool admitted = (PetscBool)(SpatialTargetPlanMaskAllows(plan, nvert[k][j][i]) &&
+            const PetscBool admitted = (PetscBool)(SpatialTargetPlanMaskAllows(plan, cell_type[k][j][i]) &&
                                                    !(inc && inc[k][j][i] <= 0.0));
 
             for (PetscInt c = 0; c < dof; c++) {
@@ -283,7 +283,7 @@ PetscErrorCode PicurvSpatialRatioAverage(UserCtx *user, const SpatialTargetPlan 
         for (PetscInt i = plan->start[0]; i < plan->end[0]; i++) {
             PetscInt slot;
 
-            if (!SpatialTargetPlanMaskAllows(plan, nvert[k][j][i])) continue;
+            if (!SpatialTargetPlanMaskAllows(plan, cell_type[k][j][i])) continue;
             /* A point the caller marks unmeasured holds a zero that means absence, not
              * a measurement; counting it would scale the answer toward zero. */
             if (inc && inc[k][j][i] <= 0.0) continue;
@@ -322,7 +322,7 @@ PetscErrorCode PicurvSpatialRatioAverage(UserCtx *user, const SpatialTargetPlan 
     if (denominator) PetscCall(DMDAVecRestoreArrayRead(da, denominator, &den));
     if (inclusion) PetscCall(DMDAVecRestoreArrayRead(da, inclusion, &inc));
     if (ratio) PetscCall(DMDAVecRestoreArrayDOF(numerator_dm, ratio, &out));
-    PetscCall(DMDAVecRestoreArrayRead(da, user->lNvert, &nvert));
+    PetscCall(DMDAVecRestoreArrayRead(da, user->lCellType, &cell_type));
 
     PROFILE_FUNCTION_END;
     PetscFunctionReturn(0);

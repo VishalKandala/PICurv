@@ -139,7 +139,7 @@ PetscErrorCode CalculateOutletProperties(UserCtx *user);
  *
  * This function computes two key properties of a boundary face in the computational domain:
  * 1. **Geometric Center**: The average (x,y,z) position of all physical nodes on the face
- * 2. **Total Area**: The sum of face area vector magnitudes from all non-solid cells adjacent to the face
+ * 2. **Total Area**: The sum of face area vector magnitudes from all fluid cells adjacent to the face
  *
  * @section architecture Indexing Architecture
  * 
@@ -156,11 +156,11 @@ PetscErrorCode CalculateOutletProperties(UserCtx *user);
  * - For mz=98: Physical faces [0-96], Dummy at [97]
  * - Face at index k bounds cells k-1 and k
  * 
- * **Cell-Centered Fields (nvert):**
- * - Shifted indexing: Physical cell c stored at nvert[c+1]
- * - For mx=26 (25 cells): Cell 0→nvert[1], Cell 23→nvert[24]
- * - For mz=98 (96 cells): Cell 0→nvert[1], Cell 95→nvert[96]
- * - nvert[0] and nvert[mx-1] are ghost values
+ * **Cell-Centered Fields (cell_type):**
+ * - Shifted indexing: Physical cell c stored at cell_type[c+1]
+ * - For mx=26 (25 cells): Cell 0→cell_type[1], Cell 23→cell_type[24]
+ * - For mz=98 (96 cells): Cell 0→cell_type[1], Cell 95→cell_type[96]
+ * - cell_type[0] and cell_type[mx-1] are ghost values
  *
  * @section face_geometry Face-to-Index Mapping
  * 
@@ -168,12 +168,12 @@ PetscErrorCode CalculateOutletProperties(UserCtx *user);
  * 
  * | Face ID       | Node Index | Face Metric      | Adjacent Cell (shifted) | Physical Extent |
  * |---------------|------------|------------------|-------------------------|-----------------|
- * | BC_FACE_NEG_X | i=0        | csi[k][j][0]     | nvert[k][j][1] (Cell 0) | j∈[0,24], k∈[0,96] |
- * | BC_FACE_POS_X | i=24       | csi[k][j][24]    | nvert[k][j][24] (Cell 23)| j∈[0,24], k∈[0,96] |
- * | BC_FACE_NEG_Y | j=0        | eta[k][0][i]     | nvert[k][1][i] (Cell 0) | i∈[0,24], k∈[0,96] |
- * | BC_FACE_POS_Y | j=24       | eta[k][24][i]    | nvert[k][24][i] (Cell 23)| i∈[0,24], k∈[0,96] |
- * | BC_FACE_NEG_Z | k=0        | zet[0][j][i]     | nvert[1][j][i] (Cell 0) | i∈[0,24], j∈[0,24] |
- * | BC_FACE_POS_Z | k=96       | zet[96][j][i]    | nvert[96][j][i] (Cell 95)| i∈[0,24], j∈[0,24] |
+ * | BC_FACE_NEG_X | i=0        | csi[k][j][0]     | cell_type[k][j][1] (Cell 0) | j∈[0,24], k∈[0,96] |
+ * | BC_FACE_POS_X | i=24       | csi[k][j][24]    | cell_type[k][j][24] (Cell 23)| j∈[0,24], k∈[0,96] |
+ * | BC_FACE_NEG_Y | j=0        | eta[k][0][i]     | cell_type[k][1][i] (Cell 0) | i∈[0,24], k∈[0,96] |
+ * | BC_FACE_POS_Y | j=24       | eta[k][24][i]    | cell_type[k][24][i] (Cell 23)| i∈[0,24], k∈[0,96] |
+ * | BC_FACE_NEG_Z | k=0        | zet[0][j][i]     | cell_type[1][j][i] (Cell 0) | i∈[0,24], j∈[0,24] |
+ * | BC_FACE_POS_Z | k=96       | zet[96][j][i]    | cell_type[96][j][i] (Cell 95)| i∈[0,24], j∈[0,24] |
  *
  * @section algorithm Algorithm
  * 
@@ -186,8 +186,8 @@ PetscErrorCode CalculateOutletProperties(UserCtx *user);
  * - Average: center = (Σx/n, Σy/n, Σz/n)
  * 
  * **2. Area Calculation (uses INTERIOR cells only):**
- * - Loop over interior cell range to avoid accessing ghost values in nvert
- * - For each face adjacent to a fluid cell (nvert < 0.1):
+ * - Loop over interior cell range to avoid accessing ghost values in cell_type
+ * - For each face adjacent to a fluid cell (CellIsFluid()):
  *   - Compute area magnitude: |csi/eta/zet| = √(x² + y² + z²)
  *   - Accumulate to total area
  * 
@@ -202,14 +202,14 @@ PetscErrorCode CalculateOutletProperties(UserCtx *user);
  * - k ∈ [zs, k_max): Includes k=[0,96] (97 nodes), excludes dummy at k=97
  * - Total: 25 × 97 = 2,425 nodes
  * 
- * *Area calculation (nvert checks):*
+ * *Area calculation (cell_type checks):*
  * - j ∈ [lys, lye): j=[1,24] (24 values), excludes boundaries
  * - k ∈ [lzs, lze): k=[1,96] (96 values), excludes boundaries
  * - Why restricted?
- *   - At j=0: nvert[k][0][1] is ghost (no cell at j=-1)
- *   - At j=25: nvert[k][25][1] is ghost (no cell at j=24, index 25 is dummy)
- *   - At k=0: nvert[0][j][1] is ghost (no cell at k=-1)
- *   - At k=97: nvert[97][j][1] is ghost (no cell at k=96, index 97 is dummy)
+ *   - At j=0: cell_type[k][0][1] is ghost (no cell at j=-1)
+ *   - At j=25: cell_type[k][25][1] is ghost (no cell at j=24, index 25 is dummy)
+ *   - At k=0: cell_type[0][j][1] is ghost (no cell at k=-1)
+ *   - At k=97: cell_type[97][j][1] is ghost (no cell at k=96, index 97 is dummy)
  * - Total: 24 × 96 = 2,304 interior cells adjacent to face
  *
  * @section area_formulas Area Calculation Formulas
@@ -229,7 +229,7 @@ PetscErrorCode CalculateOutletProperties(UserCtx *user);
  * @note This function uses MPI_Allreduce, so it must be called collectively by all ranks
  * @note Only ranks that own the specified boundary face contribute to the calculation
  * @note Center calculation includes ALL physical nodes on the face
- * @note Area calculation ONLY includes faces adjacent to fluid cells (nvert < 0.1)
+ * @note Area calculation ONLY includes faces adjacent to fluid cells (CellIsFluid())
  * @note Dummy/unused indices (e.g., k=97, j=25 for standard test case) are excluded
  *
  * @warning Assumes grid and field arrays have been properly initialized

@@ -360,7 +360,7 @@ one-to-many, and the topology cannot pick for the user.
 check in `validate_and_prepare_boundary_conditions` makes "this axis is periodic" a
 reliable, already-validated property, but homogeneity is the real requirement. An
 immersed body inside a periodic box breaks it while every boundary condition still
-reads `PERIODIC`, and the `Nvert` mask that reveals it is a runtime property that moves
+reads `PERIODIC`, and the `CellType` mask that reveals it is a runtime property that moves
 with the body, so no configuration-time inference can see it.
 
 **What may be inferred.** The *direction* may, where it is unambiguous: a

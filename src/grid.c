@@ -1181,10 +1181,10 @@ PetscErrorCode CalculateFaceCenterAndArea(UserCtx *user, BCFace face_id,
         const PetscInt     end[3] = {PetscMin(info->xs + info->xm, info->mx - 1), PetscMin(info->ys + info->ym, info->my - 1),
                                      PetscMin(info->zs + info->zm, info->mz - 1)};
         const Cmpnts    ***coor, ***metric;
-        const PetscReal ***nvert;
+        const PetscReal ***cell_type;
 
         PetscCall(DMDAVecGetArrayRead(user->fda, user->lCoor, (void *)&coor));
-        PetscCall(DMDAVecGetArrayRead(user->da, user->lNvert, (void *)&nvert));
+        PetscCall(DMDAVecGetArrayRead(user->da, user->lCellType, (void *)&cell_type));
         PetscCall(DMDAVecGetArrayRead(user->fda, lmetric, (void *)&metric));
 
         // The centre averages every node of the face, edges and corners included.
@@ -1204,13 +1204,13 @@ PetscErrorCode CalculateFaceCenterAndArea(UserCtx *user, BCFace face_id,
             PetscInt c[3], f[3], d[3];
 
             GetBoundaryFaceElementIndices(&e, p, q, c, f, d);
-            if (nvert[c[2]][c[1]][c[0]] >= 0.1) continue;
+            if (!CellIsFluid(cell_type[c[2]][c[1]][c[0]])) continue;
             const Cmpnts S = metric[f[2]][f[1]][f[0]];
             localAreaSum += sqrt(S.x * S.x + S.y * S.y + S.z * S.z);
         }
 
         PetscCall(DMDAVecRestoreArrayRead(user->fda, lmetric, (void *)&metric));
-        PetscCall(DMDAVecRestoreArrayRead(user->da, user->lNvert, (void *)&nvert));
+        PetscCall(DMDAVecRestoreArrayRead(user->da, user->lCellType, (void *)&cell_type));
         PetscCall(DMDAVecRestoreArrayRead(user->fda, user->lCoor, (void *)&coor));
     }
     // ========================================================================

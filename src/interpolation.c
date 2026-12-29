@@ -1466,7 +1466,7 @@ PetscErrorCode  InterpolateAllFieldsToSwarm(UserCtx *user)
  * Dependencies:
  * - PETSc library (DMDA, DMSwarm, Vec, IS, PetscLog, etc.)
  * - A `UserCtx` struct (defined elsewhere, e.g., "userctx.h") containing pointers
- *   to relevant DMs (`da`, `fda`), Vecs (`ParticleCount`, `P`, `Nvert`, `Ucat`, etc.),
+ *   to relevant DMs (`da`, `fda`), Vecs (`ParticleCount`, `P`, `CellType`, `Ucat`, etc.),
  *   and the `DMSwarm` object (`swarm`).
  * - A custom DMSwarm field named `"DMSwarm_CellID"` (blockSize=3, type=PETSC_INT)
  *   must be registered and populated with the local cell indices for each particle.

@@ -453,9 +453,9 @@ static PetscErrorCode TestDrivenChannelFlowSource(void)
     simCtx->dt = 1.0;
     simCtx->forceScalingFactor = 1.0;
     simCtx->drivingForceMagnitude = 0.0;
-    PetscCall(VecSet(user->Nvert, 0.0));
-    PetscCall(DMGlobalToLocalBegin(user->da, user->Nvert, INSERT_VALUES, user->lNvert));
-    PetscCall(DMGlobalToLocalEnd(user->da, user->Nvert, INSERT_VALUES, user->lNvert));
+    PetscCall(VecSet(user->CellType, 0.0));
+    PetscCall(DMGlobalToLocalBegin(user->da, user->CellType, INSERT_VALUES, user->lCellType));
+    PetscCall(DMGlobalToLocalEnd(user->da, user->CellType, INSERT_VALUES, user->lCellType));
     PetscCall(DMDAVecGetArray(user->fda, user->lCsi, &l_csi));
     PetscCall(DMDAVecGetArray(user->fda, user->lEta, &l_eta));
     PetscCall(DMDAVecGetArray(user->fda, user->lZet, &l_zet));
@@ -530,7 +530,7 @@ static PetscErrorCode MomFillLocalScalar(DM da, Vec lvec, PetscReal v)
 }
 
 /**
- * @brief Sets a single local-scalar cell value (e.g. to mark one nvert solid).
+ * @brief Sets a single local-scalar cell value (e.g. to mark one cell_type solid).
  * @param da   Scalar DM owning lvec.
  * @param lvec Local scalar vector.
  * @param ci,cj,ck Cell indices to set.
@@ -604,7 +604,7 @@ static PetscErrorCode MomMakeUnitGridP(SimCtx **simCtx, UserCtx **user, PetscInt
     if (!(*user)->lNu_t) PetscCall(DMCreateLocalVector((*user)->da, &(*user)->lNu_t));
     PetscCall(MomFillLocalCmpnts((*user)->fda, (*user)->lUcont, 0.0, 0.0, 0.0));
     PetscCall(MomFillLocalCmpnts((*user)->fda, (*user)->lUcat,  0.0, 0.0, 0.0));
-    PetscCall(MomFillLocalScalar((*user)->da, (*user)->lNvert, 0.0));
+    PetscCall(MomFillLocalScalar((*user)->da, (*user)->lCellType, 0.0));
     PetscCall(MomFillLocalScalar((*user)->da, (*user)->lNu_t,  0.0));
     PetscFunctionReturn(0);
 }
@@ -716,7 +716,7 @@ static PetscErrorCode TestMomentumStabilityOneSidedViscous(void)
     PetscCall(MomMakeUnitGrid(&simCtx, &user, 8, PERIODIC));
     simCtx->invicid = 0; simCtx->ren = 1.0;
     /* Mark one interior cell solid; its fluid cross-neighbours get the one-sided x2 (24 -> 48). */
-    PetscCall(MomSetLocalScalarCell(user->da, user->lNvert, 4, 5, 4, 1.0));
+    PetscCall(MomSetLocalScalarCell(user->da, user->lCellType, 4, 5, 4, 1.0));
     PetscCall(ComputeMomentumStabilityEstimate(user, 1, simCtx->dt, MOM_STAB_CAND_C, &rep));
     PetscCall(PicurvAssertRealNear(48.0, rep.lambda_v, 1e-9, "one-sided viscous x2 (24 -> 48)"));
     PetscCall(PicurvAssertIntEqual(1, (PetscInt)rep.one_sided, "one-sided multiplier flagged"));
@@ -729,7 +729,7 @@ static PetscErrorCode TestMomentumStabilityOneSidedViscous(void)
 static PetscErrorCode TestMomentumStabilityReadOnly(void)
 {
     SimCtx *simCtx = NULL; UserCtx *user = NULL; MomStabilityReport rep;
-    PetscReal n_ucont_0, n_ucat_0, n_nvert_0, n_ucont_1, n_ucat_1, n_nvert_1;
+    PetscReal n_ucont_0, n_ucat_0, n_cell_type_0, n_ucont_1, n_ucat_1, n_cell_type_1;
     PetscFunctionBeginUser;
     PetscCall(MomMakeUnitGrid(&simCtx, &user, 8, PERIODIC));
     simCtx->invicid = 0; simCtx->ren = 2.0;
@@ -737,14 +737,14 @@ static PetscErrorCode TestMomentumStabilityReadOnly(void)
     PetscCall(MomFillLocalCmpnts(user->fda, user->lUcat,  0.9,  0.4, -0.2));
     PetscCall(VecNorm(user->lUcont, NORM_2, &n_ucont_0));
     PetscCall(VecNorm(user->lUcat,  NORM_2, &n_ucat_0));
-    PetscCall(VecNorm(user->lNvert, NORM_2, &n_nvert_0));
+    PetscCall(VecNorm(user->lCellType, NORM_2, &n_cell_type_0));
     PetscCall(ComputeMomentumStabilityEstimate(user, 1, simCtx->dt, MOM_STAB_CAND_D, &rep));
     PetscCall(VecNorm(user->lUcont, NORM_2, &n_ucont_1));
     PetscCall(VecNorm(user->lUcat,  NORM_2, &n_ucat_1));
-    PetscCall(VecNorm(user->lNvert, NORM_2, &n_nvert_1));
+    PetscCall(VecNorm(user->lCellType, NORM_2, &n_cell_type_1));
     PetscCall(PicurvAssertRealNear(n_ucont_0, n_ucont_1, 1e-14, "lUcont unchanged by estimator"));
     PetscCall(PicurvAssertRealNear(n_ucat_0,  n_ucat_1,  1e-14, "lUcat unchanged by estimator"));
-    PetscCall(PicurvAssertRealNear(n_nvert_0, n_nvert_1, 1e-14, "lNvert unchanged by estimator"));
+    PetscCall(PicurvAssertRealNear(n_cell_type_0, n_cell_type_1, 1e-14, "lCellType unchanged by estimator"));
     PetscCall(PicurvAssertBool((PetscBool)(rep.lambda > 0.0), "estimate finite and positive"));
     PetscCall(PicurvDestroyMinimalContexts(&simCtx, &user));
     PetscFunctionReturn(0);
@@ -854,7 +854,7 @@ static PetscErrorCode TestMomentumStabilityOneSidedDirections(void)
     for (int d = 0; d < 3; ++d) {
         PetscCall(MomMakeUnitGrid(&simCtx, &user, 8, PERIODIC));
         simCtx->invicid = 0; simCtx->ren = 1.0;
-        PetscCall(MomSetLocalScalarCell(user->da, user->lNvert,
+        PetscCall(MomSetLocalScalarCell(user->da, user->lCellType,
                                         4+offs[d][0], 4+offs[d][1], 4+offs[d][2], 1.0));
         PetscCall(ComputeMomentumStabilityEstimate(user, 1, simCtx->dt, MOM_STAB_CAND_C, &rep));
         PetscCall(PicurvAssertRealNear(48.0, rep.lambda_v, 1e-9, "single-direction one-sided x2"));
@@ -864,8 +864,8 @@ static PetscErrorCode TestMomentumStabilityOneSidedDirections(void)
     /* multiple solid neighbors still apply x2 only once (48, not 96). */
     PetscCall(MomMakeUnitGrid(&simCtx, &user, 8, PERIODIC));
     simCtx->invicid = 0; simCtx->ren = 1.0;
-    PetscCall(MomSetLocalScalarCell(user->da, user->lNvert, 5, 4, 4, 1.0));
-    PetscCall(MomSetLocalScalarCell(user->da, user->lNvert, 4, 5, 4, 1.0));
+    PetscCall(MomSetLocalScalarCell(user->da, user->lCellType, 5, 4, 4, 1.0));
+    PetscCall(MomSetLocalScalarCell(user->da, user->lCellType, 4, 5, 4, 1.0));
     PetscCall(ComputeMomentumStabilityEstimate(user, 1, simCtx->dt, MOM_STAB_CAND_C, &rep));
     PetscCall(PicurvAssertRealNear(48.0, rep.lambda_v, 1e-9, "multiple triggers -> x2 once (not 96)"));
     PetscCall(PicurvDestroyMinimalContexts(&simCtx, &user));
@@ -889,7 +889,7 @@ static PetscErrorCode TestMomentumStabilityActiveRowMask(void)
     /* All cells solid -> zero active -> estimate falls back to lambda_t only. */
     PetscCall(MomMakeUnitGrid(&simCtx, &user, 8, PERIODIC));
     simCtx->invicid = 1;
-    PetscCall(MomFillLocalScalar(user->da, user->lNvert, 1.0));   /* every cell solid */
+    PetscCall(MomFillLocalScalar(user->da, user->lCellType, 1.0));   /* every cell solid */
     PetscCall(ComputeMomentumStabilityEstimate(user, 1, simCtx->dt, MOM_STAB_CAND_C, &rep));
     PetscCall(PicurvAssertIntEqual(0, rep.active_cells, "all solid -> zero active cells"));
     PetscCall(PicurvAssertRealNear(rep.lambda_t, rep.lambda, 1e-12, "empty active set -> lambda_t only"));
@@ -978,7 +978,7 @@ static PetscErrorCode TestMomentumStabilityWallSuppression(void)
 static PetscErrorCode TestMomentumStabilityReadOnlyExact(void)
 {
     SimCtx *simCtx = NULL; UserCtx *user = NULL; MomStabilityReport rep;
-    Vec ucont0, ucat0, nvert0, nut0, aj0;
+    Vec ucont0, ucat0, cell_type0, nut0, aj0;
     PetscBool eq;
     PetscFunctionBeginUser;
     PetscCall(MomMakeUnitGrid(&simCtx, &user, 8, PERIODIC));
@@ -988,44 +988,44 @@ static PetscErrorCode TestMomentumStabilityReadOnlyExact(void)
     PetscCall(MomFillLocalScalar(user->da, user->lNu_t, 0.4));
     PetscCall(VecDuplicate(user->lUcont, &ucont0)); PetscCall(VecCopy(user->lUcont, ucont0));
     PetscCall(VecDuplicate(user->lUcat,  &ucat0));  PetscCall(VecCopy(user->lUcat,  ucat0));
-    PetscCall(VecDuplicate(user->lNvert, &nvert0)); PetscCall(VecCopy(user->lNvert, nvert0));
+    PetscCall(VecDuplicate(user->lCellType, &cell_type0)); PetscCall(VecCopy(user->lCellType, cell_type0));
     PetscCall(VecDuplicate(user->lNu_t,  &nut0));   PetscCall(VecCopy(user->lNu_t,  nut0));
     PetscCall(VecDuplicate(user->lAj,    &aj0));    PetscCall(VecCopy(user->lAj,    aj0));
     PetscCall(ComputeMomentumStabilityEstimate(user, 1, simCtx->dt, MOM_STAB_CAND_D, &rep));
     PetscCall(VecEqual(user->lUcont, ucont0, &eq)); PetscCall(PicurvAssertBool(eq, "lUcont bit-identical"));
     PetscCall(VecEqual(user->lUcat,  ucat0,  &eq)); PetscCall(PicurvAssertBool(eq, "lUcat bit-identical"));
-    PetscCall(VecEqual(user->lNvert, nvert0, &eq)); PetscCall(PicurvAssertBool(eq, "lNvert bit-identical"));
+    PetscCall(VecEqual(user->lCellType, cell_type0, &eq)); PetscCall(PicurvAssertBool(eq, "lCellType bit-identical"));
     PetscCall(VecEqual(user->lNu_t,  nut0,   &eq)); PetscCall(PicurvAssertBool(eq, "lNu_t bit-identical"));
     PetscCall(VecEqual(user->lAj,    aj0,    &eq)); PetscCall(PicurvAssertBool(eq, "lAj bit-identical"));
-    PetscCall(VecDestroy(&ucont0)); PetscCall(VecDestroy(&ucat0)); PetscCall(VecDestroy(&nvert0));
+    PetscCall(VecDestroy(&ucont0)); PetscCall(VecDestroy(&ucat0)); PetscCall(VecDestroy(&cell_type0));
     PetscCall(VecDestroy(&nut0));   PetscCall(VecDestroy(&aj0));
     PetscCall(PicurvDestroyMinimalContexts(&simCtx, &user));
     PetscFunctionReturn(0);
 }
 
 /* A3.6-1. Active-row mask helper: TwoD 1/2/3 disable the right row; full mask otherwise;
- *         skip (0) only when all three rows are inactive. Tested directly on a fixture nvert. */
+ *         skip (0) only when all three rows are inactive. Tested directly on a fixture cell_type. */
 static PetscErrorCode TestMomentumActiveRowsHelper(void)
 {
     SimCtx *simCtx = NULL; UserCtx *user = NULL;
-    PetscReal ***nvert;
+    PetscReal ***cell_type;
     const PetscInt mx = 9, my = 9, mz = 9;
     PetscFunctionBeginUser;
     PetscCall(MomMakeUnitGrid(&simCtx, &user, 8, PERIODIC));   /* mx=9; all fluid */
-    PetscCall(DMDAVecGetArray(user->da, user->lNvert, &nvert));
+    PetscCall(DMDAVecGetArray(user->da, user->lCellType, &cell_type));
     /* fully periodic interior cell (4,4,4): all rows active regardless of TwoD value below. */
-    PetscCall(PicurvAssertIntEqual(0x7, MomCellActiveRows(nvert,4,4,4,mx,my,mz,PETSC_FALSE,PETSC_FALSE,PETSC_FALSE,0), "all rows active (periodic interior)"));
-    PetscCall(PicurvAssertIntEqual(0x6, MomCellActiveRows(nvert,4,4,4,mx,my,mz,PETSC_FALSE,PETSC_FALSE,PETSC_FALSE,1), "TwoD=1 clears xi row"));
-    PetscCall(PicurvAssertIntEqual(0x5, MomCellActiveRows(nvert,4,4,4,mx,my,mz,PETSC_FALSE,PETSC_FALSE,PETSC_FALSE,2), "TwoD=2 clears eta row"));
-    PetscCall(PicurvAssertIntEqual(0x3, MomCellActiveRows(nvert,4,4,4,mx,my,mz,PETSC_FALSE,PETSC_FALSE,PETSC_FALSE,3), "TwoD=3 clears zeta row"));
+    PetscCall(PicurvAssertIntEqual(0x7, MomCellActiveRows(cell_type,4,4,4,mx,my,mz,PETSC_FALSE,PETSC_FALSE,PETSC_FALSE,0), "all rows active (periodic interior)"));
+    PetscCall(PicurvAssertIntEqual(0x6, MomCellActiveRows(cell_type,4,4,4,mx,my,mz,PETSC_FALSE,PETSC_FALSE,PETSC_FALSE,1), "TwoD=1 clears xi row"));
+    PetscCall(PicurvAssertIntEqual(0x5, MomCellActiveRows(cell_type,4,4,4,mx,my,mz,PETSC_FALSE,PETSC_FALSE,PETSC_FALSE,2), "TwoD=2 clears eta row"));
+    PetscCall(PicurvAssertIntEqual(0x3, MomCellActiveRows(cell_type,4,4,4,mx,my,mz,PETSC_FALSE,PETSC_FALSE,PETSC_FALSE,3), "TwoD=3 clears zeta row"));
     /* positive non-periodic faces clear the corresponding normal rows. */
-    PetscCall(PicurvAssertIntEqual(0x6, MomCellActiveRows(nvert,4,4,mx-2,mx,my,mz,PETSC_TRUE,PETSC_FALSE,PETSC_FALSE,0), "pos non-periodic xi face clears xi row"));
+    PetscCall(PicurvAssertIntEqual(0x6, MomCellActiveRows(cell_type,4,4,mx-2,mx,my,mz,PETSC_TRUE,PETSC_FALSE,PETSC_FALSE,0), "pos non-periodic xi face clears xi row"));
     /* a location is skipped only when all three rows are inactive (here: solid cell). */
-    PetscCall(MomSetLocalScalarCell(user->da, user->lNvert, 4, 4, 4, 1.0));
-    PetscCall(DMDAVecRestoreArray(user->da, user->lNvert, &nvert));
-    PetscCall(DMDAVecGetArray(user->da, user->lNvert, &nvert));
-    PetscCall(PicurvAssertIntEqual(0, MomCellActiveRows(nvert,4,4,4,mx,my,mz,PETSC_FALSE,PETSC_FALSE,PETSC_FALSE,0), "solid cell -> all rows inactive"));
-    PetscCall(DMDAVecRestoreArray(user->da, user->lNvert, &nvert));
+    PetscCall(MomSetLocalScalarCell(user->da, user->lCellType, 4, 4, 4, 1.0));
+    PetscCall(DMDAVecRestoreArray(user->da, user->lCellType, &cell_type));
+    PetscCall(DMDAVecGetArray(user->da, user->lCellType, &cell_type));
+    PetscCall(PicurvAssertIntEqual(0, MomCellActiveRows(cell_type,4,4,4,mx,my,mz,PETSC_FALSE,PETSC_FALSE,PETSC_FALSE,0), "solid cell -> all rows inactive"));
+    PetscCall(DMDAVecRestoreArray(user->da, user->lCellType, &cell_type));
     PetscCall(PicurvDestroyMinimalContexts(&simCtx, &user));
     PetscFunctionReturn(0);
 }

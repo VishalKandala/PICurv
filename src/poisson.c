@@ -67,7 +67,7 @@ static PICURV_ALWAYS_INLINE PetscReal PoissonOperator_At(const PetscReal ***fiel
  * @brief The rows and weight of the transverse difference along axis @p t at the face between
  *        cell @p c and `c + e_n`, for operator assembly; PoissonOperator_TransverseKind() chooses.
  *
- * @param[in] nvert    Ghosted solid field.
+ * @param[in] cell_type    Ghosted cell types.
  * @param[in] c        Cell on the low side of the face.
  * @param[in] n        Face orientation (0, 1, 2 for i, j, k).
  * @param[in] t        Transverse axis, not @p n.
@@ -76,12 +76,12 @@ static PICURV_ALWAYS_INLINE PetscReal PoissonOperator_At(const PetscReal ***fiel
  * @return The rows and weight of the difference.
  */
 static PICURV_ALWAYS_INLINE PoissonTransverseDifference PoissonOperator_TransverseDifference(
-    const PetscReal ***nvert, const PetscInt c[3], PetscInt n, PetscInt t,
+    const PetscReal ***cell_type, const PetscInt c[3], PetscInt n, PetscInt t,
     const PetscInt m[3], const PetscBool periodic[3])
 {
     PoissonTransverseDifference diff = {0, 0, 0.0};
 
-    switch (PoissonOperator_TransverseKind(nvert, c, n, t, m, periodic)) {
+    switch (PoissonOperator_TransverseKind(cell_type, c, n, t, m, periodic)) {
         case POISSON_TRANSVERSE_LOWER:   diff.lo = -1; diff.hi = 0; diff.weight = 0.5;  break;
         case POISSON_TRANSVERSE_UPPER:   diff.lo = 0;  diff.hi = 1; diff.weight = 0.5;  break;
         case POISSON_TRANSVERSE_CENTRAL: diff.lo = -1; diff.hi = 1; diff.weight = 0.25; break;
@@ -95,7 +95,7 @@ static PICURV_ALWAYS_INLINE PoissonTransverseDifference PoissonOperator_Transver
  *        through the face between cell @p c and `c + e_n`.
  *
  * @param[in] metrics  Face metric arrays from PoissonOperator_GetFaceMetrics().
- * @param[in] nvert    Ghosted solid field.
+ * @param[in] cell_type    Ghosted cell types.
  * @param[in] c        Cell on the low side of the face.
  * @param[in] n        Face orientation (0, 1, 2 for i, j, k).
  * @param[in] m        Grid sizes (mx, my, mz).
@@ -103,7 +103,7 @@ static PICURV_ALWAYS_INLINE PoissonTransverseDifference PoissonOperator_Transver
  * @return The face's metric products, inverse Jacobian and transverse differences.
  */
 static PICURV_ALWAYS_INLINE PoissonFaceGradient PoissonOperator_FaceGradientStencil(
-    const PoissonFaceMetrics *metrics, const PetscReal ***nvert, const PetscInt c[3],
+    const PoissonFaceMetrics *metrics, const PetscReal ***cell_type, const PetscInt c[3],
     PetscInt n, const PetscInt m[3], const PetscBool periodic[3])
 {
     PoissonFaceGradient face;
@@ -116,7 +116,7 @@ static PICURV_ALWAYS_INLINE PoissonFaceGradient PoissonOperator_FaceGradientSten
         if (b == n) {
             face.diff[b].lo = 0; face.diff[b].hi = 0; face.diff[b].weight = 0.0;
         } else {
-            face.diff[b] = PoissonOperator_TransverseDifference(nvert, c, n, b, m, periodic);
+            face.diff[b] = PoissonOperator_TransverseDifference(cell_type, c, n, b, m, periodic);
         }
     }
     return face;
@@ -247,7 +247,7 @@ PetscErrorCode AssemblePoissonOperator(UserCtx *user)
     const PetscInt      m[3] = {info.mx, info.my, info.mz};
     PetscBool           periodic[3];
     PoissonFaceMetrics  metrics;
-    const PetscReal  ***nvert, ***aj;
+    const PetscReal  ***cell_type, ***aj;
     AO                  ao;
 
     PetscFunctionBeginUser;
@@ -264,7 +264,7 @@ PetscErrorCode AssemblePoissonOperator(UserCtx *user)
     GetPeriodicAxes(user->simCtx, periodic);
     PetscCall(DMDAGetAO(user->da, &ao));
     PetscCall(PoissonOperator_GetFaceMetrics(user, &metrics));
-    PetscCall(DMDAVecGetArrayRead(user->da, user->lNvert, (void *)&nvert));
+    PetscCall(DMDAVecGetArrayRead(user->da, user->lCellType, (void *)&cell_type));
     PetscCall(DMDAVecGetArrayRead(user->da, user->lAj, (void *)&aj));
 
     for (PetscInt k = info.zs; k < info.zs + info.zm; k++) {
@@ -290,9 +290,9 @@ PetscErrorCode AssemblePoissonOperator(UserCtx *user)
                 }
                 PetscCall(AOApplicationToPetsc(ao, 19, columns));
 
-                if (nvert[k][j][i] > POISSON_SOLID_THRESHOLD) {
-                    /* Solid rows keep the fluid row's structure with zero couplings, so a
-                       solid field that changes during a run reassembles in place. */
+                if (!CellIsFluid(cell_type[k][j][i])) {
+                    /* The row of a cell that is not fluid keeps a fluid row's structure with zero
+                       couplings, so cell types that change reassemble in place. */
                     coefficients[0] = 1.0;
                     PetscCall(MatSetValues(user->A, 1, &row, 19, columns, coefficients, INSERT_VALUES));
                     continue;
@@ -308,12 +308,12 @@ PetscErrorCode AssemblePoissonOperator(UserCtx *user)
                         const PetscBool upper = (PetscBool)(side == 0);
 
                         across[n] = upper ? 1 : -1;
-                        if (PoissonOperator_At(nvert, c, across) >= POISSON_SOLID_THRESHOLD) continue;
+                        if (!CellIsFluid(PoissonOperator_At(cell_type, c, across))) continue;
                         if (c[n] == (upper ? last : first)) continue;
                         if (!upper) { own[n] = -1; face_cell[n] -= 1; }
 
                         const PoissonFaceGradient face =
-                            PoissonOperator_FaceGradientStencil(&metrics, nvert, face_cell, n, m, periodic);
+                            PoissonOperator_FaceGradientStencil(&metrics, cell_type, face_cell, n, m, periodic);
                         PoissonOperator_AddFaceFlux(&face, own, n, upper ? 1.0 : -1.0, coefficients);
                     }
                 }
@@ -325,7 +325,7 @@ PetscErrorCode AssemblePoissonOperator(UserCtx *user)
     }
 
     PetscCall(DMDAVecRestoreArrayRead(user->da, user->lAj, (void *)&aj));
-    PetscCall(DMDAVecRestoreArrayRead(user->da, user->lNvert, (void *)&nvert));
+    PetscCall(DMDAVecRestoreArrayRead(user->da, user->lCellType, (void *)&cell_type));
     PetscCall(PoissonOperator_RestoreFaceMetrics(user, &metrics));
     PetscCall(MatAssemblyBegin(user->A, MAT_FINAL_ASSEMBLY));
     PetscCall(MatAssemblyEnd(user->A, MAT_FINAL_ASSEMBLY));
@@ -348,7 +348,7 @@ PetscErrorCode ComputePoissonRHS(UserCtx *user, Vec B)
     const PetscInt     mx = info.mx, my = info.my, mz = info.mz;
     const PetscReal    dt = simCtx->dt;
     const Cmpnts    ***ucont;
-    const PetscReal ***nvert, ***aj;
+    const PetscReal ***cell_type, ***aj;
     PetscReal       ***rhs;
     PetscReal          local_sum = 0.0, global_sum = 0.0;
 
@@ -356,14 +356,14 @@ PetscErrorCode ComputePoissonRHS(UserCtx *user, Vec B)
     PROFILE_FUNCTION_BEGIN;
     PetscCall(DMDAVecGetArray(user->da, B, &rhs));
     PetscCall(DMDAVecGetArrayRead(user->fda, user->lUcont, (void *)&ucont));
-    PetscCall(DMDAVecGetArrayRead(user->da, user->lNvert, (void *)&nvert));
+    PetscCall(DMDAVecGetArrayRead(user->da, user->lCellType, (void *)&cell_type));
     PetscCall(DMDAVecGetArrayRead(user->da, user->lAj, (void *)&aj));
 
     for (PetscInt k = info.zs; k < info.zs + info.zm; k++) {
         for (PetscInt j = info.ys; j < info.ys + info.ym; j++) {
             for (PetscInt i = info.xs; i < info.xs + info.xm; i++) {
                 if (i == 0 || i == mx - 1 || j == 0 || j == my - 1 || k == 0 || k == mz - 1 ||
-                    nvert[k][j][i] > POISSON_SOLID_THRESHOLD) {
+                    !CellIsFluid(cell_type[k][j][i])) {
                     rhs[k][j][i] = 0.0;
                 } else {
                     rhs[k][j][i] = -(ucont[k][j][i].x - ucont[k][j][i-1].x +
@@ -389,7 +389,7 @@ PetscErrorCode ComputePoissonRHS(UserCtx *user, Vec B)
     LOG_ALLOW(GLOBAL, LOG_INFO, "Poisson source imbalance: %le\n", (double)global_sum);
 
     PetscCall(DMDAVecRestoreArrayRead(user->da, user->lAj, (void *)&aj));
-    PetscCall(DMDAVecRestoreArrayRead(user->da, user->lNvert, (void *)&nvert));
+    PetscCall(DMDAVecRestoreArrayRead(user->da, user->lCellType, (void *)&cell_type));
     PetscCall(DMDAVecRestoreArrayRead(user->fda, user->lUcont, (void *)&ucont));
     PetscCall(DMDAVecRestoreArray(user->da, B, &rhs));
     PROFILE_FUNCTION_END;
@@ -433,7 +433,7 @@ PetscErrorCode ProjectVelocity(UserCtx *user)
     PetscBool           periodic[3];
     PetscInt            interior_start[3], interior_end[3];
     PoissonFaceMetrics  metrics;
-    const PetscReal  ***nvert, ***phi;
+    const PetscReal  ***cell_type, ***phi;
     Cmpnts           ***ucont;
 
     PetscFunctionBeginUser;
@@ -442,7 +442,7 @@ PetscErrorCode ProjectVelocity(UserCtx *user)
     GetOwnedInteriorCellBounds(&info, interior_start, interior_end);
 
     PetscCall(PoissonOperator_GetFaceMetrics(user, &metrics));
-    PetscCall(DMDAVecGetArrayRead(user->da, user->lNvert, (void *)&nvert));
+    PetscCall(DMDAVecGetArrayRead(user->da, user->lCellType, (void *)&cell_type));
     PetscCall(DMDAVecGetArrayRead(user->da, user->lPhi, (void *)&phi));
     PetscCall(DMDAVecGetArray(user->fda, user->Ucont, &ucont));
 
@@ -461,10 +461,10 @@ PetscErrorCode ProjectVelocity(UserCtx *user)
                     PetscInt       across[3] = {0, 0, 0};
 
                     across[n] = 1;
-                    if (nvert[k][j][i] > POISSON_SOLID_THRESHOLD ||
-                        PoissonOperator_At(nvert, c, across) > POISSON_SOLID_THRESHOLD) continue;
+                    if (!CellIsFluid(cell_type[k][j][i]) ||
+                        !CellIsFluid(PoissonOperator_At(cell_type, c, across))) continue;
 
-                    const PetscReal flux = PoissonOperator_FaceGradientFlux(&metrics, nvert, phi, c, n, m, periodic);
+                    const PetscReal flux = PoissonOperator_FaceGradientFlux(&metrics, cell_type, phi, c, n, m, periodic);
                     const PetscReal correction = flux * scale;
                     if (n == 0)      ucont[k][j][i].x -= correction;
                     else if (n == 1) ucont[k][j][i].y -= correction;
@@ -476,7 +476,7 @@ PetscErrorCode ProjectVelocity(UserCtx *user)
 
     PetscCall(DMDAVecRestoreArray(user->fda, user->Ucont, &ucont));
     PetscCall(DMDAVecRestoreArrayRead(user->da, user->lPhi, (void *)&phi));
-    PetscCall(DMDAVecRestoreArrayRead(user->da, user->lNvert, (void *)&nvert));
+    PetscCall(DMDAVecRestoreArrayRead(user->da, user->lCellType, (void *)&cell_type));
     PetscCall(PoissonOperator_RestoreFaceMetrics(user, &metrics));
 
     PetscCall(SynchronizePeriodicStaggeredFields(user, 1, staggered_fields));
@@ -490,7 +490,7 @@ PetscErrorCode ProjectVelocity(UserCtx *user)
  * @brief Removes the null space of the Neumann pressure problem from a level vector.
  *
  * PETSc first removes the global constant. This callback then subtracts the mean over
- * the interior fluid cells and zeroes the dummy layers and solid cells, which carry no
+ * the interior fluid cells and zeroes the dummy layers and the cells that are not fluid, which carry no
  * unknown.
  */
 static PetscErrorCode PoissonMultigrid_RemoveNullSpace(MatNullSpace nullsp, Vec X, void *ctx)
@@ -504,7 +504,7 @@ static PetscErrorCode PoissonMultigrid_RemoveNullSpace(MatNullSpace nullsp, Vec 
     PetscInt            lo[3], hi[3];
     GetOwnedInteriorCellBounds(&info, lo, hi);
     const PetscInt      lxs = lo[0], lxe = hi[0], lys = lo[1], lye = hi[1], lzs = lo[2], lze = hi[2];
-    const PetscReal  ***nvert;
+    const PetscReal  ***cell_type;
     PetscReal        ***x;
     PetscReal           local[2] = {0.0, 0.0}, global[2];
     MPI_Comm            comm = PetscObjectComm((PetscObject)X);
@@ -513,12 +513,12 @@ static PetscErrorCode PoissonMultigrid_RemoveNullSpace(MatNullSpace nullsp, Vec 
     PROFILE_HELPER_BEGIN;
     (void)nullsp;
     PetscCall(DMDAVecGetArray(user->da, X, &x));
-    PetscCall(DMDAVecGetArrayRead(user->da, user->lNvert, (void *)&nvert));
+    PetscCall(DMDAVecGetArrayRead(user->da, user->lCellType, (void *)&cell_type));
 
     for (PetscInt k = lzs; k < lze; k++) {
         for (PetscInt j = lys; j < lye; j++) {
             for (PetscInt i = lxs; i < lxe; i++) {
-                if (nvert[k][j][i] < POISSON_SOLID_THRESHOLD) {
+                if (CellIsFluid(cell_type[k][j][i])) {
                     local[0] += x[k][j][i];
                     local[1] += 1.0;
                 }
@@ -531,7 +531,7 @@ static PetscErrorCode PoissonMultigrid_RemoveNullSpace(MatNullSpace nullsp, Vec 
     for (PetscInt k = lzs; k < lze; k++) {
         for (PetscInt j = lys; j < lye; j++) {
             for (PetscInt i = lxs; i < lxe; i++) {
-                if (nvert[k][j][i] < POISSON_SOLID_THRESHOLD) x[k][j][i] += shift;
+                if (CellIsFluid(cell_type[k][j][i])) x[k][j][i] += shift;
             }
         }
     }
@@ -540,12 +540,12 @@ static PetscErrorCode PoissonMultigrid_RemoveNullSpace(MatNullSpace nullsp, Vec 
         for (PetscInt j = ys; j < ye; j++) {
             for (PetscInt i = xs; i < xe; i++) {
                 if (i == 0 || i == mx - 1 || j == 0 || j == my - 1 || k == 0 || k == mz - 1 ||
-                    nvert[k][j][i] > POISSON_SOLID_THRESHOLD) x[k][j][i] = 0.0;
+                    !CellIsFluid(cell_type[k][j][i])) x[k][j][i] = 0.0;
             }
         }
     }
 
-    PetscCall(DMDAVecRestoreArrayRead(user->da, user->lNvert, (void *)&nvert));
+    PetscCall(DMDAVecRestoreArrayRead(user->da, user->lCellType, (void *)&cell_type));
     PetscCall(DMDAVecRestoreArray(user->da, X, &x));
     PROFILE_HELPER_END;
     PetscFunctionReturn(0);
@@ -556,7 +556,7 @@ static PetscErrorCode PoissonMultigrid_RemoveNullSpace(MatNullSpace nullsp, Vec 
  *
  * Each fine cell takes 3/4 of its parent coarse cell and 1/4 of the coarse neighbour on
  * the side it lies towards. The first and last interior cells and semi-coarsened axes use
- * the parent only, as does a neighbour that is solid on the coarse grid.
+ * the parent only, as does a neighbour that is not fluid on the coarse grid.
  */
 static void PoissonMultigrid_InterpolationParent(PetscInt f, PetscInt m, PetscInt semi,
                                                  PetscInt *coarse, PetscInt *direction)
@@ -580,7 +580,7 @@ static PetscErrorCode PoissonMultigrid_Interpolate(Mat P, Vec X, Vec F)
     UserCtx            *user, *coarse;
     DMDALocalInfo       info;
     Vec                 lX;
-    const PetscReal  ***x, ***nvert, ***nvert_c;
+    const PetscReal  ***x, ***cell_type, ***cell_type_c;
     PetscReal        ***f;
 
     PetscFunctionBeginUser;
@@ -600,8 +600,8 @@ static PetscErrorCode PoissonMultigrid_Interpolate(Mat P, Vec X, Vec F)
     PetscCall(DMGlobalToLocalBegin(coarse->da, X, INSERT_VALUES, lX));
     PetscCall(DMGlobalToLocalEnd(coarse->da, X, INSERT_VALUES, lX));
     PetscCall(DMDAVecGetArrayRead(coarse->da, lX, (void *)&x));
-    PetscCall(DMDAVecGetArrayRead(coarse->da, coarse->lNvert, (void *)&nvert_c));
-    PetscCall(DMDAVecGetArrayRead(user->da, user->lNvert, (void *)&nvert));
+    PetscCall(DMDAVecGetArrayRead(coarse->da, coarse->lCellType, (void *)&cell_type_c));
+    PetscCall(DMDAVecGetArrayRead(user->da, user->lCellType, (void *)&cell_type));
     PetscCall(DMDAVecGetArray(user->da, F, &f));
 
     for (PetscInt k = lzs; k < lze; k++) {
@@ -612,12 +612,12 @@ static PetscErrorCode PoissonMultigrid_Interpolate(Mat P, Vec X, Vec F)
                 PoissonMultigrid_InterpolationParent(i, mx, user->isc, &ic, &ia);
                 PoissonMultigrid_InterpolationParent(j, my, user->jsc, &jc, &ja);
                 PoissonMultigrid_InterpolationParent(k, mz, user->ksc, &kc, &ka);
-                if (ka == -1 && nvert_c[kc-1][jc][ic] > POISSON_SOLID_THRESHOLD) ka = 0;
-                else if (ka == 1 && nvert_c[kc+1][jc][ic] > POISSON_SOLID_THRESHOLD) ka = 0;
-                if (ja == -1 && nvert_c[kc][jc-1][ic] > POISSON_SOLID_THRESHOLD) ja = 0;
-                else if (ja == 1 && nvert_c[kc][jc+1][ic] > POISSON_SOLID_THRESHOLD) ja = 0;
-                if (ia == -1 && nvert_c[kc][jc][ic-1] > POISSON_SOLID_THRESHOLD) ia = 0;
-                else if (ia == 1 && nvert_c[kc][jc][ic+1] > POISSON_SOLID_THRESHOLD) ia = 0;
+                if (ka == -1 && !CellIsFluid(cell_type_c[kc-1][jc][ic])) ka = 0;
+                else if (ka == 1 && !CellIsFluid(cell_type_c[kc+1][jc][ic])) ka = 0;
+                if (ja == -1 && !CellIsFluid(cell_type_c[kc][jc-1][ic])) ja = 0;
+                else if (ja == 1 && !CellIsFluid(cell_type_c[kc][jc+1][ic])) ja = 0;
+                if (ia == -1 && !CellIsFluid(cell_type_c[kc][jc][ic-1])) ia = 0;
+                else if (ia == 1 && !CellIsFluid(cell_type_c[kc][jc][ic+1])) ia = 0;
 
                 f[k][j][i] = (x[kc   ][jc   ][ic   ] * 9 +
                               x[kc   ][jc+ja][ic   ] * 3 +
@@ -634,14 +634,14 @@ static PetscErrorCode PoissonMultigrid_Interpolate(Mat P, Vec X, Vec F)
         for (PetscInt j = ys; j < ye; j++) {
             for (PetscInt i = xs; i < xe; i++) {
                 if (i == 0 || i == mx - 1 || j == 0 || j == my - 1 || k == 0 || k == mz - 1 ||
-                    nvert[k][j][i] > POISSON_SOLID_THRESHOLD) f[k][j][i] = 0.0;
+                    !CellIsFluid(cell_type[k][j][i])) f[k][j][i] = 0.0;
             }
         }
     }
 
     PetscCall(DMDAVecRestoreArray(user->da, F, &f));
-    PetscCall(DMDAVecRestoreArrayRead(user->da, user->lNvert, (void *)&nvert));
-    PetscCall(DMDAVecRestoreArrayRead(coarse->da, coarse->lNvert, (void *)&nvert_c));
+    PetscCall(DMDAVecRestoreArrayRead(user->da, user->lCellType, (void *)&cell_type));
+    PetscCall(DMDAVecRestoreArrayRead(coarse->da, coarse->lCellType, (void *)&cell_type_c));
     PetscCall(DMDAVecRestoreArrayRead(coarse->da, lX, (void *)&x));
     PetscCall(DMRestoreLocalVector(coarse->da, &lX));
     PROFILE_HELPER_END;
@@ -651,8 +651,8 @@ static PetscErrorCode PoissonMultigrid_Interpolate(Mat P, Vec X, Vec F)
 /**
  * @brief Restricts a fine-level residual to the next coarser level (MatShell multiply).
  *
- * Each coarse cell averages the eight fine cells it covers, weighting each by its fluid
- * fraction; coarse dummy and solid cells receive zero. The shell context is the
+ * Each coarse cell averages the eight fine cells it covers, a cell that is not fluid
+ * counting as zero; coarse dummy cells and coarse cells that are not fluid receive zero. The shell context is the
  * coarse-level UserCtx.
  */
 static PetscErrorCode PoissonMultigrid_Restrict(Mat R, Vec X, Vec F)
@@ -660,7 +660,7 @@ static PetscErrorCode PoissonMultigrid_Restrict(Mat R, Vec X, Vec F)
     UserCtx            *user, *fine;
     DMDALocalInfo       info;
     Vec                 lX;
-    const PetscReal  ***x, ***nvert, ***nvert_f;
+    const PetscReal  ***x, ***cell_type, ***cell_type_f;
     PetscReal        ***f;
 
     PetscFunctionBeginUser;
@@ -675,15 +675,15 @@ static PetscErrorCode PoissonMultigrid_Restrict(Mat R, Vec X, Vec F)
     PetscCall(DMGlobalToLocalBegin(fine->da, X, INSERT_VALUES, lX));
     PetscCall(DMGlobalToLocalEnd(fine->da, X, INSERT_VALUES, lX));
     PetscCall(DMDAVecGetArrayRead(fine->da, lX, (void *)&x));
-    PetscCall(DMDAVecGetArrayRead(fine->da, fine->lNvert, (void *)&nvert_f));
-    PetscCall(DMDAVecGetArrayRead(user->da, user->lNvert, (void *)&nvert));
+    PetscCall(DMDAVecGetArrayRead(fine->da, fine->lCellType, (void *)&cell_type_f));
+    PetscCall(DMDAVecGetArrayRead(user->da, user->lCellType, (void *)&cell_type));
     PetscCall(DMDAVecGetArray(user->da, F, &f));
 
     for (PetscInt k = info.zs; k < info.zs + info.zm; k++) {
         for (PetscInt j = info.ys; j < info.ys + info.ym; j++) {
             for (PetscInt i = info.xs; i < info.xs + info.xm; i++) {
                 if (i == 0 || i == mx - 1 || j == 0 || j == my - 1 || k == 0 || k == mz - 1 ||
-                    nvert[k][j][i] > POISSON_SOLID_THRESHOLD) {
+                    !CellIsFluid(cell_type[k][j][i])) {
                     f[k][j][i] = 0.0;
                     continue;
                 }
@@ -691,21 +691,21 @@ static PetscErrorCode PoissonMultigrid_Restrict(Mat R, Vec X, Vec F)
                 const PetscInt jh = user->jsc ? j : 2 * j;
                 const PetscInt kh = user->ksc ? k : 2 * k;
                 f[k][j][i] = 0.125 *
-                    (x[kh   ][jh   ][ih   ] * PetscMax(0., 1 - nvert_f[kh   ][jh   ][ih   ]) +
-                     x[kh   ][jh   ][ih-ia] * PetscMax(0., 1 - nvert_f[kh   ][jh   ][ih-ia]) +
-                     x[kh   ][jh-ja][ih   ] * PetscMax(0., 1 - nvert_f[kh   ][jh-ja][ih   ]) +
-                     x[kh-ka][jh   ][ih   ] * PetscMax(0., 1 - nvert_f[kh-ka][jh   ][ih   ]) +
-                     x[kh   ][jh-ja][ih-ia] * PetscMax(0., 1 - nvert_f[kh   ][jh-ja][ih-ia]) +
-                     x[kh-ka][jh-ja][ih   ] * PetscMax(0., 1 - nvert_f[kh-ka][jh-ja][ih   ]) +
-                     x[kh-ka][jh   ][ih-ia] * PetscMax(0., 1 - nvert_f[kh-ka][jh   ][ih-ia]) +
-                     x[kh-ka][jh-ja][ih-ia] * PetscMax(0., 1 - nvert_f[kh-ka][jh-ja][ih-ia]));
+                    (x[kh   ][jh   ][ih   ] * CellIsFluid(cell_type_f[kh   ][jh   ][ih   ]) +
+                     x[kh   ][jh   ][ih-ia] * CellIsFluid(cell_type_f[kh   ][jh   ][ih-ia]) +
+                     x[kh   ][jh-ja][ih   ] * CellIsFluid(cell_type_f[kh   ][jh-ja][ih   ]) +
+                     x[kh-ka][jh   ][ih   ] * CellIsFluid(cell_type_f[kh-ka][jh   ][ih   ]) +
+                     x[kh   ][jh-ja][ih-ia] * CellIsFluid(cell_type_f[kh   ][jh-ja][ih-ia]) +
+                     x[kh-ka][jh-ja][ih   ] * CellIsFluid(cell_type_f[kh-ka][jh-ja][ih   ]) +
+                     x[kh-ka][jh   ][ih-ia] * CellIsFluid(cell_type_f[kh-ka][jh   ][ih-ia]) +
+                     x[kh-ka][jh-ja][ih-ia] * CellIsFluid(cell_type_f[kh-ka][jh-ja][ih-ia]));
             }
         }
     }
 
     PetscCall(DMDAVecRestoreArray(user->da, F, &f));
-    PetscCall(DMDAVecRestoreArrayRead(user->da, user->lNvert, (void *)&nvert));
-    PetscCall(DMDAVecRestoreArrayRead(fine->da, fine->lNvert, (void *)&nvert_f));
+    PetscCall(DMDAVecRestoreArrayRead(user->da, user->lCellType, (void *)&cell_type));
+    PetscCall(DMDAVecRestoreArrayRead(fine->da, fine->lCellType, (void *)&cell_type_f));
     PetscCall(DMDAVecRestoreArrayRead(fine->da, lX, (void *)&x));
     PetscCall(DMRestoreLocalVector(fine->da, &lX));
     PROFILE_HELPER_END;
@@ -756,7 +756,7 @@ static PetscErrorCode PoissonMultigrid_ShiftBlockFactors(KSP level_ksp)
  * `post_sweeps` after it. When the two differ, the post-smoother is a separate solver
  * that starts as a copy of the configured pre-smoother and reads further options under
  * `ps_mg_levels_N_up_`. Everything built here depends only on the grid metrics, the
- * solid field, and the boundary types; calling it again after one of those changes
+ * cell types, and the boundary types; calling it again after one of those changes
  * rebuilds the solver.
  */
 static PetscErrorCode PoissonMultigrid_Build(UserMG *usermg, PetscInt bi)

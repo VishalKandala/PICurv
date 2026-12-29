@@ -102,7 +102,7 @@ def write_eulerian_checkpoint(
     step: int,
     content: str = "euler_data",
     include_particles: bool = False,
-    fields=("Ucat", "Ucont", "Ucont_rm1", "P", "Nvert"),
+    fields=("Ucat", "Ucont", "Ucont_rm1", "P", "CellType"),
 ) -> Path:
     """!
     @brief Write the complete Eulerian checkpoint set consumed by `ReadSimulationFields()`.
@@ -6796,6 +6796,18 @@ def test_restart_rejects_incomplete_eulerian_checkpoint_without_replacing_curate
     assert (curated / "keep.txt").read_text(encoding="utf-8") == "preserve"
 
 
+@pytest.mark.parametrize("cell_type_name", ["CellType", "Nvert"])
+def test_checkpoint_inventory_accepts_the_cell_types_under_either_name(tmp_path, cell_type_name):
+    """!
+    @brief A checkpoint written before the rename of `Nvert` to `CellType` still validates.
+    @param[in] tmp_path Pytest temporary-directory fixture.
+    @param[in] cell_type_name Name the checkpoint stores the cell types under.
+    """
+    picurv = load_picurv_module()
+    write_eulerian_checkpoint(tmp_path, 5, fields=("Ucat", "Ucont", "Ucont_rm1", "P", cell_type_name))
+    assert picurv._scan_committed_checkpoint_steps(str(tmp_path)) == {5}
+
+
 def test_checkpoint_discovery_rejects_tampered_or_uncommitted_bundles(tmp_path):
     """!
     @brief Discovery accepts only manifest-hash-verified committed bundles.
@@ -9907,7 +9919,9 @@ def test_field_statistics_disabled_emits_nothing():
         ({"fields": [{"field": "Nonexistent", "moments": ["first"]}]}, "cannot be accumulated"),
         ({"fields": [{"field": "Ucont", "moments": ["first"]}]}, "cannot be accumulated"),
         ({"covariances": [["Ucat", "Ucat"]]}, "pairs a field with itself"),
-        ({"covariances": [["Ucat", "Nvert"]]}, "in 'fields' as well"),
+        ({"fields": [{"field": "Nvert", "moments": ["first"]}]}, "It is named 'CellType'"),
+        ({"covariances": [["Ucat", "Nvert"]]}, "It is named 'CellType'"),
+        ({"covariances": [["Ucat", "CellType"]]}, "in 'fields' as well"),
         ({"covariances": [["Ucat", "P"], ["P", "Ucat"]]}, "more than once"),
         ({"name": ""}, "non-empty 'name'"),
     ],

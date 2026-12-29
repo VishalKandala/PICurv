@@ -299,38 +299,17 @@ static inline PetscReal MomFaceGabs(Cmpnts N, Cmpnts A, Cmpnts B)
     return PetscAbsReal(NN) + PetscAbsReal(AN) + PetscAbsReal(BN);
 }
 
-/* The nvert bands are the physical operator's (rhs.h): a cell is excluded from the estimate when
- * nvert > POISSON_SOLID_THRESHOLD, ComputeViscous() turns one-sided next to RHSIsBlankedSolid(),
- * and ComputeConvection()'s QUICK stencil is modified next to a cell that is not
- * RHSConvectsAsFluid(). */
-
-/* Read-only: does ANY of the six viscous faces entering cell (k,j,i) use an
- * nvert-selected one-sided cross-derivative? Conservative solid-band check over
- * the full 3x3x3 neighborhood that the per-face ComputeViscous() predicates can reach.
+/* Read-only: does any cell of the 3x3x3 neighbourhood of cell (k,j,i) hold something other than
+ * fluid? Then a viscous face of the cell can use ComputeViscous()'s one-sided cross-derivative.
  * Indices i +/- 1, j +/- 1, k +/- 1 are always valid on the interior loop range. */
-static PetscBool MomCellUsesOneSidedViscousStencil(PetscReal ***nvert, PetscInt k, PetscInt j, PetscInt i)
+static PetscBool MomCellHasNonFluidNeighbor(PetscReal ***cell_type, PetscInt k, PetscInt j, PetscInt i)
 {
     PROFILE_HELPER_BEGIN;
     for (PetscInt dk = -1; dk <= 1; dk++)
         for (PetscInt dj = -1; dj <= 1; dj++)
             for (PetscInt di = -1; di <= 1; di++) {
                 if (!dk && !dj && !di) continue;
-                if (RHSIsBlankedSolid(nvert[k+dk][j+dj][i+di])) { PROFILE_HELPER_END; return PETSC_TRUE; }
-            }
-    PROFILE_HELPER_END;
-    return PETSC_FALSE;
-}
-
-/* Read-only: is cell (k,j,i) IB-adjacent (any solid in its 3x3x3 neighborhood)?
- * Uses the SKIP band so it is consistent with the one-sided viscous trigger. */
-static PetscBool MomCellHasSolidNeighbor(PetscReal ***nvert, PetscInt k, PetscInt j, PetscInt i)
-{
-    PROFILE_HELPER_BEGIN;
-    for (PetscInt dk = -1; dk <= 1; dk++)
-        for (PetscInt dj = -1; dj <= 1; dj++)
-            for (PetscInt di = -1; di <= 1; di++) {
-                if (!dk && !dj && !di) continue;
-                if (nvert[k+dk][j+dj][i+di] > POISSON_SOLID_THRESHOLD) { PROFILE_HELPER_END; return PETSC_TRUE; }
+                if (!CellIsFluid(cell_type[k+dk][j+dj][i+di])) { PROFILE_HELPER_END; return PETSC_TRUE; }
             }
     PROFILE_HELPER_END;
     return PETSC_FALSE;
@@ -338,10 +317,10 @@ static PetscBool MomCellHasSolidNeighbor(PetscReal ***nvert, PetscInt k, PetscIn
 
 /* Read-only: is the QUICK reconstruction in one computational direction modified for
  * cell (k,j,i)? The cell uses BOTH faces in that direction (index f and f-1), whose
- * QUICK branches are gated by a non-periodic domain edge or by nvert blockers within
+ * QUICK branches are gated by a non-periodic domain edge or by cell_type blockers within
  * the stencil reach (including the second neighbor f-2). The +/-2 reads are guarded by
  * the ghost range [g0, g1) so they are safe for both periodic and non-periodic DMs. */
-static PetscBool MomQuickDirModified(PetscReal ***nvert, PetscInt a, PetscInt b, PetscInt c,
+static PetscBool MomQuickDirModified(PetscReal ***cell_type, PetscInt a, PetscInt b, PetscInt c,
                                      PetscInt idx, PetscInt m, PetscBool np0, PetscBool np1,
                                      PetscInt g0, PetscInt g1, char dir)
 {
@@ -357,29 +336,29 @@ static PetscBool MomQuickDirModified(PetscReal ***nvert, PetscInt a, PetscInt b,
            fluid -> conservatively classify the direction as modified (use 2.5). */
         if (p < g0 || p >= g1) { PROFILE_HELPER_END; return PETSC_TRUE; }
         PetscReal v;
-        if      (dir == 'i') v = nvert[a][b][p];
-        else if (dir == 'j') v = nvert[a][p][c];
-        else                 v = nvert[p][b][c];
-        if (!RHSConvectsAsFluid(v)) { PROFILE_HELPER_END; return PETSC_TRUE; }
+        if      (dir == 'i') v = cell_type[a][b][p];
+        else if (dir == 'j') v = cell_type[a][p][c];
+        else                 v = cell_type[p][b][c];
+        if (!CellIsFluid(v)) { PROFILE_HELPER_END; return PETSC_TRUE; }
     }
     PROFILE_HELPER_END;
     return PETSC_FALSE;
 }
 
 /* Active-row mask (3 bits: xi=1, eta=2, zeta=4) mirroring the final RHS masking.
- * A solid cell disables all rows; a positive solid neighbour or a positive non-periodic
+ * A cell that is not fluid disables all rows; a positive neighbour that is not fluid or a positive non-periodic
  * physical face disables the corresponding normal (staggered) row; TwoD disables the
  * homogeneous direction. Returns 0 only when the location carries no active unknown. */
-PetscInt MomCellActiveRows(PetscReal ***nvert, PetscInt k, PetscInt j, PetscInt i,
+PetscInt MomCellActiveRows(PetscReal ***cell_type, PetscInt k, PetscInt j, PetscInt i,
                            PetscInt mx, PetscInt my, PetscInt mz,
                            PetscBool np_x1, PetscBool np_y1, PetscBool np_z1, PetscInt twoD)
 {
     PROFILE_HELPER_BEGIN;
-    if (nvert[k][j][i] > POISSON_SOLID_THRESHOLD) { PROFILE_HELPER_END; return 0; }     /* solid cell: all rows inactive */
+    if (!CellIsFluid(cell_type[k][j][i])) { PROFILE_HELPER_END; return 0; }     /* not fluid: all rows inactive */
     PetscInt bits = 0x7;
-    if (nvert[k][j][i+1] > POISSON_SOLID_THRESHOLD) bits &= ~0x1;  /* positive xi neighbour solid   */
-    if (nvert[k][j+1][i] > POISSON_SOLID_THRESHOLD) bits &= ~0x2;  /* positive eta neighbour solid  */
-    if (nvert[k+1][j][i] > POISSON_SOLID_THRESHOLD) bits &= ~0x4;  /* positive zeta neighbour solid */
+    if (!CellIsFluid(cell_type[k][j][i+1])) bits &= ~0x1;  /* positive xi neighbour not fluid */
+    if (!CellIsFluid(cell_type[k][j+1][i])) bits &= ~0x2;  /* positive eta neighbour not fluid */
+    if (!CellIsFluid(cell_type[k+1][j][i])) bits &= ~0x4;  /* positive zeta neighbour not fluid */
     if (np_x1 && i == mx-2) bits &= ~0x1;                /* positive non-periodic xi face  */
     if (np_y1 && j == my-2) bits &= ~0x2;
     if (np_z1 && k == mz-2) bits &= ~0x4;
@@ -394,7 +373,7 @@ PetscInt MomCellActiveRows(PetscReal ***nvert, PetscInt k, PetscInt j, PetscInt 
  * @brief Practical conservative momentum pseudo-time stability estimate (shadow). See header.
  *
  * Operator-scaled estimate lambda = max_cell (a0/dt + lambda_c + lambda_nu) over active,
- * non-solid interior cells, blocks and MPI ranks (lambda_c already carries the per-direction
+ * fluid interior cells, blocks and MPI ranks (lambda_c already carries the per-direction
  * QUICK scheme factors -- it is NOT multiplied by f_c again here). Read-only; no halo exchange,
  * 5 global scalar collectives. NOT a proven spectral radius. Drives nothing in shadow mode.
  */
@@ -476,7 +455,7 @@ PetscErrorCode ComputeMomentumStabilityEstimate(UserCtx *user, PetscInt block_nu
         Cmpnts ***ucont, ***ucat = NULL;
         Cmpnts ***icsi, ***ieta, ***izet, ***jcsi, ***jeta, ***jzet, ***kcsi, ***keta, ***kzet;
         Cmpnts ***csi = NULL, ***eta = NULL, ***zet = NULL;
-        PetscReal ***aj, ***iaj, ***jaj, ***kaj, ***nvert, ***nut = NULL;
+        PetscReal ***aj, ***iaj, ***jaj, ***kaj, ***cell_type, ***nut = NULL;
 
         ierr = DMDAVecGetArrayRead(u->fda, u->lUcont, &ucont); CHKERRQ(ierr);
         ierr = DMDAVecGetArrayRead(u->da,  u->lAj,   &aj);     CHKERRQ(ierr);
@@ -492,7 +471,7 @@ PetscErrorCode ComputeMomentumStabilityEstimate(UserCtx *user, PetscInt block_nu
         ierr = DMDAVecGetArrayRead(u->fda, u->lKCsi, &kcsi);   CHKERRQ(ierr);
         ierr = DMDAVecGetArrayRead(u->fda, u->lKEta, &keta);   CHKERRQ(ierr);
         ierr = DMDAVecGetArrayRead(u->fda, u->lKZet, &kzet);   CHKERRQ(ierr);
-        ierr = DMDAVecGetArrayRead(u->da,  u->lNvert, &nvert); CHKERRQ(ierr);
+        ierr = DMDAVecGetArrayRead(u->da,  u->lCellType, &cell_type); CHKERRQ(ierr);
         if (has_nut) { ierr = DMDAVecGetArrayRead(u->da, u->lNu_t, &nut); CHKERRQ(ierr); }
         /* Cartesian velocity + cell metrics: always read so candidate D's gradient term
            (and hence rep->lambda_D) is meaningful regardless of the selected candidate.
@@ -512,7 +491,7 @@ PetscErrorCode ComputeMomentumStabilityEstimate(UserCtx *user, PetscInt block_nu
             for (PetscInt j = lys; j < lye; j++) {
                 for (PetscInt i = lxs; i < lxe; i++) {
                     /* ---- active-row mask: skip only locations with no active unknown ---- */
-                    const PetscInt rows = MomCellActiveRows(nvert, k, j, i, mx, my, mz,
+                    const PetscInt rows = MomCellActiveRows(cell_type, k, j, i, mx, my, mz,
                                                             npx1, npy1, npz1, twoD);
                     if (rows == 0) continue;
                     local_active++;
@@ -524,18 +503,18 @@ PetscErrorCode ComputeMomentumStabilityEstimate(UserCtx *user, PetscInt block_nu
                     }
 
                     /* ---- directional QUICK modification (per direction; both faces; 2nd neighbour) ---- */
-                    const PetscBool mod_x = MomQuickDirModified(nvert, k, j, i, i, mx, npx0, npx1,
+                    const PetscBool mod_x = MomQuickDirModified(cell_type, k, j, i, i, mx, npx0, npx1,
                                                                info.gxs, info.gxs+info.gxm, 'i');
-                    const PetscBool mod_y = MomQuickDirModified(nvert, k, j, i, j, my, npy0, npy1,
+                    const PetscBool mod_y = MomQuickDirModified(cell_type, k, j, i, j, my, npy0, npy1,
                                                                info.gys, info.gys+info.gym, 'j');
-                    const PetscBool mod_z = MomQuickDirModified(nvert, k, j, i, k, mz, npz0, npz1,
+                    const PetscBool mod_z = MomQuickDirModified(cell_type, k, j, i, k, mz, npz0, npz1,
                                                                info.gzs, info.gzs+info.gzm, 'k');
 
                     /* ---- classify cell: interior / physical-boundary / IB-adjacent ---- */
                     const PetscBool bnd = (PetscBool)((npx0 && i<=1) || (npx1 && i>=mx-2) ||
                                                       (npy0 && j<=1) || (npy1 && j>=my-2) ||
                                                       (npz0 && k<=1) || (npz1 && k>=mz-2));
-                    const PetscBool ib  = MomCellHasSolidNeighbor(nvert, k, j, i);
+                    const PetscBool ib  = MomCellHasNonFluidNeighbor(cell_type, k, j, i);
                     const PetscInt cls = ib ? 2 : (bnd ? 1 : 0);
 
                     /* ---- convective: six contravariant face fluxes, DIRECTIONAL QUICK factors ---- */
@@ -627,10 +606,10 @@ PetscErrorCode ComputeMomentumStabilityEstimate(UserCtx *user, PetscInt block_nu
                         lv *= 4.0;   /* 2 (two-face row-sum) x 2 (longitudinal full-stress) */
                     }
 
-                    /* one-sided viscous cross-derivative branch near a solid: conservative x2,
-                       applied ONCE per cell, after a complete 3x3x3 solid-band check. */
+                    /* one-sided viscous cross-derivative branch beside a cell that is not fluid:
+                       conservative x2, applied ONCE per cell. */
                     PetscInt one_sided = 0;
-                    if (!inviscid && MomCellUsesOneSidedViscousStencil(nvert, k, j, i)) {
+                    if (!inviscid && ib) {
                         one_sided = 1;
                         lv *= 2.0;
                     }
@@ -675,7 +654,7 @@ PetscErrorCode ComputeMomentumStabilityEstimate(UserCtx *user, PetscInt block_nu
         ierr = DMDAVecRestoreArrayRead(u->fda, u->lKCsi, &kcsi);   CHKERRQ(ierr);
         ierr = DMDAVecRestoreArrayRead(u->fda, u->lKEta, &keta);   CHKERRQ(ierr);
         ierr = DMDAVecRestoreArrayRead(u->fda, u->lKZet, &kzet);   CHKERRQ(ierr);
-        ierr = DMDAVecRestoreArrayRead(u->da,  u->lNvert, &nvert); CHKERRQ(ierr);
+        ierr = DMDAVecRestoreArrayRead(u->da,  u->lCellType, &cell_type); CHKERRQ(ierr);
         if (has_nut) { ierr = DMDAVecRestoreArrayRead(u->da, u->lNu_t, &nut); CHKERRQ(ierr); }
         ierr = DMDAVecRestoreArrayRead(u->fda, u->lUcat, &ucat); CHKERRQ(ierr);
         ierr = DMDAVecRestoreArrayRead(u->fda, u->lCsi,  &csi);  CHKERRQ(ierr);

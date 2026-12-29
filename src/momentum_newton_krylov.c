@@ -54,7 +54,7 @@ typedef struct MomentumNewtonKrylovContext {
     PetscReal initial_norm;
     /* These objects are owned by the solve context, which MomentumSolver_NewtonKrylov() builds
      * on its first call and keeps for the run (UserCtx::momentumNewtonKrylov): nothing they are
-     * built from changes between steps. The point-block pattern follows Nvert, which is fixed
+     * built from changes between steps. The point-block pattern follows CellType, which is fixed
      * for the run. */
     MomentumNewtonJacobian jacobian;
     MomentumPreconditionerEngine preconditioning_engine;
@@ -290,13 +290,13 @@ static PetscErrorCode MomentumNewtonKrylov_Validate(UserCtx *user)
                (user->boundary_faces[BC_FACE_POS_Z].mathematical_type == PERIODIC),
                PETSC_COMM_WORLD, PETSC_ERR_SUP, "Newton Krylov requires paired z-periodic faces.");
 
-    PetscCheck(user->Nvert != NULL, PETSC_COMM_SELF, PETSC_ERR_ARG_NULL,
-               "Newton Krylov requires the cell-mask vector Nvert.");
-    /* Solid cells no longer disqualify the solver: MomentumRowIsSolidMasked() gives
+    PetscCheck(user->CellType != NULL, PETSC_COMM_SELF, PETSC_ERR_ARG_NULL,
+               "Newton Krylov requires the cell-mask vector CellType.");
+    /* Cells that are not fluid do not disqualify the solver: MomentumRowIsNonFluid() gives
        their rows the same constrained treatment as any other row carrying no unknown,
-       which holds the flux on every face of a solid cell at zero. */
-    PetscCall(VecMax(user->Nvert, NULL, &mask_max));
-    LOG_ALLOW(GLOBAL, LOG_DEBUG, "Newton Krylov solid-cell mask maximum Nvert=%g.\n",
+       which holds the flux on every face of such a cell at zero. */
+    PetscCall(VecMax(user->CellType, NULL, &mask_max));
+    LOG_ALLOW(GLOBAL, LOG_DEBUG, "Newton Krylov largest cell type CellType=%g.\n",
               (double)mask_max);
     PROFILE_FUNCTION_END;
     PetscFunctionReturn(PETSC_SUCCESS);
@@ -367,7 +367,7 @@ static PetscErrorCode MomentumNewtonKrylov_ReadLinearizationConfig(
 }
 
 /**
- * @brief Row classification with solid-cell masking folded in.
+ * @brief Row classification with the cell types folded in.
  *
  * A masked row's residual is identically zero for every X, so it has a zero Jacobian
  * row and a zero column and its unknown is undetermined. It therefore needs the same
@@ -375,13 +375,13 @@ static PetscErrorCode MomentumNewtonKrylov_ReadLinearizationConfig(
  * classification so a periodic duplicate keeps its representative column.
  */
 static MomentumRowType MomentumNewtonKrylov_ClassifyRow(
-    UserCtx *user, const PetscReal ***nvert, PetscInt i, PetscInt j, PetscInt k,
+    UserCtx *user, const PetscReal ***cell_type, PetscInt i, PetscInt j, PetscInt k,
     PetscInt component, PetscInt *ri, PetscInt *rj, PetscInt *rk)
 {
     PROFILE_HELPER_BEGIN;
     const MomentumRowType type = ClassifyMomentumRow(user, i, j, k, component, ri, rj, rk);
 
-    if (type == MOM_ROW_PHYSICAL && MomentumRowIsSolidMasked(nvert, i, j, k, component))
+    if (type == MOM_ROW_PHYSICAL && MomentumRowIsNonFluid(cell_type, i, j, k, component))
         { PROFILE_HELPER_END; return MOM_ROW_FIXED_HOMOGENEOUS; }
     PROFILE_HELPER_END;
     return type;
@@ -581,7 +581,7 @@ static PetscErrorCode FrozenMomentumJacobian_AssemblePointBlocks(
 {
     DMDALocalInfo info = user->info;
     Cmpnts ***ucont = NULL, ***csi = NULL, ***eta = NULL, ***zet = NULL;
-    PetscReal ***aj = NULL, ***nvert = NULL, ***nu_t = NULL;
+    PetscReal ***aj = NULL, ***cell_type = NULL, ***nu_t = NULL;
     SimCtx *simCtx = user->simCtx;
     /* The eddy viscosity enters the preconditioner only when a turbulence model is
        actually producing one; without it the field may not even be allocated. */
@@ -612,7 +612,7 @@ static PetscErrorCode FrozenMomentumJacobian_AssemblePointBlocks(
     ierr = DMDAVecGetArrayRead(user->fda, user->lEta, &eta); if (ierr) goto cleanup;
     ierr = DMDAVecGetArrayRead(user->fda, user->lZet, &zet); if (ierr) goto cleanup;
     ierr = DMDAVecGetArrayRead(user->da, user->lAj, &aj); if (ierr) goto cleanup;
-    ierr = DMDAVecGetArrayRead(user->da, user->lNvert, &nvert); if (ierr) goto cleanup;
+    ierr = DMDAVecGetArrayRead(user->da, user->lCellType, &cell_type); if (ierr) goto cleanup;
     if (has_eddy_viscosity) {
         ierr = DMDAVecGetArrayRead(user->da, user->lNu_t, &nu_t); if (ierr) goto cleanup;
     }
@@ -623,7 +623,7 @@ static PetscErrorCode FrozenMomentumJacobian_AssemblePointBlocks(
                     MatStencil row = {.i = i, .j = j, .k = k, .c = component};
                     PetscInt ri, rj, rk;
                     MomentumRowType type = MomentumNewtonKrylov_ClassifyRow(
-                        user, (const PetscReal ***)nvert, i, j, k, component, &ri, &rj, &rk);
+                        user, (const PetscReal ***)cell_type, i, j, k, component, &ri, &rj, &rk);
                     if (type == MOM_ROW_PHYSICAL) {
                         PetscScalar block[9];
                         MatStencil cols[3] = {
@@ -651,7 +651,7 @@ static PetscErrorCode FrozenMomentumJacobian_AssemblePointBlocks(
     }
 cleanup:
     if (nu_t) { cleanup_ierr = DMDAVecRestoreArrayRead(user->da, user->lNu_t, &nu_t); if (!ierr) ierr = cleanup_ierr; }
-    if (nvert) { cleanup_ierr = DMDAVecRestoreArrayRead(user->da, user->lNvert, &nvert); if (!ierr) ierr = cleanup_ierr; }
+    if (cell_type) { cleanup_ierr = DMDAVecRestoreArrayRead(user->da, user->lCellType, &cell_type); if (!ierr) ierr = cleanup_ierr; }
     if (aj) { cleanup_ierr = DMDAVecRestoreArrayRead(user->da, user->lAj, &aj); if (!ierr) ierr = cleanup_ierr; }
     if (zet) { cleanup_ierr = DMDAVecRestoreArrayRead(user->fda, user->lZet, &zet); if (!ierr) ierr = cleanup_ierr; }
     if (eta) { cleanup_ierr = DMDAVecRestoreArrayRead(user->fda, user->lEta, &eta); if (!ierr) ierr = cleanup_ierr; }
@@ -666,18 +666,18 @@ static PetscErrorCode MomentumPreconditionerEngine_ApplyConstraintRows(
     UserCtx *user, Mat preconditioning_matrix)
 {
     DMDALocalInfo info = user->info;
-    const PetscReal ***nvert = NULL;
+    const PetscReal ***cell_type = NULL;
 
     PetscFunctionBeginUser;
     PROFILE_HELPER_BEGIN;
-    PetscCall(DMDAVecGetArrayRead(user->da, user->lNvert, &nvert));
+    PetscCall(DMDAVecGetArrayRead(user->da, user->lCellType, &cell_type));
     for (PetscInt k = info.zs; k < info.zs + info.zm; ++k) {
         for (PetscInt j = info.ys; j < info.ys + info.ym; ++j) {
             for (PetscInt i = info.xs; i < info.xs + info.xm; ++i) {
                 for (PetscInt component = 0; component < 3; ++component) {
                     PetscInt ri, rj, rk;
                     MomentumRowType type = MomentumNewtonKrylov_ClassifyRow(
-                        user, nvert, i, j, k, component, &ri, &rj, &rk);
+                        user, cell_type, i, j, k, component, &ri, &rj, &rk);
                     if (type != MOM_ROW_PHYSICAL) {
                         MatStencil row = {.i = i, .j = j, .k = k, .c = component};
                         MatStencil columns[2] = {row, row};
@@ -696,7 +696,7 @@ static PetscErrorCode MomentumPreconditionerEngine_ApplyConstraintRows(
             }
         }
     }
-    PetscCall(DMDAVecRestoreArrayRead(user->da, user->lNvert, &nvert));
+    PetscCall(DMDAVecRestoreArrayRead(user->da, user->lCellType, &cell_type));
     PROFILE_HELPER_END;
     PetscFunctionReturn(PETSC_SUCCESS);
 }
@@ -891,7 +891,7 @@ static PetscErrorCode MomentumPreconditionerEngine_CreateExactPointBlockMatrix(
     PetscInt local_size, global_size, ownership_start, ownership_end;
     PetscInt *diagonal_nnz = NULL, *offdiagonal_nnz = NULL;
     PetscInt ghost_starts[4] = {0, 0, 0, 0}, ghost_sizes[3] = {0, 0, 0};
-    const PetscReal ***nvert = NULL;
+    const PetscReal ***cell_type = NULL;
     PetscErrorCode ierr = PETSC_SUCCESS, cleanup_ierr;
 
     PetscFunctionBeginUser;
@@ -911,7 +911,7 @@ static PetscErrorCode MomentumPreconditionerEngine_CreateExactPointBlockMatrix(
     ierr = DMGetLocalToGlobalMapping(user->fda, &local_to_global); if (ierr) goto cleanup;
     ghost_starts[0] = info.gxs; ghost_starts[1] = info.gys; ghost_starts[2] = info.gzs;
     ghost_sizes[0] = info.gxm; ghost_sizes[1] = info.gym; ghost_sizes[2] = info.gzm;
-    ierr = DMDAVecGetArrayRead(user->da, user->lNvert, &nvert); if (ierr) goto cleanup;
+    ierr = DMDAVecGetArrayRead(user->da, user->lCellType, &cell_type); if (ierr) goto cleanup;
 
     for (PetscInt k = info.zs; k < info.zs + info.zm; ++k) {
         for (PetscInt j = info.ys; j < info.ys + info.ym; ++j) {
@@ -922,7 +922,7 @@ static PetscErrorCode MomentumPreconditionerEngine_CreateExactPointBlockMatrix(
                     MatStencil column_stencils[3];
                     PetscInt row_local, row, column_locals[3], columns[3];
                     MomentumRowType type = MomentumNewtonKrylov_ClassifyRow(
-                        user, nvert, i, j, k, component, &ri, &rj, &rk);
+                        user, cell_type, i, j, k, component, &ri, &rj, &rk);
 
                     if (type == MOM_ROW_PHYSICAL) {
                         column_count = 3;
@@ -1017,8 +1017,8 @@ static PetscErrorCode MomentumPreconditionerEngine_CreateExactPointBlockMatrix(
     matrix = NULL;
 
 cleanup:
-    if (nvert) {
-        cleanup_ierr = DMDAVecRestoreArrayRead(user->da, user->lNvert, &nvert);
+    if (cell_type) {
+        cleanup_ierr = DMDAVecRestoreArrayRead(user->da, user->lCellType, &cell_type);
         if (!ierr) ierr = cleanup_ierr;
     }
     cleanup_ierr = MatDestroy(&matrix); if (!ierr) ierr = cleanup_ierr;
