@@ -1,0 +1,1 @@
+- EXPERIMENTAL: particles that cannot be placed in a cell at start-up or on restart are removed and counted before anything is interpolated to them, where they aborted runs on periodic twisted grids and took a wrong value beside walls (#61); a particle that keeps changing ranks across a periodic seam is counted as lost, where it stopped the run (#62).
