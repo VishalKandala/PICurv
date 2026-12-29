@@ -1211,316 +1211,61 @@ PetscErrorCode CalculateOutletProperties(UserCtx *user)
 PetscErrorCode CalculateFaceCenterAndArea(UserCtx *user, BCFace face_id, 
                                           Cmpnts *face_center, PetscReal *face_area)
 {
-    PetscErrorCode ierr;
-    DMDALocalInfo  info;
-    
-    // ========================================================================
-    // Local accumulators for this rank's contribution
-    // ========================================================================
-    PetscReal      local_sum[3] = {0.0, 0.0, 0.0};  ///< Local sum of (x,y,z) coordinates
-    PetscReal      localAreaSum = 0.0;               ///< Local sum of face area magnitudes
-    PetscCount     local_n_points = 0;               ///< Local count of nodes
-    
-    // ========================================================================
-    // Global accumulators after MPI reduction
-    // ========================================================================
-    PetscReal      global_sum[3] = {0.0, 0.0, 0.0};  ///< Global sum of coordinates
-    PetscReal      globalAreaSum = 0.0;              ///< Global sum of areas
-    PetscCount     global_n_points = 0;              ///< Global count of nodes
-    
-    // ========================================================================
-    // Grid information and array pointers
-    // ========================================================================
-    info = user->info;
-    
-    // Rank's owned range in global indices
-    PetscInt       xs = info.xs, xe = info.xs + info.xm;  ///< i-range: [xs, xe)
-    PetscInt       ys = info.ys, ye = info.ys + info.ym;  ///< j-range: [ys, ye)
-    PetscInt       zs = info.zs, ze = info.zs + info.zm;  ///< k-range: [zs, ze)
-    
-    // Global domain dimensions (total allocated, includes dummy at end)
-    PetscInt       mx = info.mx, my = info.my, mz = info.mz;
-    PetscInt       IM = user->IM;  ///< Physical domain size in i (exclude dummy)
-    PetscInt       JM = user->JM;  ///< Physical domain size in j (exclude dummy)
-    PetscInt       KM = user->KM;  ///< Physical domain size in k (exclude dummy)
-
-    // ========================================================================
-    // Interior loop bounds (adjusted to avoid ghost/boundary cells)
-    // These are used for nvert checks where we need valid cell indices
-    // ========================================================================
-    PetscInt lxs = xs; if(xs == 0)  lxs = xs + 1;   ///< Start at 1 if on -Xi boundary
-    PetscInt lxe = xe; if(xe == mx) lxe = xe - 1;   ///< End at mx-1 if on +Xi boundary
-    PetscInt lys = ys; if(ys == 0)  lys = ys + 1;   ///< Start at 1 if on -Eta boundary
-    PetscInt lye = ye; if(ye == my) lye = ye - 1;   ///< End at my-1 if on +Eta boundary
-    PetscInt lzs = zs; if(zs == 0)  lzs = zs + 1;   ///< Start at 1 if on -Zeta boundary
-    PetscInt lze = ze; if(ze == mz) lze = ze - 1;   ///< End at mz-1 if on +Zeta boundary
-
-    // ========================================================================
-    // Physical node bounds (exclude dummy indices at mx-1, my-1, mz-1)
-    // These are used for coordinate loops where we want ALL physical nodes
-    // ========================================================================
-    PetscInt i_max = (xe == mx) ? mx - 1 : xe;  ///< Exclude dummy at i=mx-1 (e.g., i=25)
-    PetscInt j_max = (ye == my) ? my - 1 : ye;  ///< Exclude dummy at j=my-1 (e.g., j=25)
-    PetscInt k_max = (ze == mz) ? mz - 1 : ze;  ///< Exclude dummy at k=mz-1 (e.g., k=97)
-
-    // ========================================================================
-    // Array pointers for field access
-    // ========================================================================
-    Vec            lCoor;                       ///< Local ghosted coordinate vector
-    Cmpnts         ***coor;                    ///< Nodal coordinates [k][j][i]
-    Cmpnts         ***csi, ***eta, ***zet;    ///< Face metric tensors [k][j][i]
-    PetscReal      ***nvert;                   ///< Cell blanking field [k][j][i] (shifted +1)
+    PetscErrorCode       ierr;
+    const DMDALocalInfo *info = &user->info;
+    BoundaryFaceElements e;
+    PetscReal            local_sum[3] = {0.0, 0.0, 0.0};   // This rank's sum of the face's node coordinates
+    PetscReal            localAreaSum = 0.0;               // This rank's sum of face-element areas
+    PetscCount           local_n_points = 0;               // This rank's count of the face's nodes
+    PetscReal            global_sum[3] = {0.0, 0.0, 0.0};
+    PetscReal            globalAreaSum = 0.0;
+    PetscCount           global_n_points = 0;
 
     PetscFunctionBeginUser;
     PROFILE_FUNCTION_BEGIN;
 
-    // ========================================================================
-    // Step 1: Check if this rank owns the specified boundary face
-    // ========================================================================
-    PetscBool owns_face = PETSC_FALSE;
-    ierr = CanRankServiceFace(&info,IM,JM,KM,face_id,&owns_face); CHKERRQ(ierr);
-    if(owns_face){    
-        // ========================================================================
-        // Step 2: Get read-only array access for all required fields
-        // ========================================================================
-        lCoor = user->lCoor;
-        ierr = DMDAVecGetArrayRead(user->fda, lCoor, &coor); CHKERRQ(ierr);
-        ierr = DMDAVecGetArrayRead(user->da, user->lNvert, &nvert); CHKERRQ(ierr);
-        ierr = DMDAVecGetArrayRead(user->fda, user->lCsi, &csi); CHKERRQ(ierr);
-        ierr = DMDAVecGetArrayRead(user->fda, user->lEta, &eta); CHKERRQ(ierr);
-        ierr = DMDAVecGetArrayRead(user->fda, user->lZet, &zet); CHKERRQ(ierr);
+    PetscCall(GetBoundaryFaceElements(user, face_id, &e));
+    if (e.n[0] * e.n[1] > 0) {
+        const Vec          lmetric = (e.normal == 0) ? user->lCsi : (e.normal == 1) ? user->lEta : user->lZet;
+        const PetscInt     start[3] = {info->xs, info->ys, info->zs};
+        // Owned nodes, without the dummy point at m - 1 that holds no node.
+        const PetscInt     end[3] = {PetscMin(info->xs + info->xm, info->mx - 1), PetscMin(info->ys + info->ym, info->my - 1),
+                                     PetscMin(info->zs + info->zm, info->mz - 1)};
+        const Cmpnts    ***coor, ***metric;
+        const PetscReal ***nvert;
 
-        // ========================================================================
-        // Step 3: Loop over the specified face and accumulate center and area
-        // ========================================================================
-        switch (face_id) {
-            
-            // ====================================================================
-            // BC_FACE_NEG_X: Face at i=0 (bottom boundary in i-direction)
-            // ====================================================================
-            case BC_FACE_NEG_X:
-                if (xs == 0) {
-                    PetscInt i = 0;  // Face is at node index i=0
-                    
-                    // ---- Part 1: Center calculation (ALL physical nodes) ----
-                    // Loop over ALL physical nodes on this face
-                    // For my=26, mz=98: j∈[0,24], k∈[0,96] → 25×97 = 2,425 nodes
-                    for (PetscInt k = zs; k < k_max; k++) {
-                        for (PetscInt j = ys; j < j_max; j++) {
-                            // Accumulate coordinates at node [k][j][0]
-                            local_sum[0] += coor[k][j][i].x;
-                            local_sum[1] += coor[k][j][i].y;
-                            local_sum[2] += coor[k][j][i].z;
-                            local_n_points++;
-                        }
-                    }
-                    
-                    // ---- Part 2: Area calculation (INTERIOR cells only) ----
-                    // Loop over interior range where nvert checks are valid
-                    // For my=26, mz=98: j∈[1,24], k∈[1,96] → 24×96 = 2,304 cells
-                    for (PetscInt k = lzs; k < lze; k++) {
-                        for (PetscInt j = lys; j < lye; j++) {
-                            // Check if adjacent cell is fluid
-                            // nvert[k][j][i+1] = nvert[k][j][1] checks Cell 0
-                            // (Physical Cell 0 in j-k plane, stored at shifted index [1])
-                            if (nvert[k][j][i+1] < 0.1) {
-                                // Cell is fluid - add face area contribution
-                                // Face area = magnitude of csi metric at [k][j][0]
-                                localAreaSum += sqrt(csi[k][j][i].x * csi[k][j][i].x +
-                                                csi[k][j][i].y * csi[k][j][i].y +
-                                                csi[k][j][i].z * csi[k][j][i].z);
-                            }
-                        }
-                    }
-                }
-                break;
-                
-            // ====================================================================
-            // BC_FACE_POS_X: Face at i=IM-1 (top boundary in i-direction)
-            // ====================================================================
-            case BC_FACE_POS_X:
-                if (xe == mx) {
-                    PetscInt i = mx - 2;  // Last physical node (e.g., i=24 for mx=26)
-                    
-                    // ---- Part 1: Center calculation (ALL physical nodes) ----
-                    for (PetscInt k = zs; k < k_max; k++) {
-                        for (PetscInt j = ys; j < j_max; j++) {
-                            local_sum[0] += coor[k][j][i].x;
-                            local_sum[1] += coor[k][j][i].y;
-                            local_sum[2] += coor[k][j][i].z;
-                            local_n_points++;
-                        }
-                    }
-                    
-                    // ---- Part 2: Area calculation (INTERIOR cells only) ----
-                    for (PetscInt k = lzs; k < lze; k++) {
-                        for (PetscInt j = lys; j < lye; j++) {
-                            // Check if adjacent cell is fluid
-                            // nvert[k][j][i] = nvert[k][j][24] checks last cell (Cell 23)
-                            // (Physical Cell 23, stored at shifted index [24])
-                            if (nvert[k][j][i] < 0.1) {
-                                // Face area = magnitude of csi metric at [k][j][24]
-                                localAreaSum += sqrt(csi[k][j][i].x * csi[k][j][i].x +
-                                                csi[k][j][i].y * csi[k][j][i].y +
-                                                csi[k][j][i].z * csi[k][j][i].z);
-                            }
-                        }
-                    }
-                }
-                break;
-                
-            // ====================================================================
-            // BC_FACE_NEG_Y: Face at j=0 (bottom boundary in j-direction)
-            // ====================================================================
-            case BC_FACE_NEG_Y:
-                if (ys == 0) {
-                    PetscInt j = 0;  // Face is at node index j=0
-                    
-                    // ---- Part 1: Center calculation (ALL physical nodes) ----
-                    // For mx=26, mz=98: i∈[0,24], k∈[0,96] → 25×97 = 2,425 nodes
-                    for (PetscInt k = zs; k < k_max; k++) {
-                        for (PetscInt i = xs; i < i_max; i++) {
-                            local_sum[0] += coor[k][j][i].x;
-                            local_sum[1] += coor[k][j][i].y;
-                            local_sum[2] += coor[k][j][i].z;
-                            local_n_points++;
-                        }
-                    }
-                    
-                    // ---- Part 2: Area calculation (INTERIOR cells only) ----
-                    // For mx=26, mz=98: i∈[1,24], k∈[1,96] → 24×96 = 2,304 cells
-                    for (PetscInt k = lzs; k < lze; k++) {
-                        for (PetscInt i = lxs; i < lxe; i++) {
-                            // nvert[k][j+1][i] = nvert[k][1][i] checks Cell 0
-                            if (nvert[k][j+1][i] < 0.1) {
-                                // Face area = magnitude of eta metric at [k][0][i]
-                                localAreaSum += sqrt(eta[k][j][i].x * eta[k][j][i].x +
-                                                eta[k][j][i].y * eta[k][j][i].y +
-                                                eta[k][j][i].z * eta[k][j][i].z);
-                            }
-                        }
-                    }
-                }
-                break;
-                
-            // ====================================================================
-            // BC_FACE_POS_Y: Face at j=JM-1 (top boundary in j-direction)
-            // ====================================================================
-            case BC_FACE_POS_Y:
-                if (ye == my) {
-                    PetscInt j = my - 2;  // Last physical node (e.g., j=24 for my=26)
-                    
-                    // ---- Part 1: Center calculation (ALL physical nodes) ----
-                    for (PetscInt k = zs; k < k_max; k++) {
-                        for (PetscInt i = xs; i < i_max; i++) {
-                            local_sum[0] += coor[k][j][i].x;
-                            local_sum[1] += coor[k][j][i].y;
-                            local_sum[2] += coor[k][j][i].z;
-                            local_n_points++;
-                        }
-                    }
-                    
-                    // ---- Part 2: Area calculation (INTERIOR cells only) ----
-                    for (PetscInt k = lzs; k < lze; k++) {
-                        for (PetscInt i = lxs; i < lxe; i++) {
-                            // nvert[k][j][i] = nvert[k][24][i] checks last cell (Cell 23)
-                            if (nvert[k][j][i] < 0.1) {
-                                // Face area = magnitude of eta metric at [k][24][i]
-                                localAreaSum += sqrt(eta[k][j][i].x * eta[k][j][i].x +
-                                                eta[k][j][i].y * eta[k][j][i].y +
-                                                eta[k][j][i].z * eta[k][j][i].z);
-                            }
-                        }
-                    }
-                }
-                break;
-                
-            // ====================================================================
-            // BC_FACE_NEG_Z: Face at k=0 (inlet, bottom boundary in k-direction)
-            // ====================================================================
-            case BC_FACE_NEG_Z:
-                if (zs == 0) {
-                    PetscInt k = 0;  // Face is at node index k=0
-                    
-                    // ---- Part 1: Center calculation (ALL physical nodes) ----
-                    // For mx=26, my=26: i∈[0,24], j∈[0,24] → 25×25 = 625 nodes
-                    for (PetscInt j = ys; j < j_max; j++) {
-                        for (PetscInt i = xs; i < i_max; i++) {
-                            local_sum[0] += coor[k][j][i].x;
-                            local_sum[1] += coor[k][j][i].y;
-                            local_sum[2] += coor[k][j][i].z;
-                            local_n_points++;
-                        }
-                    }
-                    
-                    // ---- Part 2: Area calculation (INTERIOR cells only) ----
-                    // For mx=26, my=26: i∈[1,24], j∈[1,24] → 24×24 = 576 cells
-                    for (PetscInt j = lys; j < lye; j++) {
-                        for (PetscInt i = lxs; i < lxe; i++) {
-                            // nvert[k+1][j][i] = nvert[1][j][i] checks Cell 0
-                            // (Physical Cell 0 in i-j plane, stored at shifted index [1])
-                            if (nvert[k+1][j][i] < 0.1) {
-                                // Face area = magnitude of zet metric at [0][j][i]
-                                localAreaSum += sqrt(zet[k][j][i].x * zet[k][j][i].x +
-                                                zet[k][j][i].y * zet[k][j][i].y +
-                                                zet[k][j][i].z * zet[k][j][i].z);
-                            }
-                        }
-                    }
-                }
-                break;
-                
-            // ====================================================================
-            // BC_FACE_POS_Z: Face at k=KM-1 (outlet, top boundary in k-direction)
-            // ====================================================================
-            case BC_FACE_POS_Z:
-                if (ze == mz) {
-                    PetscInt k = mz - 2;  // Last physical node (e.g., k=96 for mz=98)
-                    
-                    // ---- Part 1: Center calculation (ALL physical nodes) ----
-                    // For mx=26, my=26: i∈[0,24], j∈[0,24] → 25×25 = 625 nodes
-                    for (PetscInt j = ys; j < j_max; j++) {
-                        for (PetscInt i = xs; i < i_max; i++) {
-                            local_sum[0] += coor[k][j][i].x;
-                            local_sum[1] += coor[k][j][i].y;
-                            local_sum[2] += coor[k][j][i].z;
-                            local_n_points++;
-                        }
-                    }
-                    
-                    // ---- Part 2: Area calculation (INTERIOR cells only) ----
-                    // For mx=26, my=26: i∈[1,24], j∈[1,24] → 24×24 = 576 cells
-                    for (PetscInt j = lys; j < lye; j++) {
-                        for (PetscInt i = lxs; i < lxe; i++) {
-                            // nvert[k][j][i] = nvert[96][j][i] checks last cell (Cell 95)
-                            // (Physical Cell 95, stored at shifted index [96])
-                            if (nvert[k][j][i] < 0.1) {
-                                // Face area = magnitude of zet metric at [96][j][i]
-                                localAreaSum += sqrt(zet[k][j][i].x * zet[k][j][i].x +
-                                                zet[k][j][i].y * zet[k][j][i].y +
-                                                zet[k][j][i].z * zet[k][j][i].z);
-                            }
-                        }
-                    }
-                }
-                break;
-                
-            default:
-                SETERRQ(PETSC_COMM_WORLD, PETSC_ERR_ARG_OUTOFRANGE, 
-                        "Unknown face_id %d in CalculateFaceCenterAndArea", face_id);
+        PetscCall(DMDAVecGetArrayRead(user->fda, user->lCoor, (void *)&coor));
+        PetscCall(DMDAVecGetArrayRead(user->da, user->lNvert, (void *)&nvert));
+        PetscCall(DMDAVecGetArrayRead(user->fda, lmetric, (void *)&metric));
+
+        // The centre averages every node of the face, edges and corners included.
+        for (PetscInt b = start[e.b]; b < end[e.b]; b++)
+        for (PetscInt a = start[e.a]; a < end[e.a]; a++) {
+            PetscInt n[3];
+
+            n[e.normal] = e.layer; n[e.a] = a; n[e.b] = b;
+            local_sum[0] += coor[n[2]][n[1]][n[0]].x;
+            local_sum[1] += coor[n[2]][n[1]][n[0]].y;
+            local_sum[2] += coor[n[2]][n[1]][n[0]].z;
+            local_n_points++;
         }
-        
-        // ========================================================================
-        // Step 4: Restore array access (release pointers)
-        // ========================================================================
-        ierr = DMDAVecRestoreArrayRead(user->fda, lCoor, &coor); CHKERRQ(ierr);
-        ierr = DMDAVecRestoreArrayRead(user->da, user->lNvert, &nvert); CHKERRQ(ierr);
-        ierr = DMDAVecRestoreArrayRead(user->fda, user->lCsi, &csi); CHKERRQ(ierr);
-        ierr = DMDAVecRestoreArrayRead(user->fda, user->lEta, &eta); CHKERRQ(ierr);
-        ierr = DMDAVecRestoreArrayRead(user->fda, user->lZet, &zet); CHKERRQ(ierr);
-    }    
+        // The area is that of the elements beside a fluid cell.
+        for (PetscInt q = 0; q < e.n[1]; q++)
+        for (PetscInt p = 0; p < e.n[0]; p++) {
+            PetscInt c[3], f[3], d[3];
+
+            GetBoundaryFaceElementIndices(&e, p, q, c, f, d);
+            if (nvert[c[2]][c[1]][c[0]] >= 0.1) continue;
+            const Cmpnts S = metric[f[2]][f[1]][f[0]];
+            localAreaSum += sqrt(S.x * S.x + S.y * S.y + S.z * S.z);
+        }
+
+        PetscCall(DMDAVecRestoreArrayRead(user->fda, lmetric, (void *)&metric));
+        PetscCall(DMDAVecRestoreArrayRead(user->da, user->lNvert, (void *)&nvert));
+        PetscCall(DMDAVecRestoreArrayRead(user->fda, user->lCoor, (void *)&coor));
+    }
     // ========================================================================
-    // Step 5: Perform MPI reductions to get global sums
+    // Perform MPI reductions to get global sums
     // ========================================================================
     // Sum coordinate contributions from all ranks
     ierr = MPI_Allreduce(local_sum, global_sum, 3, MPI_DOUBLE, MPI_SUM, 
@@ -1535,7 +1280,7 @@ PetscErrorCode CalculateFaceCenterAndArea(UserCtx *user, BCFace face_id,
                          PETSC_COMM_WORLD); CHKERRQ(ierr);
 
     // ========================================================================
-    // Step 6: Calculate geometric center by averaging coordinates
+    // Calculate geometric center by averaging coordinates
     // ========================================================================
     if (global_n_points > 0) {
         face_center->x = global_sum[0] / global_n_points;
@@ -1555,7 +1300,7 @@ PetscErrorCode CalculateFaceCenterAndArea(UserCtx *user, BCFace face_id,
     }
     
     // ========================================================================
-    // Step 7: Return computed total area
+    // Return computed total area
     // ========================================================================
     *face_area = globalAreaSum;
     LOG_ALLOW(GLOBAL, LOG_INFO, 
