@@ -396,8 +396,8 @@ PetscErrorCode ImmersedSurfaceFindNearestPoint(const ImmersedSurface *surface, C
  *          and direction mean nothing there. A flat wall through a row of cell centres then has
  *          them all on the same side.
  */
-static PetscErrorCode FindNearestBody(const SimCtx *simCtx, Cmpnts location, PetscInt *body, Cmpnts *surface_point,
-                                      PetscReal *distance)
+static PetscErrorCode FindNearestBody(const SimCtx *simCtx, Cmpnts location, PetscInt excluded_body, PetscInt *body,
+                                      Cmpnts *surface_point, PetscReal *distance)
 {
     PetscFunctionBeginUser;
     PROFILE_HELPER_BEGIN;
@@ -406,6 +406,7 @@ static PetscErrorCode FindNearestBody(const SimCtx *simCtx, Cmpnts location, Pet
         Cmpnts    point;
         PetscReal outward;
 
+        if (n == excluded_body) continue;
         PetscCall(ImmersedSurfaceFindNearestPoint(&simCtx->immersedBodies[n].surface, location, &point, &outward));
         {
             const ImmersedSurfaceNode *root = &simCtx->immersedBodies[n].surface.nodes[0];
@@ -446,7 +447,7 @@ PetscErrorCode ComputeSurfaceDistance(UserCtx *user)
             for (PetscInt i = lo[0]; i < hi[0]; ++i) {
                 PetscInt body = 0;
                 Cmpnts   point;
-                PetscCall(FindNearestBody(simCtx, cent[k][j][i], &body, &point, &distance[k][j][i]));
+                PetscCall(FindNearestBody(simCtx, cent[k][j][i], -1, &body, &point, &distance[k][j][i]));
                 if (distance[k][j][i] <= 0.0) simCtx->immersedBodies[body].solid_cells++;
             }
         }
@@ -896,7 +897,7 @@ PetscErrorCode BuildImmersedBoundaryCells(UserCtx *user)
                 struct ImmersedBody         *body;
 
                 cell->i = i; cell->j = j; cell->k = k;
-                PetscCall(FindNearestBody(simCtx, cent[k][j][i], &cell->body, &cell->surface_point, &cell->wall_distance));
+                PetscCall(FindNearestBody(simCtx, cent[k][j][i], -1, &cell->body, &cell->surface_point, &cell->wall_distance));
                 /* The cell's centre is in the fluid, so the way to it from the wall is the normal into the fluid. */
                 cell->normal = AddScaled(zero, 1.0 / cell->wall_distance, Difference(cent[k][j][i], cell->surface_point));
                 PetscCall(ChooseDonors(user, cent, cell_type, distance, cell));
@@ -1322,8 +1323,17 @@ PetscErrorCode BalanceImmersedBodyFlux(UserCtx *user)
 
 /** @brief A triangle being cut into pieces. */
 typedef struct SurfacePiece {
-    Cmpnts corner[3];
+    Cmpnts    corner[3];
+    PetscBool clear_of_bodies; /**< No other body covers any of it. */
 } SurfacePiece;
+
+/** @brief The centroid of a piece. */
+static inline Cmpnts PieceCentre(const SurfacePiece *piece)
+{
+    const Cmpnts *corner = piece->corner;
+
+    return AddScaled(corner[0], 1.0 / 3.0, AddScaled(Difference(corner[1], corner[0]), 1.0, Difference(corner[2], corner[0])));
+}
 
 /** @brief Cut a piece across its longest edge into two. */
 static inline void HalvePiece(const SurfacePiece *piece, int longest_edge, SurfacePiece halves[2])
@@ -1331,6 +1341,7 @@ static inline void HalvePiece(const SurfacePiece *piece, int longest_edge, Surfa
     const Cmpnts start = piece->corner[longest_edge], end = piece->corner[(longest_edge + 1) % 3];
     const Cmpnts opposite = piece->corner[(longest_edge + 2) % 3], middle = AddScaled(start, 0.5, Difference(end, start));
 
+    halves[0].clear_of_bodies = halves[1].clear_of_bodies = piece->clear_of_bodies;
     halves[0].corner[0] = start; halves[0].corner[1] = middle; halves[0].corner[2] = opposite;
     halves[1].corner[0] = middle; halves[1].corner[1] = end; halves[1].corner[2] = opposite;
 }
@@ -1359,12 +1370,13 @@ static inline void ClipPolygon(Cmpnts *polygon, int *corners, Cmpnts plane_point
 
 /**
  * @brief The nearest of a rank's boundary cells of one body to a location, by surface point.
- * @details The cells are ordered by the x coordinate of their surface points, and the walk away from
- *          the location's own x stops where that alone is farther than the best. Of equally near
+ * @details The cells are ordered by one coordinate of their surface points, and the walk away from
+ *          the location's own stops where that alone is farther than the best. Of equally near
  *          cells the one with the lowest number in the grid is used.
  * @param[in]  cells       The rank's boundary cells.
  * @param[in]  count       How many belong to the body.
- * @param[in]  x_order     Their surface points' x, ascending.
+ * @param[in]  order_axis  The coordinate that orders them: 0 is x, 1 is y, 2 is z.
+ * @param[in]  coordinates Their surface points' values of it, ascending.
  * @param[in]  cell_order  Their entries in @p cells, in that order.
  * @param[in]  info        Layout that numbers the cells.
  * @param[in]  location    Query location.
@@ -1372,7 +1384,7 @@ static inline void ClipPolygon(Cmpnts *polygon, int *corners, Cmpnts plane_point
  * @param[out] distance_squared Squared distance to its surface point.
  * @param[out] grid_number Its number in the grid.
  */
-static PetscErrorCode FindNearestBoundaryCell(const struct ImmersedBoundaryCell *cells, PetscInt count, const PetscReal *x_order,
+static PetscErrorCode FindNearestBoundaryCell(const struct ImmersedBoundaryCell *cells, PetscInt count, PetscInt order_axis, const PetscReal *coordinates,
                                               const PetscInt *cell_order, const DMDALocalInfo *info, Cmpnts location,
                                               PetscInt *nearest, PetscReal *distance_squared, PetscInt64 *grid_number)
 {
@@ -1385,7 +1397,7 @@ static PetscErrorCode FindNearestBoundaryCell(const struct ImmersedBoundaryCell 
     *grid_number = PETSC_INT64_MAX;
     while (first_above < end) {
         const PetscInt middle = (first_above + end) / 2;
-        if (x_order[middle] < location.x) first_above = middle + 1;
+        if (coordinates[middle] < Component(location, order_axis)) first_above = middle + 1;
         else end = middle;
     }
     for (int step = -1; step <= 1; step += 2) {
@@ -1395,7 +1407,7 @@ static PetscErrorCode FindNearestBoundaryCell(const struct ImmersedBoundaryCell 
             const PetscReal                    squared = DotProduct(offset, offset);
             const PetscInt64                   number = cell->i + (PetscInt64)info->mx * (cell->j + (PetscInt64)info->my * cell->k);
 
-            if (offset.x * offset.x > *distance_squared) break;
+            if (PetscSqr(Component(offset, order_axis)) > *distance_squared) break;
             if (squared > *distance_squared || (squared == *distance_squared && number > *grid_number)) continue;
             *distance_squared = squared; *grid_number = number; *nearest = cell_order[n];
         }
@@ -1418,13 +1430,13 @@ PetscErrorCode BuildImmersedSurfacePatches(UserCtx *user)
     const Vec          face_centre_vectors[3] = {user->lCentx, user->lCenty, user->lCentz};
     const Cmpnts    ***metric[3] = {NULL, NULL, NULL}, ***face_centre[3] = {NULL, NULL, NULL};
     const PetscReal ***inverse_volume = NULL;
-    PetscReal         *x_order = NULL;
+    PetscReal         *coordinates = NULL;
     PetscInt          *cell_order = NULL, capacity = 0, patch_count = 0;
 
     PetscFunctionBeginUser;
     PROFILE_FUNCTION_BEGIN;
     PetscCall(PetscFree(user->immersed_surface_patches));
-    PetscCall(PetscMalloc2(user->immersed_boundary_cell_count, &x_order, user->immersed_boundary_cell_count, &cell_order));
+    PetscCall(PetscMalloc2(user->immersed_boundary_cell_count, &coordinates, user->immersed_boundary_cell_count, &cell_order));
     for (int axis = 0; axis < 3; ++axis) {
         PetscCall(DMDAVecGetArrayRead(user->fda, metric_vectors[axis], (void *)&metric[axis]));
         PetscCall(DMDAVecGetArrayRead(user->fda, face_centre_vectors[axis], (void *)&face_centre[axis]));
@@ -1435,19 +1447,31 @@ PetscErrorCode BuildImmersedSurfacePatches(UserCtx *user)
         struct ImmersedBody   *body = &simCtx->immersedBodies[n];
         const ImmersedSurface *surface = &body->surface;
         const PetscInt         first_patch = patch_count;
-        PetscInt               cell_count = 0, piece_count = surface->num_triangles;
-        PetscReal              area = 0.0;
+        PetscInt               cell_count = 0, order_axis = 0, piece_count = surface->num_triangles;
+        PetscReal              area = 0.0, least[3] = {PETSC_MAX_REAL, PETSC_MAX_REAL, PETSC_MAX_REAL};
+        PetscReal              greatest[3] = {PETSC_MIN_REAL, PETSC_MIN_REAL, PETSC_MIN_REAL};
         SurfacePiece          *pieces = NULL;
 
         for (PetscInt index = 0; index < user->immersed_boundary_cell_count; ++index) {
+            const Cmpnts surface_point = user->immersed_boundary_cells[index].surface_point;
             if (user->immersed_boundary_cells[index].body != n) continue;
-            x_order[cell_count] = user->immersed_boundary_cells[index].surface_point.x;
+            for (PetscInt axis = 0; axis < 3; ++axis) {
+                least[axis] = PetscMin(least[axis], Component(surface_point, axis));
+                greatest[axis] = PetscMax(greatest[axis], Component(surface_point, axis));
+            }
             cell_order[cell_count++] = index;
         }
-        if (cell_count > 0) PetscCall(PetscSortRealWithArrayInt(cell_count, x_order, cell_order));
+        /* The search is quick only along an axis the cells spread over, which a thin periodic span is not. */
+        for (PetscInt axis = 1; axis < 3; ++axis)
+            if (greatest[axis] - least[axis] > greatest[order_axis] - least[order_axis]) order_axis = axis;
+        for (PetscInt index = 0; index < cell_count; ++index)
+            coordinates[index] = Component(user->immersed_boundary_cells[cell_order[index]].surface_point, order_axis);
+        if (cell_count > 0) PetscCall(PetscSortRealWithArrayInt(cell_count, coordinates, cell_order));
         PetscCall(PetscMalloc1(piece_count, &pieces));
-        for (PetscInt t = 0; t < piece_count; ++t)
+        for (PetscInt t = 0; t < piece_count; ++t) {
+            pieces[t].clear_of_bodies = (PetscBool)(simCtx->immersedBodyCount == 1);
             for (int c = 0; c < 3; ++c) pieces[t].corner[c] = surface->vertices[surface->triangles[t][c]];
+        }
 
         while (piece_count > 0) {
             SurfacePiece *next_pieces = NULL;
@@ -1462,9 +1486,8 @@ PetscErrorCode BuildImmersedSurfacePatches(UserCtx *user)
             PetscCall(PetscMalloc6(piece_count, &nearest, piece_count, &distance_squared, piece_count, &least_distance,
                                    2 * piece_count, &cell_size, piece_count, &grid_number, piece_count, &least_number));
             for (PetscInt p = 0; p < piece_count; ++p) {
-                const Cmpnts *corner = pieces[p].corner;
-                const Cmpnts  centre = AddScaled(corner[0], 1.0 / 3.0, AddScaled(Difference(corner[1], corner[0]), 1.0, Difference(corner[2], corner[0])));
-                PetscCall(FindNearestBoundaryCell(user->immersed_boundary_cells, cell_count, x_order, cell_order, &user->info,
+                const Cmpnts centre = PieceCentre(&pieces[p]);
+                PetscCall(FindNearestBoundaryCell(user->immersed_boundary_cells, cell_count, order_axis, coordinates, cell_order, &user->info,
                                                   centre, &nearest[p], &distance_squared[p], &grid_number[p]));
             }
             PetscCallMPI(MPI_Allreduce(distance_squared, least_distance, reduce_count, MPIU_REAL, MPI_MIN, PETSC_COMM_WORLD));
@@ -1501,6 +1524,16 @@ PetscErrorCode BuildImmersedSurfacePatches(UserCtx *user)
                 }
                 /* Wetted surface has a boundary cell within its next cells; a piece without one lies outside the domain. */
                 if (PetscSqrtReal(least_distance[p]) > longest + 3.0 * cell_size[2 * p + 1]) continue;
+                if (!pieces[p].clear_of_bodies) {
+                    /* The signed distance changes by no more than the way moved, so from the centre it settles the
+                       whole piece where it exceeds the longest edge; the last pieces go by their centre. */
+                    PetscInt  other_body;
+                    Cmpnts    other_point;
+                    PetscReal distance;
+                    PetscCall(FindNearestBody(simCtx, PieceCentre(&pieces[p]), n, &other_body, &other_point, &distance));
+                    if (distance < -longest || (distance < 0.0 && longest <= cell_size[2 * p])) continue;
+                    pieces[p].clear_of_bodies = (PetscBool)(distance > longest);
+                }
                 if (longest > cell_size[2 * p]) {
                     HalvePiece(&pieces[p], longest_edge, &next_pieces[next_count]);
                     next_count += 2;
@@ -1511,9 +1544,8 @@ PetscErrorCode BuildImmersedSurfacePatches(UserCtx *user)
                     const struct ImmersedBoundaryCell *cell = &user->immersed_boundary_cells[nearest[p]];
                     const PetscInt               cell_index[3] = {cell->i, cell->j, cell->k};
                     struct ImmersedSurfacePatch  patch = {nearest[p], {0.0, 0.0, 0.0}, {0.0, 0.0, 0.0}};
-                    Cmpnts                       polygon[12], other_point;
-                    PetscReal                    patch_area = 0.0, distance;
-                    PetscInt                     other_body;
+                    Cmpnts                       polygon[12];
+                    PetscReal                    patch_area = 0.0;
                     int                          corners = 3;
 
                     for (int c = 0; c < 3; ++c) polygon[c] = pieces[p].corner[c];
@@ -1543,9 +1575,6 @@ PetscErrorCode BuildImmersedSurfacePatches(UserCtx *user)
                         const Cmpnts weighted_centre = patch.centre, zero = {0.0, 0.0, 0.0};
                         patch.centre = AddScaled(zero, 1.0 / patch_area, weighted_centre);
                     }
-                    /* Its own body is at distance 0, so a negative one is another body that covers the piece. */
-                    PetscCall(FindNearestBody(simCtx, patch.centre, &other_body, &other_point, &distance));
-                    if (distance < 0.0) continue;
                     if (patch_count == capacity) {
                         capacity = 2 * capacity + 64;
                         PetscCall(PetscRealloc(capacity * sizeof(*user->immersed_surface_patches), &user->immersed_surface_patches));
@@ -1572,7 +1601,7 @@ PetscErrorCode BuildImmersedSurfacePatches(UserCtx *user)
         PetscCall(DMDAVecRestoreArrayRead(user->fda, face_centre_vectors[axis], (void *)&face_centre[axis]));
         PetscCall(DMDAVecRestoreArrayRead(user->fda, metric_vectors[axis], (void *)&metric[axis]));
     }
-    PetscCall(PetscFree2(x_order, cell_order));
+    PetscCall(PetscFree2(coordinates, cell_order));
     PROFILE_FUNCTION_END;
     PetscFunctionReturn(0);
 }
