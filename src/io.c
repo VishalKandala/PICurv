@@ -2972,6 +2972,7 @@ PetscErrorCode DisplayBanner(SimCtx *simCtx) // bboxlist is only valid on rank 0
                 ierr = PetscPrintf(PETSC_COMM_SELF, " Body %-17s : fluid %s - %" PetscInt_FMT " triangles - %s\n", body->name,
                                    ImmersedBodyFluidSideToString(body->fluid_side), body->surface.num_triangles,
                                    body->surface_file); CHKERRQ(ierr);
+                ierr = PetscPrintf(PETSC_COMM_SELF, "   Surface %s\n", body->has_surface_velocity ? "velocity prescribed" : "at rest"); CHKERRQ(ierr);
                 ierr = PetscPrintf(PETSC_COMM_SELF, "   Solid cells %" PetscInt64_FMT ", next to the body %" PetscInt64_FMT
                                    " (%" PetscInt64_FMT " in pockets, %" PetscInt64_FMT " with reduced donors)\n",
                                    body->solid_cells, body->boundary_cells, body->pocket_cells,

@@ -963,6 +963,67 @@ static PetscErrorCode TestShearBesideObliqueWall(void)
     PetscFunctionReturn(0);
 }
 
+/** @brief Turning about the axis (0.5, 0.52) along z, 3 radians a second at t = 0. */
+static Cmpnts Turning(Cmpnts point)
+{
+    return Point(-3.0 * (point.y - 0.52), 3.0 * (point.x - 0.5), 0.0);
+}
+
+/** @brief The same turning at the step's later time, 4 radians a second. */
+static Cmpnts FasterTurning(Cmpnts point)
+{
+    return Point(-4.0 * (point.y - 0.52), 4.0 * (point.x - 0.5), 0.0);
+}
+
+/**
+ * @brief Fluid turning with the cylinder that holds it, across a periodic span, is the exact result, and
+ *        follows a surface speed that changes with time; a cylinder told to turn about another axis,
+ *        which would carry its surface through itself, is refused.
+ */
+static PetscErrorCode TestTurningWithTheCylinder(void)
+{
+    static const char *const surface_velocity =
+        "-im 17\n-jm 17\n-km 9\n-immersed_body_0_surface_velocity_frame cartesian\n"
+        "-immersed_body_0_surface_velocity_expr_0 \"-(3 + t)*(y - 0.52)\"\n"
+        "-immersed_body_0_surface_velocity_expr_1 \"(3 + t)*(x - %s)\"\n-immersed_body_0_surface_velocity_expr_2 0\n";
+    const char *const sides[] = {"inside"};
+    PetscErrorCode    refusal;
+    PetscReal         error;
+
+    PetscFunctionBeginUser;
+    for (int about_own_axis = 1; about_own_axis >= 0; --about_own_axis) {
+        ImmersedSurface cylinder;
+        BodyFixture     f;
+        char            options[1024];
+
+        PetscCall(PetscSNPrintf(options, sizeof(options), surface_velocity, about_own_axis ? "0.5" : "0.1"));
+        PetscCall(CylinderSurface(&cylinder, Point(0.5, 0.52, 0.5), 0.4, -0.9, 0.9));
+        PetscCall(BuildBodyFixture(&f, PERIODIC_SPAN_BCS, options, 1, &cylinder, sides));
+        PetscCall(SetupImmersedBodies(f.simCtx));
+        if (!about_own_axis) {
+            PetscCall(PetscPushErrorHandler(PetscReturnErrorHandler, NULL));
+            refusal = ReconstructImmersedVelocity(f.user, PETSC_TRUE);
+            PetscCall(PetscPopErrorHandler());
+            PetscCall(PicurvAssertIntEqual(PETSC_ERR_USER_INPUT, (PetscInt)refusal, "a surface carried through itself must be refused"));
+            PetscCall(PetscOptionsClear(NULL));
+            continue;
+        }
+        for (int later = 0; later < 2; ++later) {
+            f.simCtx->step = later;
+            f.simCtx->ti = later;
+            PetscCall(SetFluxesFromVelocity(f.user, later ? FasterTurning : Turning));
+            PetscCall(ZeroImmersedBodyVelocity(f.user, f.user->Ucont, f.user->Ucat));
+            PetscCall(SynchronizePeriodicStaggeredFields(f.user, 1, (const FieldId[]){FIELD_ID_UCONT}));
+            PetscCall(Contra2Cart(f.user));
+            for (int call = 0; call < 12; ++call) PetscCall(ReconstructImmersedVelocity(f.user, PETSC_TRUE));
+            PetscCall(BoundaryCellError(f.user, later ? FasterTurning : Turning, &error));
+            PetscCall(PicurvAssertRealNear(0.0, error, 1.0e-11, "the fluid turns with the cylinder"));
+        }
+        PetscCall(DestroyBodyFixture(&f));
+    }
+    PetscFunctionReturn(0);
+}
+
 /** @brief A smooth velocity with a nonzero net flow through most closed surfaces. */
 static Cmpnts UnevenVelocity(Cmpnts point)
 {
@@ -1168,6 +1229,7 @@ int main(int argc, char **argv)
         {"wall-through-cell-centres", TestWallThroughCellCentres},
         {"initial-velocity-stays-out-of-the-body", TestInitialVelocityStaysOutOfTheBody},
         {"shear-beside-oblique-wall", TestShearBesideObliqueWall},
+        {"turning-with-the-cylinder", TestTurningWithTheCylinder},
         {"velocity-depends-on-fluxes-alone", TestVelocityDependsOnFluxesAlone},
         {"body-fluxes-are-balanced", TestBodyFluxesAreBalanced},
         {"flow-solvers-agree-around-spheres", TestFlowSolversAgreeAroundSpheres},

@@ -7371,11 +7371,33 @@ IMMERSED_SURFACE_PROVIDERS = {
 }
 
 
+def _resolve_surface_velocity(spec, case_cfg: dict, where: str) -> "dict | None":
+    """!
+    @brief Resolve the velocity of a body's surface along itself.
+    @param[in] spec Source as written, or None for a surface at rest.
+    @param[in] case_cfg Parsed case configuration.
+    @param[in] where Configuration path.
+    @return Resolved Cartesian source, or None.
+    @throws ValueError on a source a surface point cannot evaluate.
+    """
+    if spec is None:
+        return None
+    source = resolve_velocity_source(spec, case_cfg, where, allow_normal=False)
+    if source["frame"] != "cartesian" or source.get("pressure"):
+        raise ValueError(f"{where} takes a cartesian velocity, an expression for each of u, v and w, and no pressure.")
+    words = set(re.findall(r"[A-Za-z_]\w*", " ".join(source["expressions"])))
+    grid_words = sorted(words & {"xi", "eta", "zeta", "L_xi", "L_eta", "L_zeta", "uniform", "normal"})
+    if grid_words:
+        raise ValueError(f"{where} cannot use {grid_words}: a surface point lies on no grid line or cell. It reads x, y, z and t.")
+    return source
+
+
 def normalize_immersed_bodies(case_cfg: dict) -> list:
     """!
     @brief Check the case's `immersed_bodies` list and fill in its defaults, without reading a surface.
     @param[in] case_cfg Parsed case configuration.
-    @return Bodies, each `{"name", "surface", "transforms", "fluid_side"}`; empty without the key.
+    @return Bodies, each `{"name", "surface", "transforms", "fluid_side", "surface_velocity"}`, the last a
+            resolved source or None; empty without the key.
     @throws ValueError on an invalid entry.
     """
     if "immersed_bodies" not in case_cfg:
@@ -7389,9 +7411,10 @@ def normalize_immersed_bodies(case_cfg: dict) -> list:
         where = f"immersed_bodies[{index}]"
         if not isinstance(entry, dict):
             raise ValueError(f"{where} must be a mapping.")
-        unknown = sorted(set(entry) - {"name", "surface", "transforms", "fluid_side"})
+        unknown = sorted(set(entry) - {"name", "surface", "transforms", "fluid_side", "surface_velocity"})
         if unknown:
-            raise ValueError(f"{where}: unknown keys {unknown}; a body takes name, surface, transforms and fluid_side.")
+            raise ValueError(f"{where}: unknown keys {unknown}; a body takes name, surface, transforms, "
+                             "fluid_side and surface_velocity.")
         name = entry.get("name")
         if not isinstance(name, str) or not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_-]*", name):
             raise ValueError(f"{where}.name must use letters, digits, '_' and '-' (got {name!r}); it names the body's files.")
@@ -7417,6 +7440,7 @@ def normalize_immersed_bodies(case_cfg: dict) -> list:
         bodies.append({
             "name": name, "fluid_side": side, "transforms": transforms,
             "surface": IMMERSED_SURFACE_PROVIDERS[surface["type"]][0](surface, f"{where}.surface"),
+            "surface_velocity": _resolve_surface_velocity(entry.get("surface_velocity"), case_cfg, f"{where}.surface_velocity"),
         })
     return bodies
 
@@ -7701,6 +7725,9 @@ def immersed_body_control_lines(run_dir: str, case_cfg: dict, case_path: str) ->
         lines.extend([f"-immersed_body_{index}_name {body['name']}",
                       f"-immersed_body_{index}_surface_file {body['staged']}",
                       f"-immersed_body_{index}_fluid_side {body['fluid_side']}"])
+        if body["surface_velocity"]:
+            lines.extend(velocity_source_control_lines(f"-immersed_body_{index}_surface_velocity", body["surface_velocity"],
+                                                       f"immersed_bodies[{index}].surface_velocity"))
     return lines
 
 
@@ -9309,7 +9336,7 @@ _CASE_SCHEMA = {
         "title", "properties", "run_control", "grid", "models", "boundary_conditions", "solver_parameters",
         "sources", "constants", "source_random_seed", "immersed_bodies",
     },
-    ("immersed_bodies", "[]"): {"name", "surface", "transforms", "fluid_side"},
+    ("immersed_bodies", "[]"): {"name", "surface", "transforms", "fluid_side", "surface_velocity"},
     ("immersed_bodies", "[]", "surface"): None,
     ("sources",): None,
     ("constants",): None,
@@ -9770,6 +9797,7 @@ INPUT_QUANTITIES = {
     ("case", "boundary_conditions", "[]", "[]", "particle_policy"): NOT_A_QUANTITY,
     # Surface coordinates, after the file's own `scale` to metres; the transforms are lengths too.
     ("case", "immersed_bodies"): (LENGTH, "staging"),
+    ("case", "immersed_bodies", "[]", "surface_velocity"): (VELOCITY, "evaluator"),
     ("case", "solver_parameters"): (None, "passthrough"),
     # ----- solver.yml -----
     ("solver", "operation_mode", "eulerian_field_source"): NOT_A_QUANTITY,

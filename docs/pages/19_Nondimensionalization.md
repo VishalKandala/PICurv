@@ -92,6 +92,7 @@ particle `fields`.
 | `case.yml: boundary_conditions.[].[].fluctuations.reynolds_stress` | VELOCITY_SQUARED | evaluator | U^2 |
 | `case.yml: boundary_conditions.[].[].fluctuations.time_scale` | TIME | cli | L/U |
 | `case.yml: immersed_bodies` | LENGTH | staging | L |
+| `case.yml: immersed_bodies.[].surface_velocity` | VELOCITY | evaluator | U |
 | `case.yml: grid.generator` | LENGTH | staging | L |
 | `case.yml: grid.programmatic_settings.xMaxs` | LENGTH | c | L |
 | `case.yml: grid.programmatic_settings.xMins` | LENGTH | c | L |

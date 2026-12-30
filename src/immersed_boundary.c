@@ -88,6 +88,22 @@ PetscErrorCode ImmersedBodiesCreate(SimCtx *simCtx)
         PetscCheck(found && (!strcmp(text, "outside") || !strcmp(text, "inside")), PETSC_COMM_WORLD,
                    PETSC_ERR_ARG_WRONG, "%s must be 'outside' or 'inside'.", option);
         body->fluid_side = strcmp(text, "inside") ? FLUID_OUTSIDE : FLUID_INSIDE;
+        PetscCall(PetscSNPrintf(option, sizeof(option), "-immersed_body_%" PetscInt_FMT "_surface_velocity_frame", n));
+        PetscCall(PetscOptionsHasName(NULL, NULL, option, &body->has_surface_velocity));
+        if (body->has_surface_velocity) {
+            PetscCall(PetscSNPrintf(option, sizeof(option), "immersed_body_%" PetscInt_FMT "_surface_velocity", n));
+            PetscCall(PicurvVelocitySourceCreate(option, PETSC_FALSE, PETSC_FALSE, PETSC_FALSE, &body->surface_velocity));
+            PetscCheck(body->surface_velocity.frame == PICURV_SOURCE_FRAME_CARTESIAN && !body->surface_velocity.bulk, PETSC_COMM_WORLD,
+                       PETSC_ERR_USER_INPUT, "Immersed body '%s': the surface velocity must be cartesian, without a bulk velocity.", body->name);
+            for (PetscInt component = 0; component < 3; ++component) {
+                for (PetscInt variable = PICURV_SOURCE_VAR_XI; variable <= PICURV_SOURCE_VAR_L_ZETA; ++variable) {
+                    PetscBool used = PETSC_FALSE;
+                    PetscCall(PicurvExpressionUsesVariable(body->surface_velocity.component[component], variable, &used));
+                    PetscCheck(!used, PETSC_COMM_WORLD, PETSC_ERR_USER_INPUT, "Immersed body '%s': its surface lies on no grid line, "
+                               "so the surface velocity reads x, y, z and t only.", body->name);
+                }
+            }
+        }
         LOG_ALLOW(GLOBAL, LOG_DEBUG, "Immersed body %" PetscInt_FMT " '%s': fluid %s, surface %s.\n", n, body->name,
                   ImmersedBodyFluidSideToString(body->fluid_side), body->surface_file);
     }
@@ -107,6 +123,7 @@ PetscErrorCode ImmersedBodiesDestroy(SimCtx *simCtx)
         struct ImmersedBody *body = &simCtx->immersedBodies[n];
         PetscCall(PetscFree(body->name));
         PetscCall(PetscFree(body->surface_file));
+        PetscCall(PicurvVelocitySourceDestroy(&body->surface_velocity));
         PetscCall(ImmersedSurfaceDestroy(&body->surface));
     }
     PetscCall(PetscFree(simCtx->immersedBodies));
@@ -868,6 +885,7 @@ PetscErrorCode BuildImmersedBoundaryCells(UserCtx *user)
     PetscCall(PetscFree(user->immersed_boundary_cells));
     PetscCall(PetscCalloc1(count, &user->immersed_boundary_cells));
     user->immersed_boundary_cell_count = count;
+    user->immersed_surface_velocity_step = -1;
     count = 0;
     for (PetscInt k = lo[2]; k < hi[2]; ++k) {
         for (PetscInt j = lo[1]; j < hi[1]; ++j) {
@@ -1076,7 +1094,53 @@ static PetscErrorCode RecomputeVelocityFromFluxes(UserCtx *user, PetscBool in_bo
     PetscFunctionReturn(0);
 }
 
-/** @brief Set `Ucat` in the boundary cells from the surface, which is at rest, and the donors in `lUcat`. */
+/**
+ * @brief Evaluate each body's surface velocity at the surface points of the boundary cells this rank owns.
+ * @details Done once, and again on each new step where it depends on time. A body does not move,
+ *          so a velocity that would carry its surface through itself is refused; the small normal
+ *          part a faceted surface leaves is removed with the body's net flux.
+ */
+static PetscErrorCode UpdateSurfaceVelocity(UserCtx *user)
+{
+    const SimCtx   *simCtx = user->simCtx;
+    const PetscReal largest_normal_fraction = 0.2; /* Facets of 1/16 of a circle lean by this much. */
+    const PetscBool first = (PetscBool)(user->immersed_surface_velocity_step < 0);
+    PetscReal       physical_time;
+
+    PetscFunctionBeginUser;
+    PROFILE_HELPER_BEGIN;
+    if (!first && user->immersed_surface_velocity_step == simCtx->step) { PROFILE_HELPER_END; PetscFunctionReturn(0); }
+    PetscCall(PicurvPhysicalTime(simCtx, simCtx->ti, &physical_time));
+    for (PetscInt n = 0; n < simCtx->immersedBodyCount; ++n) {
+        const struct ImmersedBody *body = &simCtx->immersedBodies[n];
+        const Cmpnts               unused = {0.0, 0.0, 0.0};
+        PetscReal                  values[PICURV_SOURCE_VAR_COUNT] = {0.0}, largest[2] = {0.0, 0.0};
+
+        if (!body->has_surface_velocity || !(first || body->surface_velocity.time_dependent)) continue;
+        for (PetscInt index = 0; index < user->immersed_boundary_cell_count; ++index) {
+            struct ImmersedBoundaryCell *cell = &user->immersed_boundary_cells[index];
+            if (cell->body != n) continue;
+            PicurvSourceSetVariables(values, cell->surface_point, unused, unused, simCtx->scaling.L_ref);
+            values[PICURV_SOURCE_VAR_T] = physical_time;
+            PetscCall(PicurvVelocitySourceEvaluate(&body->surface_velocity, values, NULL, NULL, &cell->surface_velocity));
+            cell->surface_velocity = AddScaled(unused, 1.0 / simCtx->scaling.U_ref, cell->surface_velocity);
+            largest[0] = PetscMax(largest[0], PetscAbsReal(DotProduct(cell->surface_velocity, cell->normal)));
+            largest[1] = PetscMax(largest[1], PetscSqrtReal(DotProduct(cell->surface_velocity, cell->surface_velocity)));
+        }
+        PetscCallMPI(MPI_Allreduce(MPI_IN_PLACE, largest, 2, MPIU_REAL, MPI_MAX, PETSC_COMM_WORLD));
+        PetscCheck(largest[0] <= largest_normal_fraction * largest[1], PETSC_COMM_WORLD, PETSC_ERR_USER_INPUT,
+                   "Immersed body '%s': its surface velocity points through the surface, by up to %.3g m/s of %.3g m/s. "
+                   "The body does not move, so the velocity must run along the surface.", body->name,
+                   (double)(largest[0] * simCtx->scaling.U_ref), (double)(largest[1] * simCtx->scaling.U_ref));
+        LOG_ALLOW(GLOBAL, LOG_DEBUG, "Immersed body '%s': surface speed up to %.6e at t = %.6e s.\n", body->name,
+                  (double)(largest[1] * simCtx->scaling.U_ref), (double)physical_time);
+    }
+    user->immersed_surface_velocity_step = simCtx->step;
+    PROFILE_HELPER_END;
+    PetscFunctionReturn(0);
+}
+
+/** @brief Set `Ucat` in the boundary cells from the surface velocity and the donors in `lUcat`. */
 static PetscErrorCode InterpolateVelocityFromDonors(UserCtx *user)
 {
     const Cmpnts ***local_ucat = NULL;
@@ -1089,15 +1153,14 @@ static PetscErrorCode InterpolateVelocityFromDonors(UserCtx *user)
     for (PetscInt n = 0; n < user->immersed_boundary_cell_count; ++n) {
         const struct ImmersedBoundaryCell *cell = &user->immersed_boundary_cells[n];
         const PetscReal                    distance_ratio = cell->wall_distance / cell->donor_distance;
-        const Cmpnts                       surface_velocity = {0.0, 0.0, 0.0};
         Cmpnts                             donor_velocity = {0.0, 0.0, 0.0};
 
-        if (cell->num_donors == 0) donor_velocity = surface_velocity;
+        if (cell->num_donors == 0) donor_velocity = cell->surface_velocity;
         for (PetscInt donor = 0; donor < cell->num_donors; ++donor) {
             const PetscInt *index = cell->donor_cells[donor];
             donor_velocity = AddScaled(donor_velocity, cell->donor_weights[donor], local_ucat[index[2]][index[1]][index[0]]);
         }
-        ucat[cell->k][cell->j][cell->i] = AddScaled(surface_velocity, distance_ratio, Difference(donor_velocity, surface_velocity));
+        ucat[cell->k][cell->j][cell->i] = AddScaled(cell->surface_velocity, distance_ratio, Difference(donor_velocity, cell->surface_velocity));
     }
     PetscCall(DMDAVecRestoreArray(user->fda, user->Ucat, &ucat));
     PetscCall(DMDAVecRestoreArrayRead(user->fda, user->lUcat, (void *)&local_ucat));
@@ -1169,6 +1232,7 @@ PetscErrorCode ReconstructImmersedVelocity(UserCtx *user, PetscBool set_fluxes)
 
     PetscFunctionBeginUser;
     PROFILE_FUNCTION_BEGIN;
+    PetscCall(UpdateSurfaceVelocity(user));
     PetscCall(RecomputeVelocityFromFluxes(user, PETSC_TRUE));
     for (PetscInt sweep = 0; sweep < IMMERSED_VELOCITY_SWEEPS; ++sweep) {
         PetscCall(RefreshCellField(user, FIELD_ID_UCAT));

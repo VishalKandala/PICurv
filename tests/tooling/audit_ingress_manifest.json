@@ -188,6 +188,7 @@
     "-particle_inlet_%_particles_per_cell",
     "-immersed_body_%_fluid_side",
     "-immersed_body_%_name",
-    "-immersed_body_%_surface_file"
+    "-immersed_body_%_surface_file",
+    "-immersed_body_%_surface_velocity_frame"
   ]
 }

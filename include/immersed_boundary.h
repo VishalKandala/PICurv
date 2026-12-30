@@ -12,6 +12,7 @@
  */
 
 #include "variables.h"
+#include "expression.h"
 
 /** @brief One node of the search tree over a surface's triangles. */
 typedef struct ImmersedSurfaceNode {
@@ -38,6 +39,8 @@ struct ImmersedBody {
     char                 *name;
     char                 *surface_file;    /**< Staged PICSURF file. */
     ImmersedBodyFluidSide fluid_side;
+    PetscBool             has_surface_velocity; /**< Its surface moves along itself, by `surface_velocity`; otherwise it is at rest. */
+    PicurvVelocitySource  surface_velocity;     /**< Cartesian velocity of the surface [m/s], over x, y, z and t. */
     ImmersedSurface       surface;
     PetscInt64            solid_cells;     /**< Cells whose centre is in this body, on the finest level. */
     PetscInt64            boundary_cells;  /**< CELL_IMMERSED_BOUNDARY cells nearest this body. */
@@ -53,6 +56,7 @@ struct ImmersedBoundaryCell {
     PetscInt  body;              /**< Index of the nearest body. */
     Cmpnts    surface_point;     /**< Nearest point of that body's surface. */
     Cmpnts    normal;            /**< Unit normal at that point, into the fluid. */
+    Cmpnts    surface_velocity;  /**< Velocity of the surface there, solver units. */
     PetscReal wall_distance;     /**< From the surface point to the cell centre. */
     PetscReal donor_distance;    /**< From the surface to the donor point, along the normal; at least `wall_distance`. */
     PetscInt  num_donors;        /**< 0 to 3; 0 when every neighbour is solid, and the cell takes the wall's velocity. */
@@ -74,8 +78,9 @@ struct ImmersedBoundaryFace {
 
 /**
  * @brief Read the immersed-body options: how many bodies, and each one's name, staged surface and fluid side.
- * @details Reads `-immersed_body_count` and `-immersed_body_<n>_name`, `_surface_file` and
- *          `_fluid_side`. The surfaces themselves are read by SetupImmersedBodies(). Collective.
+ * @details Reads `-immersed_body_count` and `-immersed_body_<n>_name`, `_surface_file`,
+ *          `_fluid_side` and, for a surface that moves along itself, `_surface_velocity_frame` and
+ *          `_surface_velocity_expr_<c>`. The surfaces themselves are read by SetupImmersedBodies(). Collective.
  * @param[in,out] simCtx Simulation context receiving the bodies.
  * @return PetscErrorCode 0 on success.
  */
@@ -193,7 +198,7 @@ PetscErrorCode ZeroImmersedBodyVelocity(UserCtx *user, Vec ucont, Vec ucat);
 
 /**
  * @brief Set the velocity of the CELL_IMMERSED_BOUNDARY cells from the wall and their donors.
- * @details The velocity varies linearly along the wall normal, from zero at the surface point to
+ * @details The velocity varies linearly along the wall normal, from the surface's at the surface point to
  *          the donors' weighted mean at `donor_distance`; the cell takes its value at `wall_distance`.
  *
  *          With @p set_fluxes, each face of those cells then takes the mean velocity of its two
