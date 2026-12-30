@@ -142,58 +142,61 @@ PetscErrorCode ImmersedSurfaceDestroy(ImmersedSurface *surface)
  */
 static PetscErrorCode ComputeSurfaceNormals(ImmersedSurface *surface)
 {
-    const PetscInt nv = surface->num_vertices, nt = surface->num_triangles;
+    const PetscInt num_vertices = surface->num_vertices, num_triangles = surface->num_triangles;
     PetscInt      *start = NULL, *fill = NULL, *edges = NULL;
 
     PetscFunctionBeginUser;
     PROFILE_HELPER_BEGIN;
-    PetscCall(PetscMalloc1(nt, &surface->triangle_normals));
-    PetscCall(PetscMalloc1(nt, &surface->edge_normals));
-    PetscCall(PetscCalloc1(nv, &surface->vertex_normals));
-    PetscCall(PetscCalloc1(nv + 1, &start));
-    for (PetscInt t = 0; t < nt; ++t) {
-        const PetscInt *v = surface->triangles[t];
-        const Cmpnts    p[3] = {surface->vertices[v[0]], surface->vertices[v[1]], surface->vertices[v[2]]};
-        const Cmpnts    area = CrossProduct(Difference(p[1], p[0]), Difference(p[2], p[0]));
+    PetscCall(PetscMalloc1(num_triangles, &surface->triangle_normals));
+    PetscCall(PetscMalloc1(num_triangles, &surface->edge_normals));
+    PetscCall(PetscCalloc1(num_vertices, &surface->vertex_normals));
+    PetscCall(PetscCalloc1(num_vertices + 1, &start));
+    for (PetscInt triangle = 0; triangle < num_triangles; ++triangle) {
+        const PetscInt *corner_vertices = surface->triangles[triangle];
+        const Cmpnts    corner[3] = {surface->vertices[corner_vertices[0]], surface->vertices[corner_vertices[1]],
+                                     surface->vertices[corner_vertices[2]]};
+        const Cmpnts    area = CrossProduct(Difference(corner[1], corner[0]), Difference(corner[2], corner[0]));
         const PetscReal size = PetscSqrtReal(DotProduct(area, area));
         const Cmpnts    zero = {0.0, 0.0, 0.0};
 
         PetscCheck(size > 0.0, PETSC_COMM_SELF, PETSC_ERR_ARG_OUTOFRANGE,
-                   "Triangle %" PetscInt_FMT " of the surface has no area.", t);
-        surface->triangle_normals[t] = AddScaled(zero, 1.0 / size, area);
-        for (PetscInt c = 0; c < 3; ++c) {
-            const Cmpnts    a = Difference(p[(c + 1) % 3], p[c]), b = Difference(p[(c + 2) % 3], p[c]);
-            const Cmpnts    axb = CrossProduct(a, b);
-            const PetscReal angle = PetscAtan2Real(PetscSqrtReal(DotProduct(axb, axb)), DotProduct(a, b));
-            surface->vertex_normals[v[c]] = AddScaled(surface->vertex_normals[v[c]], angle, surface->triangle_normals[t]);
-            start[PetscMin(v[c], v[(c + 1) % 3]) + 1]++;
+                   "Triangle %" PetscInt_FMT " of the surface has no area.", triangle);
+        surface->triangle_normals[triangle] = AddScaled(zero, 1.0 / size, area);
+        for (PetscInt n = 0; n < 3; ++n) {
+            const Cmpnts    to_next = Difference(corner[(n + 1) % 3], corner[n]);
+            const Cmpnts    to_previous = Difference(corner[(n + 2) % 3], corner[n]);
+            const Cmpnts    side_product = CrossProduct(to_next, to_previous);
+            const PetscReal angle = PetscAtan2Real(PetscSqrtReal(DotProduct(side_product, side_product)), DotProduct(to_next, to_previous));
+            Cmpnts         *vertex_normal = &surface->vertex_normals[corner_vertices[n]];
+            *vertex_normal = AddScaled(*vertex_normal, angle, surface->triangle_normals[triangle]);
+            start[PetscMin(corner_vertices[n], corner_vertices[(n + 1) % 3]) + 1]++;
         }
     }
-    for (PetscInt n = 0; n < nv; ++n) start[n + 1] += start[n];
-    PetscCall(PetscMalloc2(nv, &fill, 3 * nt, &edges));
-    PetscCall(PetscArraycpy(fill, start, nv));
-    for (PetscInt e = 0; e < 3 * nt; ++e) {
-        const PetscInt *v = surface->triangles[e / 3];
-        edges[fill[PetscMin(v[e % 3], v[(e % 3 + 1) % 3])]++] = e;
+    for (PetscInt entry = 0; entry < num_vertices; ++entry) start[entry + 1] += start[entry];
+    PetscCall(PetscMalloc2(num_vertices, &fill, 3 * num_triangles, &edges));
+    PetscCall(PetscArraycpy(fill, start, num_vertices));
+    for (PetscInt edge = 0; edge < 3 * num_triangles; ++edge) {
+        const PetscInt *corner_vertices = surface->triangles[edge / 3];
+        edges[fill[PetscMin(corner_vertices[edge % 3], corner_vertices[(edge % 3 + 1) % 3])]++] = edge;
     }
-    for (PetscInt e = 0; e < 3 * nt; ++e) {
-        const PetscInt *v = surface->triangles[e / 3];
-        const PetscInt  from = v[e % 3], to = v[(e % 3 + 1) % 3], low = PetscMin(from, to);
+    for (PetscInt edge = 0; edge < 3 * num_triangles; ++edge) {
+        const PetscInt *corner_vertices = surface->triangles[edge / 3];
+        const PetscInt  from = corner_vertices[edge % 3], to = corner_vertices[(edge % 3 + 1) % 3], low = PetscMin(from, to);
         PetscInt        shared = 0, partner = -1;
 
-        for (PetscInt n = start[low]; n < start[low + 1]; ++n) {
-            const PetscInt  other = edges[n];
-            const PetscInt *w = surface->triangles[other / 3];
-            const PetscInt  other_from = w[other % 3], other_to = w[(other % 3 + 1) % 3];
-            if (other == e) continue;
+        for (PetscInt entry = start[low]; entry < start[low + 1]; ++entry) {
+            const PetscInt  other = edges[entry];
+            const PetscInt *other_vertices = surface->triangles[other / 3];
+            const PetscInt  other_from = other_vertices[other % 3], other_to = other_vertices[(other % 3 + 1) % 3];
+            if (other == edge) continue;
             if (other_from == to && other_to == from) { shared++; partner = other / 3; }
             else if (other_from == from && other_to == to) shared += 2;
         }
         PetscCheck(shared == 1, PETSC_COMM_SELF, PETSC_ERR_ARG_WRONG,
                    "The surface is not closed and consistently wound: the edge of triangle %" PetscInt_FMT
                    " between vertices %" PetscInt_FMT " and %" PetscInt_FMT " has no single opposite edge.",
-                   e / 3, from, to);
-        surface->edge_normals[e / 3][e % 3] = AddScaled(surface->triangle_normals[e / 3], 1.0, surface->triangle_normals[partner]);
+                   edge / 3, from, to);
+        surface->edge_normals[edge / 3][edge % 3] = AddScaled(surface->triangle_normals[edge / 3], 1.0, surface->triangle_normals[partner]);
     }
     PetscCall(PetscFree2(fill, edges));
     PetscCall(PetscFree(start));
@@ -275,12 +278,12 @@ PetscErrorCode ImmersedSurfaceBuildSearch(ImmersedSurface *surface)
 }
 
 /** @brief Squared distance from a location to a tree node's bounds; 0 inside them. */
-static inline PetscReal NodeDistanceSquared(const ImmersedSurfaceNode *node, Cmpnts p)
+static inline PetscReal NodeDistanceSquared(const ImmersedSurfaceNode *node, Cmpnts location)
 {
-    const PetscReal dx = PetscMax(PetscMax(node->min_coords.x - p.x, p.x - node->max_coords.x), 0.0);
-    const PetscReal dy = PetscMax(PetscMax(node->min_coords.y - p.y, p.y - node->max_coords.y), 0.0);
-    const PetscReal dz = PetscMax(PetscMax(node->min_coords.z - p.z, p.z - node->max_coords.z), 0.0);
-    return dx * dx + dy * dy + dz * dz;
+    const PetscReal outside_x = PetscMax(PetscMax(node->min_coords.x - location.x, location.x - node->max_coords.x), 0.0);
+    const PetscReal outside_y = PetscMax(PetscMax(node->min_coords.y - location.y, location.y - node->max_coords.y), 0.0);
+    const PetscReal outside_z = PetscMax(PetscMax(node->min_coords.z - location.z, location.z - node->max_coords.z), 0.0);
+    return outside_x * outside_x + outside_y * outside_y + outside_z * outside_z;
 }
 
 /**
@@ -289,28 +292,32 @@ static inline PetscReal NodeDistanceSquared(const ImmersedSurfaceNode *node, Cmp
  * @details Finds the region of the triangle's plane the location projects into (Ericson,
  *          Real-Time Collision Detection, section 5.1.5).
  */
-static inline Cmpnts NearestPointOfTriangle(const ImmersedSurface *surface, PetscInt t, Cmpnts p, Cmpnts *pseudonormal)
+static inline Cmpnts NearestPointOfTriangle(const ImmersedSurface *surface, PetscInt triangle, Cmpnts location, Cmpnts *pseudonormal)
 {
-    const PetscInt *v = surface->triangles[t];
-    const Cmpnts    a = surface->vertices[v[0]], b = surface->vertices[v[1]], c = surface->vertices[v[2]];
+    const PetscInt *corner_vertices = surface->triangles[triangle];
+    const Cmpnts    a = surface->vertices[corner_vertices[0]], b = surface->vertices[corner_vertices[1]];
+    const Cmpnts    c = surface->vertices[corner_vertices[2]];
     const Cmpnts    ab = Difference(b, a), ac = Difference(c, a);
-    const Cmpnts    ap = Difference(p, a), bp = Difference(p, b), cp = Difference(p, c);
-    const PetscReal d1 = DotProduct(ab, ap), d2 = DotProduct(ac, ap);
-    const PetscReal d3 = DotProduct(ab, bp), d4 = DotProduct(ac, bp);
-    const PetscReal d5 = DotProduct(ab, cp), d6 = DotProduct(ac, cp);
-    const PetscReal va = d3 * d6 - d5 * d4, vb = d5 * d2 - d1 * d6, vc = d1 * d4 - d3 * d2;
+    const Cmpnts    ap = Difference(location, a), bp = Difference(location, b), cp = Difference(location, c);
+    const PetscReal ab_dot_ap = DotProduct(ab, ap), ac_dot_ap = DotProduct(ac, ap);
+    const PetscReal ab_dot_bp = DotProduct(ab, bp), ac_dot_bp = DotProduct(ac, bp);
+    const PetscReal ab_dot_cp = DotProduct(ab, cp), ac_dot_cp = DotProduct(ac, cp);
+    /* Barycentric weights of the projected location, times the triangle's squared double area. */
+    const PetscReal area_a = ab_dot_bp * ac_dot_cp - ab_dot_cp * ac_dot_bp;
+    const PetscReal area_b = ab_dot_cp * ac_dot_ap - ab_dot_ap * ac_dot_cp;
+    const PetscReal area_c = ab_dot_ap * ac_dot_bp - ab_dot_bp * ac_dot_ap;
 
-    if (d1 <= 0.0 && d2 <= 0.0) { *pseudonormal = surface->vertex_normals[v[0]]; return a; }
-    if (d3 >= 0.0 && d4 <= d3)  { *pseudonormal = surface->vertex_normals[v[1]]; return b; }
-    if (vc <= 0.0 && d1 >= 0.0 && d3 <= 0.0) { *pseudonormal = surface->edge_normals[t][0]; return AddScaled(a, d1 / (d1 - d3), ab); }
-    if (d6 >= 0.0 && d5 <= d6)  { *pseudonormal = surface->vertex_normals[v[2]]; return c; }
-    if (vb <= 0.0 && d2 >= 0.0 && d6 <= 0.0) { *pseudonormal = surface->edge_normals[t][2]; return AddScaled(a, d2 / (d2 - d6), ac); }
-    if (va <= 0.0 && d4 - d3 >= 0.0 && d5 - d6 >= 0.0) {
-        *pseudonormal = surface->edge_normals[t][1];
-        return AddScaled(b, (d4 - d3) / ((d4 - d3) + (d5 - d6)), Difference(c, b));
+    if (ab_dot_ap <= 0.0 && ac_dot_ap <= 0.0) { *pseudonormal = surface->vertex_normals[corner_vertices[0]]; return a; }
+    if (ab_dot_bp >= 0.0 && ac_dot_bp <= ab_dot_bp)  { *pseudonormal = surface->vertex_normals[corner_vertices[1]]; return b; }
+    if (area_c <= 0.0 && ab_dot_ap >= 0.0 && ab_dot_bp <= 0.0) { *pseudonormal = surface->edge_normals[triangle][0]; return AddScaled(a, ab_dot_ap / (ab_dot_ap - ab_dot_bp), ab); }
+    if (ac_dot_cp >= 0.0 && ab_dot_cp <= ac_dot_cp)  { *pseudonormal = surface->vertex_normals[corner_vertices[2]]; return c; }
+    if (area_b <= 0.0 && ac_dot_ap >= 0.0 && ac_dot_cp <= 0.0) { *pseudonormal = surface->edge_normals[triangle][2]; return AddScaled(a, ac_dot_ap / (ac_dot_ap - ac_dot_cp), ac); }
+    if (area_a <= 0.0 && ac_dot_bp - ab_dot_bp >= 0.0 && ab_dot_cp - ac_dot_cp >= 0.0) {
+        *pseudonormal = surface->edge_normals[triangle][1];
+        return AddScaled(b, (ac_dot_bp - ab_dot_bp) / ((ac_dot_bp - ab_dot_bp) + (ab_dot_cp - ac_dot_cp)), Difference(c, b));
     }
-    *pseudonormal = surface->triangle_normals[t];
-    return AddScaled(AddScaled(a, vb / (va + vb + vc), ab), vc / (va + vb + vc), ac);
+    *pseudonormal = surface->triangle_normals[triangle];
+    return AddScaled(AddScaled(a, area_b / (area_a + area_b + area_c), ab), area_c / (area_a + area_b + area_c), ac);
 }
 
 /**
@@ -320,7 +327,7 @@ static inline Cmpnts NearestPointOfTriangle(const ImmersedSurface *surface, Pets
 PetscErrorCode ImmersedSurfaceFindNearestPoint(const ImmersedSurface *surface, Cmpnts location,
                                                Cmpnts *nearest, PetscReal *distance)
 {
-    PetscInt  pending[IMMERSED_SURFACE_MAX_DEPTH], num_pending = 1, best = -1;
+    PetscInt  pending[IMMERSED_SURFACE_MAX_DEPTH], num_pending = 1, best_triangle = -1;
     PetscReal best_squared = PETSC_MAX_REAL;
     Cmpnts    best_normal = {0.0, 0.0, 0.0};
 
@@ -328,12 +335,12 @@ PetscErrorCode ImmersedSurfaceFindNearestPoint(const ImmersedSurface *surface, C
     PROFILE_HELPER_BEGIN;
     pending[0] = 0;
     while (num_pending > 0) {
-        const PetscInt             n = pending[--num_pending];
-        const ImmersedSurfaceNode *node = &surface->nodes[n];
+        const PetscInt             node_number = pending[--num_pending];
+        const ImmersedSurfaceNode *node = &surface->nodes[node_number];
 
         if (NodeDistanceSquared(node, location) > best_squared) continue;
         if (node->count == 0) {
-            const PetscInt child[2] = {n + 1, node->second_child};
+            const PetscInt child[2] = {node_number + 1, node->second_child};
             const int      nearer = NodeDistanceSquared(&surface->nodes[child[1]], location) <
                                     NodeDistanceSquared(&surface->nodes[child[0]], location);
             PetscCheck(num_pending + 2 <= IMMERSED_SURFACE_MAX_DEPTH, PETSC_COMM_SELF, PETSC_ERR_PLIB,
@@ -342,15 +349,15 @@ PetscErrorCode ImmersedSurfaceFindNearestPoint(const ImmersedSurface *surface, C
             pending[num_pending++] = child[nearer];
             continue;
         }
-        for (PetscInt m = node->first; m < node->first + node->count; ++m) {
-            const PetscInt  t = surface->triangle_order[m];
+        for (PetscInt entry = node->first; entry < node->first + node->count; ++entry) {
+            const PetscInt  triangle = surface->triangle_order[entry];
             Cmpnts          normal;
-            const Cmpnts    point = NearestPointOfTriangle(surface, t, location, &normal);
+            const Cmpnts    point = NearestPointOfTriangle(surface, triangle, location, &normal);
             const Cmpnts    away = Difference(location, point);
             const PetscReal squared = DotProduct(away, away);
 
-            if (squared < best_squared || (squared == best_squared && t < best)) {
-                best = t;
+            if (squared < best_squared || (squared == best_squared && triangle < best_triangle)) {
+                best_triangle = triangle;
                 best_squared = squared;
                 best_normal = normal;
                 *nearest = point;
@@ -520,10 +527,10 @@ PetscErrorCode ClassifyImmersedCells(UserCtx *user)
 }
 
 /** @brief The root of an entry's group, shortening the path to it. */
-static inline PetscInt FindGroupRoot(PetscInt *parent, PetscInt n)
+static inline PetscInt FindGroupRoot(PetscInt *parent, PetscInt entry)
 {
-    while (parent[n] != n) { parent[n] = parent[parent[n]]; n = parent[n]; }
-    return n;
+    while (parent[entry] != entry) { parent[entry] = parent[parent[entry]]; entry = parent[entry]; }
+    return entry;
 }
 
 /**
@@ -536,10 +543,10 @@ static inline PetscInt FindGroupRoot(PetscInt *parent, PetscInt n)
 PetscErrorCode CheckFluidIsConnected(UserCtx *user)
 {
     const DMDALocalInfo info = user->info;
-    const PetscInt      m[3] = {info.mx, info.my, info.mz};
+    const PetscInt      extent[3] = {info.mx, info.my, info.mz};
     const PetscReal  ***cell_type = NULL, ***seen = NULL;
     PetscReal        ***number = NULL, *lowest = NULL;
-    PetscInt            lo[3], hi[3], n[3], *parent = NULL, changed = 1;
+    PetscInt            lo[3], hi[3], owned[3], *parent = NULL, changed = 1;
     PetscBool           periodic[3];
     PetscReal           first[2];
     PetscInt64          cells[2] = {0, 0};
@@ -549,22 +556,23 @@ PetscErrorCode CheckFluidIsConnected(UserCtx *user)
     PROFILE_FUNCTION_BEGIN;
     GetPeriodicAxes(user->simCtx, periodic);
     GetOwnedInteriorCellBounds(&info, lo, hi);
-    for (int a = 0; a < 3; ++a) n[a] = PetscMax(hi[a] - lo[a], 0);
-    PetscCall(PetscMalloc2(n[0] * n[1] * n[2], &parent, n[0] * n[1] * n[2], &lowest));
+    for (int axis = 0; axis < 3; ++axis) owned[axis] = PetscMax(hi[axis] - lo[axis], 0);
+    PetscCall(PetscMalloc2(owned[0] * owned[1] * owned[2], &parent, owned[0] * owned[1] * owned[2], &lowest));
     PetscCall(DMDAVecGetArrayRead(user->da, user->lCellType, (void *)&cell_type));
-#define GROUP_ENTRY(i, j, k) ((((k) - lo[2]) * n[1] + ((j) - lo[1])) * n[0] + ((i) - lo[0]))
+#define GROUP_ENTRY(i, j, k) ((((k) - lo[2]) * owned[1] + ((j) - lo[1])) * owned[0] + ((i) - lo[0]))
     for (PetscInt k = lo[2]; k < hi[2]; ++k) {
         for (PetscInt j = lo[1]; j < hi[1]; ++j) {
             for (PetscInt i = lo[0]; i < hi[0]; ++i) {
                 const PetscInt entry = GROUP_ENTRY(i, j, k), below[3][3] = {{i - 1, j, k}, {i, j - 1, k}, {i, j, k - 1}};
                 parent[entry] = entry;
-                lowest[entry] = ((PetscReal)k * m[1] + j) * m[0] + i;
+                lowest[entry] = ((PetscReal)k * extent[1] + j) * extent[0] + i;
                 if (!CellIsFluid(cell_type[k][j][i])) continue;
-                for (int a = 0; a < 3; ++a) {
-                    const PetscInt *c = below[a];
-                    if (c[a] < lo[a] || !CellIsFluid(cell_type[c[2]][c[1]][c[0]])) continue;
-                    const PetscInt r = FindGroupRoot(parent, GROUP_ENTRY(c[0], c[1], c[2])), s = FindGroupRoot(parent, entry);
-                    parent[PetscMax(r, s)] = PetscMin(r, s);
+                for (int axis = 0; axis < 3; ++axis) {
+                    const PetscInt *neighbour = below[axis];
+                    if (neighbour[axis] < lo[axis] || !CellIsFluid(cell_type[neighbour[2]][neighbour[1]][neighbour[0]])) continue;
+                    const PetscInt neighbour_root = FindGroupRoot(parent, GROUP_ENTRY(neighbour[0], neighbour[1], neighbour[2]));
+                    const PetscInt entry_root = FindGroupRoot(parent, entry);
+                    parent[PetscMax(neighbour_root, entry_root)] = PetscMin(neighbour_root, entry_root);
                 }
             }
         }
@@ -588,14 +596,14 @@ PetscErrorCode CheckFluidIsConnected(UserCtx *user)
                     if (!CellIsFluid(cell_type[k][j][i])) continue;
                     PetscReal *mine = &lowest[FindGroupRoot(parent, GROUP_ENTRY(i, j, k))];
                     for (int side = 0; side < 6; ++side) {
-                        const int a = side / 2;
-                        PetscInt  c[3] = {i, j, k};
-                        c[a] += (side % 2) ? 1 : -1;
+                        const int axis = side / 2;
+                        PetscInt  neighbour[3] = {i, j, k};
+                        neighbour[axis] += (side % 2) ? 1 : -1;
                         /* Across a periodic seam the neighbour is the wrapped ghost of the cell at
-                           the other end: index -2 is the last cell, m + 1 the first. */
-                        if (periodic[a] && c[a] == 0) c[a] = -2;
-                        else if (periodic[a] && c[a] == m[a] - 1) c[a] = m[a] + 1;
-                        const PetscReal theirs = seen[c[2]][c[1]][c[0]];
+                           the other end: index -2 is the last cell, extent + 1 the first. */
+                        if (periodic[axis] && neighbour[axis] == 0) neighbour[axis] = -2;
+                        else if (periodic[axis] && neighbour[axis] == extent[axis] - 1) neighbour[axis] = extent[axis] + 1;
+                        const PetscReal theirs = seen[neighbour[2]][neighbour[1]][neighbour[0]];
                         if (theirs >= 0.0 && theirs < *mine) { *mine = theirs; changed = 1; }
                     }
                 }
@@ -606,19 +614,19 @@ PetscErrorCode CheckFluidIsConnected(UserCtx *user)
     }
 
     /* The two lowest group numbers, and how many cells the first group and all others hold. */
-    for (int g = 0; g < 2; ++g) {
-        first[g] = PETSC_MAX_REAL;
+    for (int region = 0; region < 2; ++region) {
+        first[region] = PETSC_MAX_REAL;
         for (PetscInt k = lo[2]; k < hi[2]; ++k) {
             for (PetscInt j = lo[1]; j < hi[1]; ++j) {
                 for (PetscInt i = lo[0]; i < hi[0]; ++i) {
                     if (!CellIsFluid(cell_type[k][j][i])) continue;
                     const PetscReal value = lowest[FindGroupRoot(parent, GROUP_ENTRY(i, j, k))];
-                    if (g == 1) cells[value == first[0] ? 0 : 1]++;
-                    if (g == 0 || value != first[0]) first[g] = PetscMin(first[g], value);
+                    if (region == 1) cells[value == first[0] ? 0 : 1]++;
+                    if (region == 0 || value != first[0]) first[region] = PetscMin(first[region], value);
                 }
             }
         }
-        PetscCallMPI(MPI_Allreduce(MPI_IN_PLACE, &first[g], 1, MPIU_REAL, MPI_MIN, PETSC_COMM_WORLD));
+        PetscCallMPI(MPI_Allreduce(MPI_IN_PLACE, &first[region], 1, MPIU_REAL, MPI_MIN, PETSC_COMM_WORLD));
     }
 #undef GROUP_ENTRY
     PetscCallMPI(MPI_Allreduce(MPI_IN_PLACE, cells, 2, MPIU_INT64, MPI_SUM, PETSC_COMM_WORLD));
@@ -638,7 +646,7 @@ PetscErrorCode CheckFluidIsConnected(UserCtx *user)
                 " cell(s) are separate from the other %" PetscInt64_FMT ", one of them cell (%d, %d, %d). The pressure "
                 "cannot be solved in both. Close the gap, or refine the grid there.", user->_this,
                 PetscMin(cells[0], cells[1]), PetscMax(cells[0], cells[1]),
-                (int)(at % m[0]), (int)(at / m[0] % m[1]), (int)(at / m[0] / m[1]));
+                (int)(at % extent[0]), (int)(at / extent[0] % extent[1]), (int)(at / extent[0] / extent[1]));
     }
     LOG_ALLOW(GLOBAL, LOG_DEBUG, "Block %" PetscInt_FMT ": %" PetscInt64_FMT " fluid cells in one connected region.\n",
               user->_this, cells[0]);
@@ -706,19 +714,19 @@ PetscErrorCode RestrictCellTypes(UserCtx *fine, UserCtx *coarse)
 /** @brief Where a ray from `origin` along `direction` crosses a triangle: the corners' weights. @return Whether it does, ahead of the origin. */
 static inline PetscBool RayCrossesTriangle(Cmpnts origin, Cmpnts direction, const Cmpnts corner[3], PetscReal weight[3])
 {
-    const Cmpnts    e1 = Difference(corner[1], corner[0]), e2 = Difference(corner[2], corner[0]);
-    const Cmpnts    h = CrossProduct(direction, e2), s = Difference(origin, corner[0]), q = CrossProduct(s, e1);
-    const PetscReal det = DotProduct(e1, h);
+    const Cmpnts    first_side = Difference(corner[1], corner[0]), second_side = Difference(corner[2], corner[0]);
+    const Cmpnts    direction_product = CrossProduct(direction, second_side), from_corner = Difference(origin, corner[0]), corner_product = CrossProduct(from_corner, first_side);
+    const PetscReal determinant = DotProduct(first_side, direction_product);
     /* A crossing on an edge shared by two triangles must not be missed by both, nor one along a
        domain face by the round-off in the normal of a cell very near the wall. */
     const PetscReal slack = 1.0e-6;
 
-    if (det == 0.0) return PETSC_FALSE;
-    weight[1] = DotProduct(s, h) / det;
-    weight[2] = DotProduct(direction, q) / det;
+    if (determinant == 0.0) return PETSC_FALSE;
+    weight[1] = DotProduct(from_corner, direction_product) / determinant;
+    weight[2] = DotProduct(direction, corner_product) / determinant;
     weight[0] = 1.0 - weight[1] - weight[2];
     if (weight[0] < -slack || weight[1] < -slack || weight[2] < -slack) return PETSC_FALSE;
-    return (PetscBool)(DotProduct(e2, q) / det > 0.0);
+    return (PetscBool)(DotProduct(second_side, corner_product) / determinant > 0.0);
 }
 
 /**
@@ -732,56 +740,59 @@ static PetscErrorCode ChooseDonors(const UserCtx *user, const Cmpnts ***cent, co
                                    const PetscReal ***distance, struct ImmersedBoundaryCell *cell)
 {
     static const PetscInt cuts[4][3] = {{0, 1, 2}, {0, 2, 3}, {0, 1, 3}, {1, 2, 3}};
-    const PetscInt        m[3] = {user->info.mx, user->info.my, user->info.mz}, at[3] = {cell->i, cell->j, cell->k};
+    const PetscReal       negligible_weight = 1.0e-6; /* A weight this small does not count as using the corner. */
+    const PetscInt        extent[3] = {user->info.mx, user->info.my, user->info.mz};
+    const PetscInt        cell_index[3] = {cell->i, cell->j, cell->k};
     const Cmpnts          centre = cent[cell->k][cell->j][cell->i];
-    const PetscReal       negligible = 1.0e-6; /* A weight this small does not count as using the corner. */
     PetscInt              best_score = PETSC_MAX_INT;
     PetscInt              donor[3][3] = {{0}};
-    PetscReal             weight[3] = {0.0, 0.0, 0.0};
+    PetscReal             donor_weight[3] = {0.0, 0.0, 0.0};
     PetscBool             periodic[3], usable[3][3];
 
     PetscFunctionBeginUser;
     PROFILE_HELPER_BEGIN;
     GetPeriodicAxes(user->simCtx, periodic);
     /* The dummy cells of a non-periodic axis have no centre, so nothing beyond a domain face is a donor. */
-    for (int a = 0; a < 3; ++a)
-        for (PetscInt d = -1; d <= 1; ++d)
-            usable[a][d + 1] = (PetscBool)(periodic[a] || (at[a] + d >= 1 && at[a] + d <= m[a] - 2));
+    for (int axis = 0; axis < 3; ++axis)
+        for (PetscInt offset = -1; offset <= 1; ++offset)
+            usable[axis][offset + 1] = (PetscBool)(periodic[axis] || (cell_index[axis] + offset >= 1 &&
+                                                                      cell_index[axis] + offset <= extent[axis] - 2));
 
     for (int side = 0; side < 6; ++side) {
-        const int      a = side / 2, b = (a + 1) % 3, c = (a + 2) % 3;
-        const PetscInt da = (side % 2) ? 1 : -1;
-        if (!usable[a][da + 1]) continue;
-        for (PetscInt db = -1; db <= 0; ++db) {
-            for (PetscInt dc = -1; dc <= 0; ++dc) {
-                const PetscInt around[4][2] = {{db, dc}, {db + 1, dc}, {db + 1, dc + 1}, {db, dc + 1}};
+        const int      normal_axis = side / 2, first_axis = (normal_axis + 1) % 3, second_axis = (normal_axis + 2) % 3;
+        const PetscInt outward = (side % 2) ? 1 : -1;
+        if (!usable[normal_axis][outward + 1]) continue;
+        for (PetscInt first = -1; first <= 0; ++first) {
+            for (PetscInt second = -1; second <= 0; ++second) {
+                const PetscInt around[4][2] = {{first, second}, {first + 1, second}, {first + 1, second + 1}, {first, second + 1}};
                 PetscInt       corner[4][3];
-                if (!usable[b][db + 1] || !usable[b][db + 2] || !usable[c][dc + 1] || !usable[c][dc + 2]) continue;
-                for (int q = 0; q < 4; ++q) {
-                    corner[q][a] = at[a] + da;
-                    corner[q][b] = at[b] + around[q][0];
-                    corner[q][c] = at[c] + around[q][1];
+                if (!usable[first_axis][first + 1] || !usable[first_axis][first + 2] ||
+                    !usable[second_axis][second + 1] || !usable[second_axis][second + 2]) continue;
+                for (int vertex = 0; vertex < 4; ++vertex) {
+                    corner[vertex][normal_axis] = cell_index[normal_axis] + outward;
+                    corner[vertex][first_axis] = cell_index[first_axis] + around[vertex][0];
+                    corner[vertex][second_axis] = cell_index[second_axis] + around[vertex][1];
                 }
                 for (int cut = 0; cut < 4; ++cut) {
-                    Cmpnts    point[3];
-                    PetscReal trial[3];
+                    Cmpnts    triangle[3];
+                    PetscReal weight[3];
                     PetscInt  score = 0;
-                    for (int d = 0; d < 3; ++d) {
-                        const PetscInt *n = corner[cuts[cut][d]];
-                        point[d] = cent[n[2]][n[1]][n[0]];
+                    for (int vertex = 0; vertex < 3; ++vertex) {
+                        const PetscInt *index = corner[cuts[cut][vertex]];
+                        triangle[vertex] = cent[index[2]][index[1]][index[0]];
                     }
-                    if (!RayCrossesTriangle(centre, cell->normal, point, trial)) continue;
-                    for (int d = 0; d < 3; ++d) {
-                        const PetscInt *n = corner[cuts[cut][d]];
-                        if (trial[d] <= negligible) continue;
-                        if (CellIsSolid(cell_type[n[2]][n[1]][n[0]])) score += 4;
-                        else if (CellIsImmersedBoundary(cell_type[n[2]][n[1]][n[0]])) score += 1;
+                    if (!RayCrossesTriangle(centre, cell->normal, triangle, weight)) continue;
+                    for (int vertex = 0; vertex < 3; ++vertex) {
+                        const PetscInt *index = corner[cuts[cut][vertex]];
+                        if (weight[vertex] <= negligible_weight) continue;
+                        if (CellIsSolid(cell_type[index[2]][index[1]][index[0]])) score += 4;
+                        else if (CellIsImmersedBoundary(cell_type[index[2]][index[1]][index[0]])) score += 1;
                     }
                     if (score >= best_score) continue;
                     best_score = score;
-                    for (int d = 0; d < 3; ++d) {
-                        weight[d] = PetscMax(trial[d], 0.0);
-                        for (int e = 0; e < 3; ++e) donor[d][e] = corner[cuts[cut][d]][e];
+                    for (int vertex = 0; vertex < 3; ++vertex) {
+                        donor_weight[vertex] = PetscMax(weight[vertex], 0.0);
+                        for (int axis = 0; axis < 3; ++axis) donor[vertex][axis] = corner[cuts[cut][vertex]][axis];
                     }
                 }
             }
@@ -789,34 +800,34 @@ static PetscErrorCode ChooseDonors(const UserCtx *user, const Cmpnts ***cent, co
     }
 
     {
-        PetscReal total = 0.0;
-        Cmpnts    mean = {0.0, 0.0, 0.0};
+        PetscReal total_weight = 0.0;
+        Cmpnts    donor_point = {0.0, 0.0, 0.0};
         cell->num_donors = 0;
-        for (int d = 0; best_score < PETSC_MAX_INT && d < 3; ++d) {
-            const PetscInt *n = donor[d];
-            if (CellIsSolid(cell_type[n[2]][n[1]][n[0]]) && weight[d] > negligible) continue;
-            for (int e = 0; e < 3; ++e) cell->donor_cells[cell->num_donors][e] = n[e];
-            cell->donor_weights[cell->num_donors++] = weight[d];
-            total += weight[d];
+        for (int vertex = 0; best_score < PETSC_MAX_INT && vertex < 3; ++vertex) {
+            const PetscInt *index = donor[vertex];
+            if (CellIsSolid(cell_type[index[2]][index[1]][index[0]]) && donor_weight[vertex] > negligible_weight) continue;
+            for (int axis = 0; axis < 3; ++axis) cell->donor_cells[cell->num_donors][axis] = index[axis];
+            cell->donor_weights[cell->num_donors++] = donor_weight[vertex];
+            total_weight += donor_weight[vertex];
         }
-        if (total <= 3.0 * negligible) cell->num_donors = 0;
-        for (PetscInt d = 0; d < cell->num_donors; ++d) {
-            const PetscInt *n = cell->donor_cells[d];
-            cell->donor_weights[d] /= total;
-            mean = AddScaled(mean, cell->donor_weights[d], cent[n[2]][n[1]][n[0]]);
+        if (total_weight <= 3.0 * negligible_weight) cell->num_donors = 0;
+        for (PetscInt n = 0; n < cell->num_donors; ++n) {
+            const PetscInt *index = cell->donor_cells[n];
+            cell->donor_weights[n] /= total_weight;
+            donor_point = AddScaled(donor_point, cell->donor_weights[n], cent[index[2]][index[1]][index[0]]);
         }
-        if (cell->num_donors > 0) cell->donor_distance = DotProduct(Difference(mean, cell->surface_point), cell->normal);
+        if (cell->num_donors > 0) cell->donor_distance = DotProduct(Difference(donor_point, cell->surface_point), cell->normal);
     }
 
     /* The normal leaves through a domain face or meets only solid cells: use the neighbour
        farthest from the bodies, at its own distance. */
     if (cell->num_donors == 0) {
         cell->donor_distance = 0.0;
-        for (PetscInt dk = -1; dk <= 1; ++dk) {
-            for (PetscInt dj = -1; dj <= 1; ++dj) {
-                for (PetscInt di = -1; di <= 1; ++di) {
-                    const PetscInt i = at[0] + di, j = at[1] + dj, k = at[2] + dk;
-                    if ((!di && !dj && !dk) || !usable[0][di + 1] || !usable[1][dj + 1] || !usable[2][dk + 1]) continue;
+        for (PetscInt k = cell->k - 1; k <= cell->k + 1; ++k) {
+            for (PetscInt j = cell->j - 1; j <= cell->j + 1; ++j) {
+                for (PetscInt i = cell->i - 1; i <= cell->i + 1; ++i) {
+                    if ((i == cell->i && j == cell->j && k == cell->k) || !usable[0][i - cell->i + 1] ||
+                        !usable[1][j - cell->j + 1] || !usable[2][k - cell->k + 1]) continue;
                     if (CellIsSolid(cell_type[k][j][i]) || distance[k][j][i] <= cell->donor_distance) continue;
                     cell->num_donors = 1;
                     cell->donor_distance = distance[k][j][i];
