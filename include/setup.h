@@ -474,8 +474,8 @@ PetscErrorCode SetupImmersedBodies(SimCtx *simCtx);
  * @note
  *  - This function should be called AFTER `user->lUcont` and all local metric vectors
  *    (`user->lCsi`, etc.) have been populated with up-to-date ghost values via `UpdateLocalGhosts`.
- *  - It only computes `Ucat` for interior cells (not on physical boundaries) and for
- *    interior cells, whatever their `user->lCellType` type.
+ *  - It only computes `Ucat` for interior cells (not on physical boundaries) that are fluid.
+ *    ReconstructImmersedVelocity() sets it in the cells next to an immersed body.
  *  - The function performs no communication, does not synchronize periodic duplicate
  *    planes, and does not refresh `user->lUcat`.
  *  - Before stencil consumption, the caller must synchronize periodic cell values with

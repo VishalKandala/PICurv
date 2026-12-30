@@ -1,4 +1,5 @@
 #include "solvers.h" // The new header we will create
+#include "immersed_boundary.h"
 
 /**
  * @brief Implementation of \ref FlowSolver().
@@ -158,6 +159,7 @@ PetscErrorCode FlowSolver(SimCtx *simCtx)
         ierr = LogDrivenFlowDiagnostics(&user[bi]); CHKERRQ(ierr);
         ierr = LogPrescribedFlowDiagnostics(&user[bi]); CHKERRQ(ierr);
         ierr = LogBoundaryPressureDiagnostics(&user[bi]); CHKERRQ(ierr);
+        ierr = LogImmersedBodyDiagnostics(&user[bi]); CHKERRQ(ierr);
     }
     
     LOG_ALLOW(GLOBAL, LOG_INFO, "orchestrator finished for step %" PetscInt_FMT ".\n", simCtx->step);

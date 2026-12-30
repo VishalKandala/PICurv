@@ -215,6 +215,9 @@ def test_staged_surface_is_in_solver_units_and_kept_on_a_second_staging(tmp_path
     ({"surface": {"type": "file", "path": "cube.stl", "scale": 0}}, "scale must be a positive number"),
     ({"surface": {"type": "file", "path": "cube.stl", "units": "mm"}}, "unknown keys"),
     ({"transforms": "translate:dx=1"}, "transforms must be a list"),
+    ({"surface_velocity": {"expression": {"u": "eta"}}}, r"cannot use \['eta'\]"),
+    ({"surface_velocity": {"components": "curvilinear", "expression": {"u_xi": 1}}}, "takes a cartesian velocity"),
+    ({"surface_velocity": {"expression": {"u": 1}, "speed": 2}}, "unknown keys"),
     ({"transforms": ["reverse:axis=i"]}, "unknown transform 'reverse'"),
     ({"transforms": ["rotate:axis=z,angle=3"]}, "does not take 'angle'"),
 ])
@@ -228,6 +231,22 @@ def test_invalid_body_is_refused(change, message):
     case["immersed_bodies"][0].update(change)
     with pytest.raises(ValueError, match=message):
         CORE.normalize_immersed_bodies(case)
+
+
+def test_surface_velocity_reaches_the_solver(tmp_path):
+    """!
+    @brief The expressions, with their constants, become the body's source options; a body at rest has none.
+    @param[in] tmp_path Pytest temporary directory.
+    """
+    write_ascii(tmp_path / "cube.stl", cube())
+    turning = {"constants": {"rate": 2.0}, "expression": {"u": "-rate*(y-0.5)", "v": "rate*(x-0.5)"}}
+    lines = CORE.immersed_body_control_lines(str(tmp_path / "run"), make_case("cube.stl", surface_velocity=turning), str(tmp_path / "case.yml"))
+    options = dict(line.split(" ", 1) for line in lines)
+    assert options["-immersed_body_0_surface_velocity_frame"] == "cartesian"
+    assert "2.0" in options["-immersed_body_0_surface_velocity_expr_0"] and "y" in options["-immersed_body_0_surface_velocity_expr_0"]
+    assert float(options["-immersed_body_0_surface_velocity_expr_2"].strip('"()')) == 0.0
+    lines = CORE.immersed_body_control_lines(str(tmp_path / "still"), make_case("cube.stl"), str(tmp_path / "case.yml"))
+    assert not any(line.startswith("-immersed_body_0_surface_velocity") for line in lines)
 
 
 def test_two_bodies_need_two_names():

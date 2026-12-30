@@ -1316,6 +1316,8 @@ immersed_bodies:
       - "rotate:axis=y,deg=90,about=origin"
       - "translate:dx=0.5,dy=0.5,dz=0.8"
     fluid_side: outside                      # default; inside when the surface holds the flow
+    surface_velocity:                        # default at rest [m/s]
+      expression: {v: "-4*(z-0.8)", w: "4*(y-0.5)"}
 ```
 
 | Key | Meaning |
@@ -1324,6 +1326,13 @@ immersed_bodies:
 | `surface` | Where the surface comes from; the entries below own its keys. |
 | `transforms` | Placement in metres, applied in order after `scale`: `anchor`, `translate`, `scale`, `rotate` and `mirror`, written and behaving as in @ref p48_cap_xform_sec. `rotate` turns about the body's bounding-box centre unless `about` says otherwise. |
 | `fluid_side` | `outside` for flow around the body, `inside` for flow within it, as in a pipe. |
+| `surface_velocity` | Velocity of the surface along itself. Not a domain-wall condition. |
+
+**Surface velocity.** `surface_velocity` is the velocity at which the surface moves along itself, such as
+a cylinder turning about its own axis; the body stays where it is. It is a `source`
+(@ref p33_source_ssec) in the cartesian frame, or the name of one under `sources:`, reads `x`, `y`, `z` and `t`, and is
+evaluated at each cell's surface point, again on each step if it reads `t`. A velocity that points through the
+surface by more than a fifth of its largest speed is refused when the run starts.
 
 **Placement.** The surface and the grid share one coordinate system in metres. Nothing is centred
 or fitted. `picurv validate` and staging print the body's extent beside the grid's, and refuse a
@@ -1345,15 +1354,33 @@ nearest one.
 4. Every cell of type 1 records its nearest surface point and up to three neighbouring donor cells
    around the point where the wall normal through the cell crosses the next plane of cell centres.
 
-**Effect on the flow.** Only fluid cells are solved. No flow crosses a face of any other cell: an
-initial condition, or a checkpoint from a run whose bodies differ, has those fluxes set to zero.
-The donors are recorded but no velocity is interpolated from them, so the wall follows the cell
-faces around the cells of type 1 and lies up to about a cell outside the real surface.
+**Effect on the flow.** The momentum and pressure equations are solved in fluid cells. The velocity of a
+cell of type 1 is set in every boundary pass, by all three momentum solvers, on a straight line from
+the surface to its donors:
+
+\f[ \mathbf{u}_{cell} = \mathbf{u}_{surface} + \frac{\text{wall distance}}{\text{donor distance}}
+\left( \sum_{donors} \text{weight} \, \mathbf{u}_{donor} - \mathbf{u}_{surface} \right) \f]
+
+Each face of such a cell takes the mean velocity of its two cells. A fluid cell beside it is computed
+from its faces and can be a donor, so the sequence is repeated six times per pass.
+
+Before the pressure solve, the net flux into each body is removed, spread over its faces by area; a
+closed surface that stays in place passes none. The pressure solve then leaves those fluxes alone, so the fluid
+cells beside a body conserve mass as well as any other. After it, the cells of type 1 get their
+donors' velocity and pressure once more. An initial condition, or a checkpoint from a run whose
+bodies differ, has the velocity inside the bodies set to zero.
+
+**Accuracy.** The straight line assumes the donors lie where the velocity is linear in wall distance: in
+laminar flow a grid that resolves the wall layer, in turbulent flow the viscous sublayer. No wall
+model or LES treatment applies at a body. The order of accuracy and the drag have not been measured.
 
 **Diagnostics.** The startup banner lists each body with its solid cells, the cells next to it, those in
 pockets and those with fewer than three donors. A body that holds no cell centre, and lost donors,
 are warnings. `LOG_IMMERSED_BOUNDARY_CELLS` in `logging.enabled_functions` with `verbosity: VERBOSE`
 prints every cell next to a body with its wall point and donors. `CellType` is in every checkpoint.
+`<run.analysis.metrics>/immersed_bodies.csv` records, per step and body, the area of its faces, the net
+flow removed before the pressure solve [m^3/s], and that flow over the area [m/s], positive into the body.
+`Continuity_Metrics.csv` counts every fluid cell, those beside a body included.
 
 **Refused.**
 - A surface that is open, branches, or changes winding, with a place in metres.
@@ -1365,8 +1392,8 @@ prints every cell next to a body with its wall point and donors. `CellType` is i
 effect. A checkpoint whose types differ is accepted with a warning that counts the cells. `--continue` reuses the surface staged in the run.
 
 Mappings: `-immersed_body_count`, and for body `n` `-immersed_body_<n>_name`,
-`-immersed_body_<n>_surface_file` (the staged PICSURF, in solver units) and
-`-immersed_body_<n>_fluid_side`.
+`-immersed_body_<n>_surface_file` (the staged PICSURF, in solver units),
+`-immersed_body_<n>_fluid_side` and `-immersed_body_<n>_surface_velocity_{frame,expr_<c>}`.
 
 @htmlinclude generated/capability_inventory_immersed_surface_type.html
 

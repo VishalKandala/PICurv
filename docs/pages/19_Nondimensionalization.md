@@ -92,6 +92,7 @@ particle `fields`.
 | `case.yml: boundary_conditions.[].[].fluctuations.reynolds_stress` | VELOCITY_SQUARED | evaluator | U^2 |
 | `case.yml: boundary_conditions.[].[].fluctuations.time_scale` | TIME | cli | L/U |
 | `case.yml: immersed_bodies` | LENGTH | staging | L |
+| `case.yml: immersed_bodies.[].surface_velocity` | VELOCITY | evaluator | U |
 | `case.yml: grid.generator` | LENGTH | staging | L |
 | `case.yml: grid.programmatic_settings.xMaxs` | LENGTH | c | L |
 | `case.yml: grid.programmatic_settings.xMins` | LENGTH | c | L |
@@ -239,7 +240,7 @@ times, which then match the frames they index.
 Runtime diagnostics written during a solve (`les_coefficient.csv`, `wall_model.csv`,
 `interpolation_error.csv`, `scatter_metrics.csv`, `search_metrics.csv`, `driven_flow.csv`)
 are in solver units, with a `physical_time` column beside `time` for plotting in seconds. The
-boundary records `inlet_flow.csv` and `boundary_pressure.csv` are dimensional instead: their
+boundary records `inlet_flow.csv`, `boundary_pressure.csv` and `immersed_bodies.csv` are dimensional instead: their
 flow rates are the solver values times `velocity_ref * length_ref^2`, their areas times
 `length_ref^2`, and `mean_pressure` times `rho_ref * velocity_ref^2`. Checkpoints
 are never dimensionalized: they are restart state, and a restart must reproduce the

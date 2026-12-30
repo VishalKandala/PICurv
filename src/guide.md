@@ -29,7 +29,7 @@ This directory contains the C implementation for the solver, postprocessor, and 
   - APIs: `BoundarySystem_Initialize`, `BoundaryCondition_Create`, `ApplyBoundaryConditions`, `Validate_DrivenFlowConfiguration`
 - immersed bodies:
   - files: `immersed_boundary.c`
-  - APIs: `SetupImmersedBodies` (`setup.c`), `ReadImmersedSurface` (`io.c`), `ComputeSurfaceDistance`, `ClassifyImmersedCells`, `RestrictCellTypes`, `BuildImmersedBoundaryCells`
+  - APIs: `SetupImmersedBodies` (`setup.c`), `ReadImmersedSurface` (`io.c`), `ComputeSurfaceDistance`, `ClassifyImmersedCells`, `RestrictCellTypes`, `BuildImmersedBoundaryCells`, `ReconstructImmersedVelocity`, `BalanceImmersedBodyFlux`
 - particle transport/coupling:
   - files: `ParticleSwarm.c`, `ParticleMotion.c`, `ParticlePhysics.c`, `ParticleInitialConditions.c`, `walkingsearch.c`, `interpolation.c`
   - APIs: `InitializeParticleSwarm`, `LocateAllParticlesInGrid`, `PerformMigration`, `UpdateAllParticleFields`, `InterpolateAllFieldsToSwarm`, `ParticleFieldPlanCreate`, `ParticleFieldPlanApply`, `InjectParticlesAtInlets`

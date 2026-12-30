@@ -1,4 +1,5 @@
 #include "Boundaries.h" // The main header for our project
+#include "immersed_boundary.h"
 #include <string.h>    // For strcasecmp
 #include <ctype.h>     // For isspace
 
@@ -179,12 +180,15 @@ PetscErrorCode EnforceRHSBoundaryConditions(UserCtx *user)
     PetscErrorCode ierr;
     DMDALocalInfo  info = user->info;
     Cmpnts         ***rhs;
+    const PetscReal ***cell_type = NULL;
 
     PetscFunctionBeginUser;
     PROFILE_FUNCTION_BEGIN;
 
     // Get a writable pointer to the local data of the global RHS vector.
     ierr = DMDAVecGetArray(user->fda, user->Rhs, &rhs); CHKERRQ(ierr);
+    // ComputeRHS() zeroed the faces of cells that are not fluid, but the time derivative was added since.
+    if (user->simCtx->immersedBodyCount > 0) { ierr = DMDAVecGetArrayRead(user->da, user->lCellType, (void *)&cell_type); CHKERRQ(ierr); }
 
     for (PetscInt k = info.zs; k < info.zs + info.zm; k++) {
         for (PetscInt j = info.ys; j < info.ys + info.ym; j++) {
@@ -192,7 +196,8 @@ PetscErrorCode EnforceRHSBoundaryConditions(UserCtx *user)
                 PetscScalar *row = &rhs[k][j][i].x;   /* .x/.y/.z are contiguous */
                 for (PetscInt component = 0; component < 3; component++) {
                     PetscInt ri, rj, rk;
-                    if (ClassifyMomentumRow(user, i, j, k, component, &ri, &rj, &rk) != MOM_ROW_PHYSICAL)
+                    if (ClassifyMomentumRow(user, i, j, k, component, &ri, &rj, &rk) != MOM_ROW_PHYSICAL ||
+                        (cell_type && MomentumRowIsNonFluid(cell_type, i, j, k, component)))
                         row[component] = 0.0;
                 }
             }
@@ -200,6 +205,7 @@ PetscErrorCode EnforceRHSBoundaryConditions(UserCtx *user)
     }
 
     // --- Release the pointer to the local data ---
+    if (cell_type) { ierr = DMDAVecRestoreArrayRead(user->da, user->lCellType, (void *)&cell_type); CHKERRQ(ierr); }
     ierr = DMDAVecRestoreArray(user->fda, user->Rhs, &rhs); CHKERRQ(ierr);
 
     LOG_ALLOW(LOCAL, LOG_TRACE, "Rank %d, Block %" PetscInt_FMT ": Finished enforcing RHS boundary conditions.\n",
@@ -2873,6 +2879,9 @@ static PetscErrorCode ApplyBoundaryPass(UserCtx *user, PetscBool any_periodic)
 
     // (c) Convert updated Contravariant velocities to Cartesian velocities.
     ierr = Contra2Cart(user); CHKERRQ(ierr);
+    //     In the cells next to an immersed body the velocity comes from the wall and the donors,
+    //     and the fluxes through their faces from it.
+    if (user->simCtx->immersedBodyCount > 0) { ierr = ReconstructImmersedVelocity(user, PETSC_TRUE); CHKERRQ(ierr); }
 
     // (d) Ucat's ghosts are not updated here: the wall function, the dummy and corner
     //     updates read only global Ucat, and (g) or (i) updates it before any local read.
@@ -2997,7 +3006,8 @@ PetscErrorCode ApplyBoundaryConditions(UserCtx *user)
     for (PetscInt iter = 0; iter < passes; iter++) {
         ierr = ApplyBoundaryPass(user, any_periodic); CHKERRQ(ierr);
     }
-    if (passes == 1) {
+    // Beside an immersed body every pass brings the interdependent values closer, so a further one changes them.
+    if (passes == 1 && user->simCtx->immersedBodyCount == 0) {
         ierr = VerifySinglePassIsFinal(user, any_periodic); CHKERRQ(ierr);
     }
 

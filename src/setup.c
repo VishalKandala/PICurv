@@ -3279,6 +3279,7 @@ PetscErrorCode SetupImmersedBodies(SimCtx *simCtx)
         PetscCall(ReadImmersedSurface(body->surface_file, &body->surface));
         PetscCall(ImmersedSurfaceBuildSearch(&body->surface));
         body->solid_cells = body->boundary_cells = body->pocket_cells = body->reduced_donor_cells = 0;
+        body->flux_area = body->net_flux = 0.0;
         LOG_ALLOW(GLOBAL, LOG_INFO, "Immersed body '%s': read %" PetscInt_FMT " triangles from %s.\n",
                   body->name, body->surface.num_triangles, body->surface_file);
     }
@@ -3287,6 +3288,7 @@ PetscErrorCode SetupImmersedBodies(SimCtx *simCtx)
         PetscCall(ClassifyImmersedCells(&finest[bi]));
         PetscCall(CheckFluidIsConnected(&finest[bi]));
         PetscCall(BuildImmersedBoundaryCells(&finest[bi]));
+        PetscCall(BuildImmersedBoundaryFaces(&finest[bi]));
         for (PetscInt level = usermg->mglevels - 1; level > 0; level--)
             PetscCall(RestrictCellTypes(&usermg->mgctx[level].user[bi], &usermg->mgctx[level - 1].user[bi]));
         if (get_log_level() >= LOG_DEBUG) PetscCall(LOG_FIELD_MIN_MAX(&finest[bi], FIELD_ID_SURFACE_DISTANCE));
@@ -3298,6 +3300,7 @@ PetscErrorCode SetupImmersedBodies(SimCtx *simCtx)
         struct ImmersedBody *body = &simCtx->immersedBodies[n];
         PetscInt64 counts[4] = {body->solid_cells, body->boundary_cells, body->pocket_cells, body->reduced_donor_cells};
 
+        PetscCallMPI(MPI_Allreduce(MPI_IN_PLACE, &body->flux_area, 1, MPIU_REAL, MPI_SUM, PETSC_COMM_WORLD));
         PetscCallMPI(MPI_Allreduce(MPI_IN_PLACE, counts, 4, MPIU_INT64, MPI_SUM, PETSC_COMM_WORLD));
         body->solid_cells = counts[0]; body->boundary_cells = counts[1];
         body->pocket_cells = counts[2]; body->reduced_donor_cells = counts[3];
@@ -3373,8 +3376,8 @@ PetscErrorCode Contra2Cart(UserCtx *user)
         for (PetscInt j_cell = j_start; j_cell < j_end; ++j_cell) {
             for (PetscInt i_cell = i_start; i_cell < i_end; ++i_cell) {
 
-                // Check if the cell is a fluid cell (not solid/blanked)
-	      //    if (cell_type[k_cell][j_cell][i_cell] > 0.1) continue; // Skip solid/blanked cells
+                // Beside or inside a body the velocity is set, not derived from the fluxes.
+                if (!CellIsFluid(cell_type[k_cell][j_cell][i_cell])) continue;
 
                 const Cmpnts centre = {0.5, 0.5, 0.5};
                 ierr = ContravariantToCartesianInCell(lucont_arr, lcsi_arr, leta_arr, lzet_arr, i_cell, j_cell, k_cell,
@@ -3651,9 +3654,7 @@ PetscErrorCode ComputeDivergence(UserCtx *user )
 	maxdiv = fabs((ucont[k][j][i].x - ucont[k][j][i-1].x +
 		       ucont[k][j][i].y - ucont[k][j-1][i].y +
 		       ucont[k][j][i].z - ucont[k-1][j][i].z)*aj[k][j][i]);
-	if (!CellIsFluid(cell_type[k][j][i]) || !CellIsFluid(cell_type[k+1][j][i]) || !CellIsFluid(cell_type[k-1][j][i]) ||
-	    !CellIsFluid(cell_type[k][j+1][i]) || !CellIsFluid(cell_type[k][j-1][i]) ||
-	    !CellIsFluid(cell_type[k][j][i+1]) || !CellIsFluid(cell_type[k][j][i-1])) maxdiv = 0.;
+	if (!CellIsFluid(cell_type[k][j][i])) maxdiv = 0.;
 	div[k][j][i] = maxdiv;
 
       }
@@ -4125,7 +4126,9 @@ PetscErrorCode DestroyUserContext(UserCtx *user)
     // --- Step 6: Free PetscMalloc'd Arrays ---
     // Free arrays allocated with PetscMalloc1
     ierr = PetscFree(user->immersed_boundary_cells); CHKERRQ(ierr);
-    user->immersed_boundary_cell_count = 0;
+    ierr = PetscFree(user->immersed_boundary_faces); CHKERRQ(ierr);
+    ierr = PetscFree(user->immersed_neighbour_cells); CHKERRQ(ierr);
+    user->immersed_boundary_cell_count = user->immersed_boundary_face_count = user->immersed_neighbour_cell_count = 0;
     if (user->RankCellInfoMap) {
         ierr = PetscFree(user->RankCellInfoMap); CHKERRQ(ierr);
         user->RankCellInfoMap = NULL;

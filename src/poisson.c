@@ -19,6 +19,7 @@
  * consistent by construction.
  */
 #include "poisson.h"
+#include "immersed_boundary.h"
 #include "logging.h"
 #include "setup.h"
 
@@ -481,6 +482,7 @@ PetscErrorCode ProjectVelocity(UserCtx *user)
 
     PetscCall(SynchronizePeriodicStaggeredFields(user, 1, staggered_fields));
     PetscCall(Contra2Cart(user));
+    if (simCtx->immersedBodyCount > 0) PetscCall(ReconstructImmersedVelocity(user, PETSC_FALSE));
     PetscCall(FinalizePostProjectionCellFields(user));
     PROFILE_FUNCTION_END;
     PetscFunctionReturn(0);
@@ -969,6 +971,7 @@ PetscErrorCode PoissonSolver_Multigrid(UserMG *usermg)
 
         if (!user->ksp) PetscCall(PoissonMultigrid_Build(usermg, bi));
 
+        if (simCtx->immersedBodyCount > 0) PetscCall(BalanceImmersedBodyFlux(user));
         PetscCall(SynchronizePeriodicStaggeredFields(user, 1, staggered_fields));
         PetscCall(ComputePoissonRHS(user, user->B));
 

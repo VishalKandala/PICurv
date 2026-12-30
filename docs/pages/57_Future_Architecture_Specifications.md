@@ -20,7 +20,7 @@ says otherwise.
 | @ref 58_Field_Statistics | implemented | field catalog |
 | @ref 60_Field_Statistics_Planned_Extensions | proposed | field statistics |
 | @ref 59_Function_Identity_and_Observability_Specification | deferred, benchmark-gated | none |
-| Immersed boundaries: wall velocity, moving bodies, moving frames (@ref p57_ibm_sec) | stationary bodies are located and block flow, experimental (@ref p07_bodies_sec); the rest planned | none |
+| Immersed boundaries: drag, moving bodies, moving frames (@ref p57_ibm_sec) | stationary bodies, experimental (@ref p07_bodies_sec); the rest planned | none |
 | Multi-block coupling (@ref p57_multiblock_sec) | planned; `blocks` other than 1 refused | none |
 | RANS closures (@ref p57_rans_sec) | planned; `rans` block and `-rans` refused | none |
 | Pressure boundary conditions (@ref p57_pressure_bc_sec) | planned; no selector exists | boundary system |
@@ -93,18 +93,12 @@ statistics pipeline. See
 
 @section p57_ibm_sec 5. Immersed Boundaries, Moving Bodies, and Moving Frames
 
-**Status: in part.** Stationary bodies are read, located on the grid and block the flow
-(@ref p07_bodies_sec). The velocity at their walls, other ways to make a surface, particles
+**Status: in part.** Stationary bodies are read, located on the grid and set the velocity at their walls
+(@ref p07_bodies_sec). Their drag, other ways to make a surface, particles
 beside a body, and motion are planned.
 
-**Velocity at the wall.** Set the velocity of each `CellType` 1 cell from its wall point and
-donors, and the fluxes on its faces, in every boundary pass of every momentum solver that claims
-support; remove the net flow through each body before the pressure solve; and leave those fluxes
-alone after the projection. With it come the pieces that assume a blocked face carries nothing:
-the reconstruction of `Ucat` in cells that are not fluid, the Newton-Krylov rows, which hold those
-fluxes at zero, the time-derivative terms added to those rows of the momentum residual, and the
-divergence report, which skips cells touching a body. A wall velocity, a drag and torque report, and
-checks against flow between rotating cylinders and past a cylinder complete it.
+**Wall treatment.** A drag and torque report, and checks against flow between rotating cylinders and past a
+cylinder.
 
 **Other surfaces.** `surface.type` is a table with one entry per type, each returning triangles in
 metres. Built-in shapes, a surface where an expression is zero, and a generator would be further

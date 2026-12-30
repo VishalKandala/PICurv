@@ -113,6 +113,7 @@ struct ParticleFieldPlan;
 struct ParticleInlet;
 struct ImmersedBody;
 struct ImmersedBoundaryCell;
+struct ImmersedBoundaryFace;
 struct AnalyticalField;
 struct PicurvWindow;
 struct PicurvWindowStorage;
@@ -185,7 +186,7 @@ typedef enum {
 /** @brief How the solver treats a grid cell, by where the cell's centre lies relative to a body. */
 typedef enum {
     CELL_FLUID             = 0, /**< The centre is in the fluid; the flow equations are solved. */
-    CELL_IMMERSED_BOUNDARY = 1, /**< The centre is in the fluid, next to a body; nothing is solved. */
+    CELL_IMMERSED_BOUNDARY = 1, /**< The centre is in the fluid, next to a body; the velocity is set from the wall and the donors, not solved. */
     CELL_SOLID             = 2  /**< The centre is inside a body; nothing is solved. Part of the cell can still be fluid. */
 } CellType;
 
@@ -1060,6 +1061,11 @@ typedef struct UserCtx {
     Vec SurfaceDistance, lSurfaceDistance; ///< Signed distance to the nearest body, positive in the fluid; set once at setup.
     struct ImmersedBoundaryCell *immersed_boundary_cells; ///< The CELL_IMMERSED_BOUNDARY cells this rank owns.
     PetscInt immersed_boundary_cell_count;
+    struct ImmersedBoundaryFace *immersed_boundary_faces; ///< The faces of those cells this rank owns, domain faces excluded.
+    PetscInt immersed_boundary_face_count;
+    PetscInt (*immersed_neighbour_cells)[3]; ///< i, j, k of the fluid cells this rank owns that share a face with one of them.
+    PetscInt immersed_neighbour_cell_count;
+    PetscInt immersed_surface_velocity_step; ///< Step the bodies' surface velocities were last evaluated for; -1 before the first.
 
     // --- Secondary Flow & Derived Fields ---
     Vec Diffusivity, lDiffusivity;
