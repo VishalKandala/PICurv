@@ -3279,7 +3279,7 @@ PetscErrorCode SetupImmersedBodies(SimCtx *simCtx)
         PetscCall(ReadImmersedSurface(body->surface_file, &body->surface));
         PetscCall(ImmersedSurfaceBuildSearch(&body->surface));
         body->solid_cells = body->boundary_cells = body->pocket_cells = body->reduced_donor_cells = 0;
-        body->flux_area = body->net_flux = 0.0;
+        body->flux_area = body->net_flux = body->wetted_area = 0.0;
         LOG_ALLOW(GLOBAL, LOG_INFO, "Immersed body '%s': read %" PetscInt_FMT " triangles from %s.\n",
                   body->name, body->surface.num_triangles, body->surface_file);
     }
@@ -3289,6 +3289,7 @@ PetscErrorCode SetupImmersedBodies(SimCtx *simCtx)
         PetscCall(CheckFluidIsConnected(&finest[bi]));
         PetscCall(BuildImmersedBoundaryCells(&finest[bi]));
         PetscCall(BuildImmersedBoundaryFaces(&finest[bi]));
+        PetscCall(BuildImmersedSurfacePatches(&finest[bi]));
         for (PetscInt level = usermg->mglevels - 1; level > 0; level--)
             PetscCall(RestrictCellTypes(&usermg->mgctx[level].user[bi], &usermg->mgctx[level - 1].user[bi]));
         if (get_log_level() >= LOG_DEBUG) PetscCall(LOG_FIELD_MIN_MAX(&finest[bi], FIELD_ID_SURFACE_DISTANCE));
@@ -4128,7 +4129,9 @@ PetscErrorCode DestroyUserContext(UserCtx *user)
     ierr = PetscFree(user->immersed_boundary_cells); CHKERRQ(ierr);
     ierr = PetscFree(user->immersed_boundary_faces); CHKERRQ(ierr);
     ierr = PetscFree(user->immersed_neighbour_cells); CHKERRQ(ierr);
+    ierr = PetscFree(user->immersed_surface_patches); CHKERRQ(ierr);
     user->immersed_boundary_cell_count = user->immersed_boundary_face_count = user->immersed_neighbour_cell_count = 0;
+    user->immersed_surface_patch_count = 0;
     if (user->RankCellInfoMap) {
         ierr = PetscFree(user->RankCellInfoMap); CHKERRQ(ierr);
         user->RankCellInfoMap = NULL;

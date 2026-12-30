@@ -577,6 +577,7 @@ static PetscErrorCode TestBlockAgainstDomainFaces(void)
     PetscCall(SetupImmersedBodies(f.simCtx));
     PetscCall(AssertTypes(f.user, OutsideCornerBox, counts, &pockets));
     PetscCall(AssertDonors(f.user, 1.0e-6, OutsideCornerBox));
+    PetscCall(PicurvAssertRealNear(0.42 + 0.37, f.simCtx->immersedBodies[0].wetted_area, 1.0e-12, "only its two sides in the domain count"));
     for (PetscInt n = 0; n < f.user->immersed_boundary_cell_count; ++n) {
         const struct ImmersedBoundaryCell *cell = &f.user->immersed_boundary_cells[n];
         for (PetscInt d = 0; d < cell->num_donors; ++d)
@@ -895,6 +896,19 @@ static PetscReal ObliqueWallDistance(Cmpnts point)
     return point.x * PetscCosReal(PETSC_PI / 6.0) + point.y * PetscSinReal(PETSC_PI / 6.0) - 0.45;
 }
 
+/** @brief A block whose one face in the domain is the oblique wall; the others lie far outside. */
+static PetscErrorCode ObliqueWallSurface(ImmersedSurface *wall)
+{
+    PetscFunctionBeginUser;
+    PetscCall(BoxSurface(wall, Point(-4.0, -4.0, -4.0), Point(0.45, 4.0, 4.0)));
+    for (PetscInt n = 0; n < wall->num_vertices; ++n) {
+        const Cmpnts vertex = wall->vertices[n];
+        wall->vertices[n].x = vertex.x * PetscCosReal(PETSC_PI / 6.0) - vertex.y * PetscSinReal(PETSC_PI / 6.0);
+        wall->vertices[n].y = vertex.x * PetscSinReal(PETSC_PI / 6.0) + vertex.y * PetscCosReal(PETSC_PI / 6.0);
+    }
+    PetscFunctionReturn(0);
+}
+
 /** @brief A shear flow along the oblique wall, at rest on it. */
 static Cmpnts ObliqueShear(Cmpnts point)
 {
@@ -916,12 +930,7 @@ static PetscErrorCode TestShearBesideObliqueWall(void)
     Vec               exact_flux;
 
     PetscFunctionBeginUser;
-    PetscCall(BoxSurface(&wall, Point(-4.0, -4.0, -4.0), Point(0.45, 4.0, 4.0)));
-    for (PetscInt n = 0; n < wall.num_vertices; ++n) {
-        const Cmpnts vertex = wall.vertices[n];
-        wall.vertices[n].x = vertex.x * PetscCosReal(PETSC_PI / 6.0) - vertex.y * PetscSinReal(PETSC_PI / 6.0);
-        wall.vertices[n].y = vertex.x * PetscSinReal(PETSC_PI / 6.0) + vertex.y * PetscCosReal(PETSC_PI / 6.0);
-    }
+    PetscCall(ObliqueWallSurface(&wall));
     PetscCall(BuildBodyFixture(&f, NULL, "-im 13\n-jm 13\n-km 9\n", 1, &wall, sides));
     PetscCall(SetupImmersedBodies(f.simCtx));
     PetscCall(SetFluxesFromVelocity(f.user, ObliqueShear));
@@ -1246,6 +1255,219 @@ static PetscErrorCode TestFlowSolversAgreeAroundSpheres(void)
     PetscFunctionReturn(0);
 }
 
+/** @brief Total area of a surface's triangles. */
+static PetscReal TriangleArea(const ImmersedSurface *surface)
+{
+    PetscReal area = 0.0;
+
+    for (PetscInt t = 0; t < surface->num_triangles; ++t) {
+        const Cmpnts    a = surface->vertices[surface->triangles[t][0]], b = surface->vertices[surface->triangles[t][1]], c = surface->vertices[surface->triangles[t][2]];
+        const PetscReal x = (b.y - a.y) * (c.z - a.z) - (b.z - a.z) * (c.y - a.y);
+        const PetscReal y = (b.z - a.z) * (c.x - a.x) - (b.x - a.x) * (c.z - a.z);
+        const PetscReal z = (b.x - a.x) * (c.y - a.y) - (b.y - a.y) * (c.x - a.x);
+        area += 0.5 * PetscSqrtReal(x * x + y * y + z * z);
+    }
+    return area;
+}
+
+/** @brief Assert the three components of a vector. */
+static PetscErrorCode AssertVector(Cmpnts expected, Cmpnts found, PetscReal tolerance, const char *context)
+{
+    PetscFunctionBeginUser;
+    PetscCall(PicurvAssertRealNear(expected.x, found.x, tolerance, context));
+    PetscCall(PicurvAssertRealNear(expected.y, found.y, tolerance, context));
+    PetscCall(PicurvAssertRealNear(expected.z, found.z, tolerance, context));
+    PetscFunctionReturn(0);
+}
+
+/** @brief Set `P` in the boundary cells to p(x) = level + gradient . x at their surface points. */
+static PetscErrorCode SetSurfacePressure(UserCtx *user, PetscReal level, Cmpnts gradient)
+{
+    PetscReal ***pressure;
+
+    PetscFunctionBeginUser;
+    PetscCall(DMDAVecGetArray(user->da, user->P, &pressure));
+    for (PetscInt n = 0; n < user->immersed_boundary_cell_count; ++n) {
+        const struct ImmersedBoundaryCell *cell = &user->immersed_boundary_cells[n];
+        const Cmpnts                       at = cell->surface_point;
+        pressure[cell->k][cell->j][cell->i] = level + gradient.x * at.x + gradient.y * at.y + gradient.z * at.z;
+    }
+    PetscCall(DMDAVecRestoreArray(user->da, user->P, &pressure));
+    PetscFunctionReturn(0);
+}
+
+/**
+ * @brief On a sphere in a stretched grid the pieces add up to its triangles, a uniform pressure pushes
+ *        nowhere, and a linear one pushes against its gradient by the gradient times the volume,
+ *        through the centre.
+ */
+static PetscErrorCode TestPressureOnSphere(void)
+{
+    const char *const sides[] = {"outside"};
+    const Cmpnts      centre = {0.52, 0.47, 0.5}, gradient = {2.0, -1.0, 0.5}, zero = {0.0, 0.0, 0.0};
+    const PetscReal   radius = 0.26, volume = 4.0 / 3.0 * PETSC_PI * radius * radius * radius;
+    const Cmpnts      force = {-volume * 2.0, volume * 1.0, -volume * 0.5};
+    ImmersedSurface   sphere;
+    BodyFixture       f;
+    PetscReal         area;
+
+    PetscFunctionBeginUser;
+    PetscCall(SphereSurface(&sphere, centre, radius));
+    area = TriangleArea(&sphere);
+    PetscCall(BuildBodyFixture(&f, NULL, "-im 25\n-jm 25\n-km 25\n-rxs 1.02\n-rzs 0.98\n", 1, &sphere, sides));
+    PetscCall(SetupImmersedBodies(f.simCtx));
+    PetscCall(VecSet(f.user->Ucat, 0.0));
+    PetscCall(PicurvAssertRealNear(area, f.simCtx->immersedBodies[0].wetted_area, 1.0e-12, "wetted area of a sphere in the fluid"));
+    PetscCall(SetSurfacePressure(f.user, 5.0, zero));
+    PetscCall(ComputeImmersedBodyForces(f.user));
+    PetscCall(AssertVector(zero, f.simCtx->immersedBodies[0].pressure_force, 1.0e-12, "force of a uniform pressure"));
+    PetscCall(AssertVector(zero, f.simCtx->immersedBodies[0].torque, 1.0e-12, "torque of a uniform pressure"));
+    PetscCall(SetSurfacePressure(f.user, 5.0, gradient));
+    PetscCall(ComputeImmersedBodyForces(f.user));
+    PetscCall(AssertVector(force, f.simCtx->immersedBodies[0].pressure_force, 0.03 * 2.0 * volume, "force of a linear pressure"));
+    PetscCall(AssertVector(zero, f.simCtx->immersedBodies[0].friction_force, 0.0, "no friction in fluid at rest"));
+    PetscCall(AssertVector(Point(centre.y * force.z - centre.z * force.y, centre.z * force.x - centre.x * force.z, centre.x * force.y - centre.y * force.x),
+                           f.simCtx->immersedBodies[0].torque, 0.03 * 2.0 * volume, "torque about the origin"));
+    PetscCall(DestroyBodyFixture(&f));
+    PetscFunctionReturn(0);
+}
+
+/**
+ * @brief On an oblique wall that crosses the domain, only the part inside counts, and its pressure and
+ *        friction are exact; the record holds them in physical units.
+ */
+static PetscErrorCode TestForceOnObliqueWall(void)
+{
+    const char *const sides[] = {"outside"};
+    const PetscReal   cosine = PetscCosReal(PETSC_PI / 6.0), sine = PetscSinReal(PETSC_PI / 6.0);
+    const PetscReal   area = 0.45 / (cosine * sine), pressure = 2.0, viscosity = 1.0 / 40.0;
+    const Cmpnts      zero = {0.0, 0.0, 0.0};
+    ImmersedSurface   wall;
+    BodyFixture       f;
+
+    PetscFunctionBeginUser;
+    PetscCall(ObliqueWallSurface(&wall));
+    PetscCall(BuildBodyFixture(&f, NULL, "-im 13\n-jm 13\n-km 9\n-ren 40\n", 1, &wall, sides));
+    PetscCall(SetupImmersedBodies(f.simCtx));
+    PetscCall(PicurvAssertRealNear(area, f.simCtx->immersedBodies[0].wetted_area, 1.0e-12, "area of the wall inside the domain"));
+    PetscCall(SetFluxesFromVelocity(f.user, ObliqueShear));
+    PetscCall(ZeroImmersedBodyVelocity(f.user, f.user->Ucont, f.user->Ucat));
+    PetscCall(UpdateLocalGhosts(f.user, FIELD_ID_UCONT));
+    PetscCall(Contra2Cart(f.user));
+    for (int call = 0; call < 13; ++call) PetscCall(ReconstructImmersedVelocity(f.user, PETSC_TRUE));
+    PetscCall(SetSurfacePressure(f.user, pressure, zero));
+    f.simCtx->scaling.L_ref = 2.0;
+    f.simCtx->scaling.P_ref = 3.0;
+    PetscCall(LogImmersedBodyDiagnostics(f.user));
+    PetscCall(AssertVector(Point(-pressure * area * cosine, -pressure * area * sine, 0.0), f.simCtx->immersedBodies[0].pressure_force, 1.0e-11, "pressure on the wall"));
+    PetscCall(AssertVector(Point(-viscosity * area * sine, viscosity * area * cosine, viscosity * area * 0.7), f.simCtx->immersedBodies[0].friction_force, 1.0e-11, "friction on the wall"));
+    {
+        /* Flow into the wall, which only an unconverged field has, is no friction. */
+        const Cmpnts before = f.simCtx->immersedBodies[0].friction_force;
+        Cmpnts    ***ucat;
+        PetscCall(DMDAVecGetArray(f.user->fda, f.user->Ucat, &ucat));
+        for (PetscInt n = 0; n < f.user->immersed_boundary_cell_count; ++n) {
+            const struct ImmersedBoundaryCell *cell = &f.user->immersed_boundary_cells[n];
+            ucat[cell->k][cell->j][cell->i].x += 6.0 * cell->wall_distance * cell->normal.x;
+            ucat[cell->k][cell->j][cell->i].y += 6.0 * cell->wall_distance * cell->normal.y;
+        }
+        PetscCall(DMDAVecRestoreArray(f.user->fda, f.user->Ucat, &ucat));
+        PetscCall(ComputeImmersedBodyForces(f.user));
+        PetscCall(AssertVector(before, f.simCtx->immersedBodies[0].friction_force, 1.0e-11, "flow into the wall adds no friction"));
+    }
+    if (f.simCtx->rank == 0) {
+        char   path[PETSC_MAX_PATH_LEN], line[2048] = "";
+        double column[13];
+        FILE  *file;
+        PetscCall(PetscSNPrintf(path, sizeof(path), "%s/immersed_bodies.csv", f.simCtx->analysis_dir));
+        file = fopen(path, "r");
+        PetscCheck(file, PETSC_COMM_SELF, PETSC_ERR_FILE_OPEN, "Cannot read %s.", path);
+        while (fgets(line, sizeof(line), file)) { }
+        fclose(file);
+        PetscCall(PicurvAssertIntEqual(13, sscanf(line, "%*d,%*f,%*[^,],%lf,%lf,%lf,%lf,%lf,%lf,%lf,%lf,%lf,%lf,%lf,%lf,%lf", &column[0], &column[1], &column[2],
+                                                  &column[3], &column[4], &column[5], &column[6], &column[7], &column[8], &column[9], &column[10], &column[11], &column[12]), "columns of the record"));
+        PetscCall(PicurvAssertRealNear(4.0 * area, column[3], 1.0e-9, "recorded area [m^2]"));
+        PetscCall(PicurvAssertRealNear(-12.0 * pressure * area * cosine, column[4], 1.0e-8, "recorded pressure force [N]"));
+        PetscCall(PicurvAssertRealNear(12.0 * viscosity * area * 0.7, column[9], 1.0e-9, "recorded friction force [N]"));
+        PetscCall(PicurvAssertRealNear(24.0 * f.simCtx->immersedBodies[0].torque.z, column[12], 1.0e-8, "recorded torque [N m]"));
+    }
+    PetscCall(DestroyBodyFixture(&f));
+    PetscFunctionReturn(0);
+}
+
+/**
+ * @brief In a cylinder across a periodic span: fluid turning with it exerts no friction, and fluid that
+ *        lags it by a constant shear exerts the shear times the area at the radius.
+ */
+static PetscErrorCode TestTorqueOnTurningCylinder(void)
+{
+    static const char *const options =
+        "-im 17\n-jm 17\n-km 9\n-ren 50\n-immersed_body_0_surface_velocity_frame cartesian\n"
+        "-immersed_body_0_surface_velocity_expr_0 \"-3*(y - 0.52)\"\n"
+        "-immersed_body_0_surface_velocity_expr_1 \"3*(x - 0.5)\"\n-immersed_body_0_surface_velocity_expr_2 0\n";
+    const char *const sides[] = {"inside"};
+    const PetscReal   radius = 0.4, span = 1.0, area = 128.0 * 2.0 * radius * PetscSinReal(PETSC_PI / 128.0) * span;
+    const Cmpnts      zero = {0.0, 0.0, 0.0};
+    ImmersedSurface   cylinder;
+    BodyFixture       f;
+    Cmpnts         ***ucat;
+
+    PetscFunctionBeginUser;
+    PetscCall(CylinderSurface(&cylinder, Point(0.5, 0.52, 0.5), radius, -0.9, 0.9));
+    PetscCall(BuildBodyFixture(&f, PERIODIC_SPAN_BCS, options, 1, &cylinder, sides));
+    PetscCall(SetupImmersedBodies(f.simCtx));
+    PetscCall(PicurvAssertRealNear(area, f.simCtx->immersedBodies[0].wetted_area, 1.0e-12, "area of one periodic span"));
+    PetscCall(SetFluxesFromVelocity(f.user, Turning));
+    PetscCall(SynchronizePeriodicStaggeredFields(f.user, 1, (const FieldId[]){FIELD_ID_UCONT}));
+    PetscCall(Contra2Cart(f.user));
+    PetscCall(ReconstructImmersedVelocity(f.user, PETSC_FALSE));
+    PetscCall(VecSet(f.user->P, 7.0));
+    for (int lagging = 0; lagging < 2; ++lagging) {
+        const PetscReal shear = lagging ? -5.0 : 0.0;
+        PetscCall(DMDAVecGetArray(f.user->fda, f.user->Ucat, &ucat));
+        for (PetscInt n = 0; n < f.user->immersed_boundary_cell_count; ++n) {
+            const struct ImmersedBoundaryCell *cell = &f.user->immersed_boundary_cells[n];
+            const Cmpnts                       turning = Turning(UniformCentre(f.user, cell->i, cell->j, cell->k));
+            /* The way round is z x (outward radius), and the normal into the fluid points inward. */
+            ucat[cell->k][cell->j][cell->i] = Point(turning.x + shear * cell->wall_distance * cell->normal.y,
+                                                    turning.y - shear * cell->wall_distance * cell->normal.x, 0.0);
+        }
+        PetscCall(DMDAVecRestoreArray(f.user->fda, f.user->Ucat, &ucat));
+        PetscCall(ComputeImmersedBodyForces(f.user));
+        PetscCall(AssertVector(zero, f.simCtx->immersedBodies[0].pressure_force, 1.0e-12, "uniform pressure on a closed ring"));
+        PetscCall(AssertVector(zero, f.simCtx->immersedBodies[0].friction_force, lagging ? 0.02 * area * 5.0 / 50.0 : 1.0e-11, "friction on the turning cylinder"));
+        {
+            const struct ImmersedBody *body = &f.simCtx->immersedBodies[0];
+            const PetscReal about_axis = body->torque.z - (0.5 * body->friction_force.y - 0.52 * body->friction_force.x);
+            PetscCall(PicurvAssertRealNear(shear / 50.0 * area * radius, about_axis, lagging ? 0.01 * area * radius * 5.0 / 50.0 : 1.0e-11, "torque about the axis"));
+        }
+    }
+    PetscCall(SetSurfacePressure(f.user, 7.0, Point(2.0, 0.0, 0.0)));
+    PetscCall(ComputeImmersedBodyForces(f.user));
+    PetscCall(AssertVector(Point(2.0 * PETSC_PI * radius * radius * span, 0.0, 0.0), f.simCtx->immersedBodies[0].pressure_force,
+                           0.03 * 2.0 * PETSC_PI * radius * radius, "pressure pushes a container outward"));
+    PetscCall(DestroyBodyFixture(&f));
+    PetscFunctionReturn(0);
+}
+
+/** @brief Of two boxes that overlap, neither counts the part of its surface inside the other. */
+static PetscErrorCode TestOverlappingBodiesShareNoArea(void)
+{
+    const char *const sides[] = {"outside", "outside"};
+    ImmersedSurface   boxes[2];
+    BodyFixture       f;
+
+    PetscFunctionBeginUser;
+    PetscCall(BoxSurface(&boxes[0], Point(0.2, 0.2, 0.2), Point(0.8, 0.8, 0.5)));
+    PetscCall(BoxSurface(&boxes[1], Point(0.35, 0.35, 0.3), Point(0.65, 0.65, 0.8)));
+    PetscCall(BuildBodyFixture(&f, NULL, "-im 33\n-jm 33\n-km 33\n", 2, boxes, sides));
+    PetscCall(SetupImmersedBodies(f.simCtx));
+    PetscCall(PicurvAssertRealNear(2.0 * 0.36 + 4.0 * 0.18 - 0.09, f.simCtx->immersedBodies[0].wetted_area, 0.03, "the lower box without the post's foot"));
+    PetscCall(PicurvAssertRealNear(4.0 * 0.09 + 0.09, f.simCtx->immersedBodies[1].wetted_area, 0.03, "the post above the lower box"));
+    PetscCall(DestroyBodyFixture(&f));
+    PetscFunctionReturn(0);
+}
+
 /**
  * @brief Entry point for the immersed-boundary suite.
  */
@@ -1271,6 +1493,10 @@ int main(int argc, char **argv)
         {"velocity-depends-on-fluxes-alone", TestVelocityDependsOnFluxesAlone},
         {"body-fluxes-are-balanced", TestBodyFluxesAreBalanced},
         {"flow-solvers-agree-around-spheres", TestFlowSolversAgreeAroundSpheres},
+        {"pressure-on-sphere", TestPressureOnSphere},
+        {"force-on-oblique-wall", TestForceOnObliqueWall},
+        {"torque-on-turning-cylinder", TestTorqueOnTurningCylinder},
+        {"overlapping-bodies-share-no-area", TestOverlappingBodiesShareNoArea},
         {"separated-fluid-is-refused", TestSeparatedFluidIsRefused},
     };
 

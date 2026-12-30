@@ -23,8 +23,8 @@ Version one is deliberately narrow and validates its inputs up front
 
 - fresh starts and Eulerian field restarts (including `--continue`); the first
   solved restart step uses BDF1 because only the checkpoint state is available;
-- solid cells are permitted: a masked row carries no unknown and is constrained like
-  any other such row;
+- immersed bodies are permitted (@ref p07_bodies_sec): a face of a cell next to a body is held at the
+  flux the boundary pass sets there, and a face between solid cells at zero;
 - boundary handlers limited to no-slip and free-slip walls, the `prescribed_velocity` inlet,
   the conservation outlet, and periodic faces (with paired periodic axes) using
   the `geometric`, `constant_flux`, or `initial_flux` handler.

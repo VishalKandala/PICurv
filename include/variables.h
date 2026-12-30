@@ -1065,6 +1065,8 @@ typedef struct UserCtx {
     PetscInt immersed_boundary_face_count;
     PetscInt (*immersed_neighbour_cells)[3]; ///< i, j, k of the fluid cells this rank owns that share a face with one of them.
     PetscInt immersed_neighbour_cell_count;
+    struct ImmersedSurfacePatch *immersed_surface_patches; ///< The pieces of the bodies' wetted surfaces whose nearest boundary cell this rank owns.
+    PetscInt immersed_surface_patch_count;
     PetscInt immersed_surface_velocity_step; ///< Step the bodies' surface velocities were last evaluated for; -1 before the first.
 
     // --- Secondary Flow & Derived Fields ---
