@@ -1571,7 +1571,7 @@
           "page": "40_Testing_and_Quality_Guide"
         }
       },
-      "note": "Experimental since 2026-12-29: surfaces are read, the cell types and donors set, and the velocity next to a body interpolated linearly from the wall. unit-immersed-boundary checks the types and donors against the shapes' formulas, a linear shear beside an oblique wall, the balance of each body's flux, and that Picard and Newton-Krylov agree, on one and several ranks. No order of accuracy, drag or comparison with a reference flow has been measured; every check so far is on the local debug build. Its earlier record, planned since 2026-09-18, also covered moving bodies, now immersed_boundary.motion."
+      "note": "Experimental since 2026-12-29: surfaces are read, the cell types and donors set, and the velocity next to a body interpolated linearly from the wall. unit-immersed-boundary checks the types and donors against the shapes' formulas, a linear shear beside an oblique wall, the balance of each body's flux, that Picard and Newton-Krylov agree, and the force and torque against shapes with known answers, on one and several ranks. Between two cylinders, the inner one turning, the velocity error falls with order 1.8 to 2.0 and the torque comes within 2.3 percent on 256 cells a side (page 07). Drag has not been compared with a reference yet; every check so far is on the local debug build. Its earlier record, planned since 2026-09-18, also covered moving bodies, now immersed_boundary.motion."
     },
     {
       "id": "immersed_boundary.motion",

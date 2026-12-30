@@ -20,7 +20,7 @@ says otherwise.
 | @ref 58_Field_Statistics | implemented | field catalog |
 | @ref 60_Field_Statistics_Planned_Extensions | proposed | field statistics |
 | @ref 59_Function_Identity_and_Observability_Specification | deferred, benchmark-gated | none |
-| Immersed boundaries: drag, moving bodies, moving frames (@ref p57_ibm_sec) | stationary bodies, experimental (@ref p07_bodies_sec); the rest planned | none |
+| Immersed boundaries: particles beside a body, moving bodies, moving frames (@ref p57_ibm_sec) | stationary bodies, experimental (@ref p07_bodies_sec); the rest planned | none |
 | Multi-block coupling (@ref p57_multiblock_sec) | planned; `blocks` other than 1 refused | none |
 | RANS closures (@ref p57_rans_sec) | planned; `rans` block and `-rans` refused | none |
 | Pressure boundary conditions (@ref p57_pressure_bc_sec) | planned; no selector exists | boundary system |
@@ -94,11 +94,10 @@ statistics pipeline. See
 @section p57_ibm_sec 5. Immersed Boundaries, Moving Bodies, and Moving Frames
 
 **Status: in part.** Stationary bodies are read, located on the grid and set the velocity at their walls
-(@ref p07_bodies_sec). Their drag, other ways to make a surface, particles
+(@ref p07_bodies_sec). Other ways to make a surface, particles
 beside a body, and motion are planned.
 
-**Wall treatment.** A drag and torque report, and checks against flow between rotating cylinders and past a
-cylinder.
+**Wall treatment.** Checks of the drag against flow past a cylinder.
 
 **Other surfaces.** `surface.type` is a table with one entry per type, each returning triangles in
 metres. Built-in shapes, a surface where an expression is zero, and a generator would be further
