@@ -1,5 +1,6 @@
 #include "immersed_boundary.h"
 #include "Boundaries.h"
+#include "io.h"
 #include "logging.h"
 #include "setup.h"
 
@@ -7,6 +8,8 @@
 #define IMMERSED_SURFACE_LEAF_TRIANGLES 4
 /** @brief A location this close to a surface, as a fraction of the surface's size, is on it. */
 #define IMMERSED_SURFACE_CONTACT 1.0e-10
+/** @brief Times ReconstructImmersedVelocity() repeats its dependent values. */
+#define IMMERSED_VELOCITY_SWEEPS 6
 /** @brief Pending nodes a tree walk can hold; the tree halves its triangles, so its depth stays far below this. */
 #define IMMERSED_SURFACE_MAX_DEPTH 64
 
@@ -895,31 +898,361 @@ PetscErrorCode BuildImmersedBoundaryCells(UserCtx *user)
 }
 
 /**
- * @brief Implementation of \ref ZeroImmersedBodyFluxes().
- * @see ZeroImmersedBodyFluxes()
+ * @brief Implementation of \ref BuildImmersedBoundaryFaces().
+ * @see BuildImmersedBoundaryFaces()
  */
-PetscErrorCode ZeroImmersedBodyFluxes(UserCtx *user, Vec ucont)
+PetscErrorCode BuildImmersedBoundaryFaces(UserCtx *user)
+{
+    const DMDALocalInfo info = user->info;
+    const PetscInt      extent[3] = {info.mx, info.my, info.mz};
+    const Cmpnts    ***metric[3] = {NULL, NULL, NULL};
+    const Vec           metric_vectors[3] = {user->lCsi, user->lEta, user->lZet};
+    const PetscReal  ***cell_type = NULL, ***local_body = NULL;
+    PetscReal        ***global_body = NULL;
+    PetscInt            lo[3], hi[3], face_count = 0, neighbour_count = 0;
+    PetscBool           periodic[3];
+    Vec                 body_index, local_body_index;
+
+    PetscFunctionBeginUser;
+    PROFILE_FUNCTION_BEGIN;
+    GetPeriodicAxes(user->simCtx, periodic);
+    GetOwnedInteriorCellBounds(&info, lo, hi);
+
+    /* A face's boundary cell can belong to another rank, so the bodies travel as a field. */
+    PetscCall(DMGetGlobalVector(user->da, &body_index));
+    PetscCall(DMGetLocalVector(user->da, &local_body_index));
+    PetscCall(VecSet(body_index, 0.0));
+    PetscCall(DMDAVecGetArray(user->da, body_index, &global_body));
+    for (PetscInt n = 0; n < user->immersed_boundary_cell_count; ++n) {
+        const struct ImmersedBoundaryCell *cell = &user->immersed_boundary_cells[n];
+        global_body[cell->k][cell->j][cell->i] = cell->body;
+    }
+    PetscCall(DMDAVecRestoreArray(user->da, body_index, &global_body));
+    PetscCall(DMGlobalToLocal(user->da, body_index, INSERT_VALUES, local_body_index));
+
+    PetscCall(DMDAVecGetArrayRead(user->da, local_body_index, (void *)&local_body));
+    PetscCall(DMDAVecGetArrayRead(user->da, user->lCellType, (void *)&cell_type));
+    for (int axis = 0; axis < 3; ++axis) PetscCall(DMDAVecGetArrayRead(user->fda, metric_vectors[axis], (void *)&metric[axis]));
+    PetscCall(PetscFree(user->immersed_boundary_faces));
+    PetscCall(PetscFree(user->immersed_neighbour_cells));
+    /* The first pass counts, the second fills. */
+    for (int pass = 0; pass < 2; ++pass) {
+        if (pass == 1) {
+            PetscCall(PetscMalloc1(face_count, &user->immersed_boundary_faces));
+            PetscCall(PetscMalloc1(neighbour_count, &user->immersed_neighbour_cells));
+            user->immersed_boundary_face_count = face_count;
+            user->immersed_neighbour_cell_count = neighbour_count;
+            face_count = neighbour_count = 0;
+        }
+        for (PetscInt k = lo[2]; k < hi[2]; ++k) {
+            for (PetscInt j = lo[1]; j < hi[1]; ++j) {
+                for (PetscInt i = lo[0]; i < hi[0]; ++i) {
+                    const PetscInt  cell[3] = {i, j, k};
+                    const PetscBool is_fluid = CellIsFluid(cell_type[k][j][i]);
+
+                    if (is_fluid && (CellIsImmersedBoundary(cell_type[k][j][i - 1]) || CellIsImmersedBoundary(cell_type[k][j][i + 1]) ||
+                                     CellIsImmersedBoundary(cell_type[k][j - 1][i]) || CellIsImmersedBoundary(cell_type[k][j + 1][i]) ||
+                                     CellIsImmersedBoundary(cell_type[k - 1][j][i]) || CellIsImmersedBoundary(cell_type[k + 1][j][i]))) {
+                        if (pass == 1) for (int axis = 0; axis < 3; ++axis) user->immersed_neighbour_cells[neighbour_count][axis] = cell[axis];
+                        neighbour_count++;
+                    }
+                    for (int axis = 0; axis < 3; ++axis) {
+                        PetscInt        next[3] = {i, j, k};
+                        PetscReal       next_type;
+                        next[axis]++;
+                        if (!periodic[axis] && next[axis] == extent[axis] - 1) continue;
+                        next_type = cell_type[next[2]][next[1]][next[0]];
+                        if (!CellIsImmersedBoundary(cell_type[k][j][i]) && !CellIsImmersedBoundary(next_type)) continue;
+                        if (pass == 1) {
+                            struct ImmersedBoundaryFace *face = &user->immersed_boundary_faces[face_count];
+                            const Cmpnts                 area_vector = metric[axis][k][j][i];
+
+                            /* Past the seam of a periodic axis is the wrapped ghost of the first cell. */
+                            if (next[axis] == extent[axis] - 1) next[axis] = extent[axis] + 1;
+                            face->i = i; face->j = j; face->k = k; face->axis = axis;
+                            face->body = (PetscInt)(CellIsImmersedBoundary(cell_type[k][j][i]) ? local_body[k][j][i]
+                                                                                               : local_body[next[2]][next[1]][next[0]]);
+                            face->into_body = is_fluid ? 1 : (CellIsFluid(next_type) ? -1 : 0);
+                            face->area = PetscSqrtReal(DotProduct(area_vector, area_vector));
+                            if (face->into_body) user->simCtx->immersedBodies[face->body].flux_area += face->area;
+                        }
+                        face_count++;
+                    }
+                }
+            }
+        }
+    }
+    for (int axis = 0; axis < 3; ++axis) PetscCall(DMDAVecRestoreArrayRead(user->fda, metric_vectors[axis], (void *)&metric[axis]));
+    PetscCall(DMDAVecRestoreArrayRead(user->da, user->lCellType, (void *)&cell_type));
+    PetscCall(DMDAVecRestoreArrayRead(user->da, local_body_index, (void *)&local_body));
+    PetscCall(DMRestoreLocalVector(user->da, &local_body_index));
+    PetscCall(DMRestoreGlobalVector(user->da, &body_index));
+    LOG_ALLOW(LOCAL, LOG_DEBUG, "Rank %d: %" PetscInt_FMT " face(s) of boundary cells, beside %" PetscInt_FMT " fluid cell(s).\n",
+              user->simCtx->rank, face_count, neighbour_count);
+    PROFILE_FUNCTION_END;
+    PetscFunctionReturn(0);
+}
+
+/* ------------------------------------------------------------------------- */
+/*                       Velocity and fluxes at the bodies                   */
+/* ------------------------------------------------------------------------- */
+
+/**
+ * @brief Implementation of \ref ZeroImmersedBodyVelocity().
+ * @see ZeroImmersedBodyVelocity()
+ */
+PetscErrorCode ZeroImmersedBodyVelocity(UserCtx *user, Vec ucont, Vec ucat)
 {
     const DMDALocalInfo info = user->info;
     const PetscReal  ***cell_type = NULL;
-    Cmpnts           ***flux = NULL;
+    Cmpnts           ***flux = NULL, ***velocity = NULL;
 
     PetscFunctionBeginUser;
     PROFILE_FUNCTION_BEGIN;
     PetscCall(DMDAVecGetArrayRead(user->da, user->lCellType, (void *)&cell_type));
     PetscCall(DMDAVecGetArray(user->fda, ucont, &flux));
+    if (ucat) PetscCall(DMDAVecGetArray(user->fda, ucat, &velocity));
     for (PetscInt k = info.zs; k < PetscMin(info.zs + info.zm, info.mz - 1); ++k) {
         for (PetscInt j = info.ys; j < PetscMin(info.ys + info.ym, info.my - 1); ++j) {
             for (PetscInt i = info.xs; i < PetscMin(info.xs + info.xm, info.mx - 1); ++i) {
                 if (MomentumRowIsNonFluid(cell_type, i, j, k, 0)) flux[k][j][i].x = 0.0;
                 if (MomentumRowIsNonFluid(cell_type, i, j, k, 1)) flux[k][j][i].y = 0.0;
                 if (MomentumRowIsNonFluid(cell_type, i, j, k, 2)) flux[k][j][i].z = 0.0;
+                if (velocity && !CellIsFluid(cell_type[k][j][i])) velocity[k][j][i].x = velocity[k][j][i].y = velocity[k][j][i].z = 0.0;
             }
         }
     }
+    if (ucat) PetscCall(DMDAVecRestoreArray(user->fda, ucat, &velocity));
     PetscCall(DMDAVecRestoreArray(user->fda, ucont, &flux));
     PetscCall(DMDAVecRestoreArrayRead(user->da, user->lCellType, (void *)&cell_type));
-    LOG_ALLOW(GLOBAL, LOG_DEBUG, "Block %" PetscInt_FMT ": fluxes zeroed on the faces of cells that are not fluid.\n", user->_this);
+    LOG_ALLOW(GLOBAL, LOG_DEBUG, "Block %" PetscInt_FMT ": velocity zeroed in the cells that are not fluid and on their faces.\n", user->_this);
+    PROFILE_FUNCTION_END;
+    PetscFunctionReturn(0);
+}
+
+/** @brief Refresh a cell field's ghosts, with the duplicate planes of periodic axes, after its cells were set. */
+static PetscErrorCode RefreshCellField(UserCtx *user, FieldId field_id)
+{
+    PetscBool periodic[3];
+
+    PetscFunctionBeginUser;
+    PROFILE_HELPER_BEGIN;
+    GetPeriodicAxes(user->simCtx, periodic);
+    if (periodic[0] || periodic[1] || periodic[2]) PetscCall(SynchronizePeriodicCellFields(user, 1, &field_id));
+    else PetscCall(UpdateLocalGhosts(user, field_id));
+    PROFILE_HELPER_END;
+    PetscFunctionReturn(0);
+}
+
+/**
+ * @brief Recompute `Ucat` from the fluxes in `lUcont`: in the boundary cells this rank owns, or in the
+ *        fluid cells beside them.
+ */
+static PetscErrorCode RecomputeVelocityFromFluxes(UserCtx *user, PetscBool in_boundary_cells)
+{
+    const Cmpnts cell_centre = {0.5, 0.5, 0.5};
+    Cmpnts    ***ucont = NULL, ***csi = NULL, ***eta = NULL, ***zet = NULL, ***ucat = NULL;
+    const PetscInt count = in_boundary_cells ? user->immersed_boundary_cell_count : user->immersed_neighbour_cell_count;
+
+    PetscFunctionBeginUser;
+    PROFILE_HELPER_BEGIN;
+    PetscCall(DMDAVecGetArrayRead(user->fda, user->lUcont, &ucont));
+    PetscCall(DMDAVecGetArrayRead(user->fda, user->lCsi, &csi));
+    PetscCall(DMDAVecGetArrayRead(user->fda, user->lEta, &eta));
+    PetscCall(DMDAVecGetArrayRead(user->fda, user->lZet, &zet));
+    PetscCall(DMDAVecGetArray(user->fda, user->Ucat, &ucat));
+    for (PetscInt n = 0; n < count; ++n) {
+        const PetscInt i = in_boundary_cells ? user->immersed_boundary_cells[n].i : user->immersed_neighbour_cells[n][0];
+        const PetscInt j = in_boundary_cells ? user->immersed_boundary_cells[n].j : user->immersed_neighbour_cells[n][1];
+        const PetscInt k = in_boundary_cells ? user->immersed_boundary_cells[n].k : user->immersed_neighbour_cells[n][2];
+        PetscCall(ContravariantToCartesianInCell(ucont, csi, eta, zet, i, j, k, cell_centre, &ucat[k][j][i]));
+    }
+    PetscCall(DMDAVecRestoreArray(user->fda, user->Ucat, &ucat));
+    PetscCall(DMDAVecRestoreArrayRead(user->fda, user->lZet, &zet));
+    PetscCall(DMDAVecRestoreArrayRead(user->fda, user->lEta, &eta));
+    PetscCall(DMDAVecRestoreArrayRead(user->fda, user->lCsi, &csi));
+    PetscCall(DMDAVecRestoreArrayRead(user->fda, user->lUcont, &ucont));
+    PROFILE_HELPER_END;
+    PetscFunctionReturn(0);
+}
+
+/** @brief Set `Ucat` in the boundary cells from the surface, which is at rest, and the donors in `lUcat`. */
+static PetscErrorCode InterpolateVelocityFromDonors(UserCtx *user)
+{
+    const Cmpnts ***local_ucat = NULL;
+    Cmpnts       ***ucat = NULL;
+
+    PetscFunctionBeginUser;
+    PROFILE_HELPER_BEGIN;
+    PetscCall(DMDAVecGetArrayRead(user->fda, user->lUcat, (void *)&local_ucat));
+    PetscCall(DMDAVecGetArray(user->fda, user->Ucat, &ucat));
+    for (PetscInt n = 0; n < user->immersed_boundary_cell_count; ++n) {
+        const struct ImmersedBoundaryCell *cell = &user->immersed_boundary_cells[n];
+        const PetscReal                    distance_ratio = cell->wall_distance / cell->donor_distance;
+        const Cmpnts                       surface_velocity = {0.0, 0.0, 0.0};
+        Cmpnts                             donor_velocity = {0.0, 0.0, 0.0};
+
+        if (cell->num_donors == 0) donor_velocity = surface_velocity;
+        for (PetscInt donor = 0; donor < cell->num_donors; ++donor) {
+            const PetscInt *index = cell->donor_cells[donor];
+            donor_velocity = AddScaled(donor_velocity, cell->donor_weights[donor], local_ucat[index[2]][index[1]][index[0]]);
+        }
+        ucat[cell->k][cell->j][cell->i] = AddScaled(surface_velocity, distance_ratio, Difference(donor_velocity, surface_velocity));
+    }
+    PetscCall(DMDAVecRestoreArray(user->fda, user->Ucat, &ucat));
+    PetscCall(DMDAVecRestoreArrayRead(user->fda, user->lUcat, (void *)&local_ucat));
+    PROFILE_HELPER_END;
+    PetscFunctionReturn(0);
+}
+
+/** @brief Set `P` in the boundary cells to the donors' mean in `lP`: no pressure gradient along the wall normal. */
+static PetscErrorCode InterpolatePressureFromDonors(UserCtx *user)
+{
+    const PetscReal ***local_pressure = NULL;
+    PetscReal       ***pressure = NULL;
+
+    PetscFunctionBeginUser;
+    PROFILE_HELPER_BEGIN;
+    PetscCall(DMDAVecGetArrayRead(user->da, user->lP, (void *)&local_pressure));
+    PetscCall(DMDAVecGetArray(user->da, user->P, &pressure));
+    for (PetscInt n = 0; n < user->immersed_boundary_cell_count; ++n) {
+        const struct ImmersedBoundaryCell *cell = &user->immersed_boundary_cells[n];
+        PetscReal                          donor_pressure = 0.0;
+
+        for (PetscInt donor = 0; donor < cell->num_donors; ++donor) {
+            const PetscInt *index = cell->donor_cells[donor];
+            donor_pressure += cell->donor_weights[donor] * local_pressure[index[2]][index[1]][index[0]];
+        }
+        pressure[cell->k][cell->j][cell->i] = donor_pressure;
+    }
+    PetscCall(DMDAVecRestoreArray(user->da, user->P, &pressure));
+    PetscCall(DMDAVecRestoreArrayRead(user->da, user->lP, (void *)&local_pressure));
+    PROFILE_HELPER_END;
+    PetscFunctionReturn(0);
+}
+
+/** @brief Set the flux through each face of the boundary cells from the mean of its two cells' `lUcat`. */
+static PetscErrorCode SetBoundaryCellFluxes(UserCtx *user)
+{
+    const Vec       metric_vectors[3] = {user->lCsi, user->lEta, user->lZet};
+    const Cmpnts ***metric[3] = {NULL, NULL, NULL}, ***local_ucat = NULL;
+    Cmpnts       ***ucont = NULL;
+
+    PetscFunctionBeginUser;
+    PROFILE_HELPER_BEGIN;
+    for (int axis = 0; axis < 3; ++axis) PetscCall(DMDAVecGetArrayRead(user->fda, metric_vectors[axis], (void *)&metric[axis]));
+    PetscCall(DMDAVecGetArrayRead(user->fda, user->lUcat, (void *)&local_ucat));
+    PetscCall(DMDAVecGetArray(user->fda, user->Ucont, &ucont));
+    for (PetscInt n = 0; n < user->immersed_boundary_face_count; ++n) {
+        const struct ImmersedBoundaryFace *face = &user->immersed_boundary_faces[n];
+        const PetscInt i = face->i, j = face->j, k = face->k;
+        const Cmpnts   next_velocity = local_ucat[k + (face->axis == 2)][j + (face->axis == 1)][i + (face->axis == 0)];
+        const Cmpnts   velocity_sum = AddScaled(local_ucat[k][j][i], 1.0, next_velocity);
+        PetscScalar   *flux = &ucont[k][j][i].x;
+
+        flux[face->axis] = 0.5 * DotProduct(velocity_sum, metric[face->axis][k][j][i]);
+    }
+    PetscCall(DMDAVecRestoreArray(user->fda, user->Ucont, &ucont));
+    PetscCall(DMDAVecRestoreArrayRead(user->fda, user->lUcat, (void *)&local_ucat));
+    for (int axis = 0; axis < 3; ++axis) PetscCall(DMDAVecRestoreArrayRead(user->fda, metric_vectors[axis], (void *)&metric[axis]));
+    PROFILE_HELPER_END;
+    PetscFunctionReturn(0);
+}
+
+/**
+ * @brief Implementation of \ref ReconstructImmersedVelocity().
+ * @see ReconstructImmersedVelocity()
+ */
+PetscErrorCode ReconstructImmersedVelocity(UserCtx *user, PetscBool set_fluxes)
+{
+    const FieldId staggered_fields[] = {FIELD_ID_UCONT};
+
+    PetscFunctionBeginUser;
+    PROFILE_FUNCTION_BEGIN;
+    PetscCall(RecomputeVelocityFromFluxes(user, PETSC_TRUE));
+    for (PetscInt sweep = 0; sweep < IMMERSED_VELOCITY_SWEEPS; ++sweep) {
+        PetscCall(RefreshCellField(user, FIELD_ID_UCAT));
+        PetscCall(InterpolateVelocityFromDonors(user));
+        if (set_fluxes) {
+            PetscCall(RefreshCellField(user, FIELD_ID_UCAT));
+            PetscCall(SetBoundaryCellFluxes(user));
+            PetscCall(SynchronizePeriodicStaggeredFields(user, 1, staggered_fields));
+            PetscCall(RecomputeVelocityFromFluxes(user, PETSC_FALSE));
+        } else {
+            PetscCall(InterpolatePressureFromDonors(user));
+            PetscCall(RefreshCellField(user, FIELD_ID_P));
+        }
+    }
+    LOG_ALLOW(GLOBAL, LOG_TRACE, "Block %" PetscInt_FMT ": velocity set in the cells next to the bodies, face fluxes %s.\n",
+              user->_this, set_fluxes ? "set" : "kept");
+    PROFILE_FUNCTION_END;
+    PetscFunctionReturn(0);
+}
+
+/**
+ * @brief Implementation of \ref BalanceImmersedBodyFlux().
+ * @see BalanceImmersedBodyFlux()
+ */
+PetscErrorCode BalanceImmersedBodyFlux(UserCtx *user)
+{
+    SimCtx      *simCtx = user->simCtx;
+    const PetscMPIInt body_count = (PetscMPIInt)simCtx->immersedBodyCount;
+    PetscReal   *net_flux = NULL;
+    Cmpnts    ***ucont = NULL;
+
+    PetscFunctionBeginUser;
+    PROFILE_FUNCTION_BEGIN;
+    PetscCall(PetscCalloc1(body_count, &net_flux));
+    PetscCall(DMDAVecGetArray(user->fda, user->Ucont, &ucont));
+    for (PetscInt n = 0; n < user->immersed_boundary_face_count; ++n) {
+        const struct ImmersedBoundaryFace *face = &user->immersed_boundary_faces[n];
+        const PetscScalar                 *flux = &ucont[face->k][face->j][face->i].x;
+        net_flux[face->body] += face->into_body * flux[face->axis];
+    }
+    PetscCallMPI(MPI_Allreduce(MPI_IN_PLACE, net_flux, body_count, MPIU_REAL, MPI_SUM, PETSC_COMM_WORLD));
+    for (PetscInt n = 0; n < user->immersed_boundary_face_count; ++n) {
+        const struct ImmersedBoundaryFace *face = &user->immersed_boundary_faces[n];
+        const PetscReal                    flux_area = simCtx->immersedBodies[face->body].flux_area;
+        PetscScalar                       *flux = &ucont[face->k][face->j][face->i].x;
+        if (face->into_body) flux[face->axis] -= face->into_body * net_flux[face->body] * face->area / flux_area;
+    }
+    PetscCall(DMDAVecRestoreArray(user->fda, user->Ucont, &ucont));
+    for (PetscInt n = 0; n < body_count; ++n) {
+        simCtx->immersedBodies[n].net_flux = net_flux[n];
+        LOG_ALLOW(GLOBAL, LOG_DEBUG, "Immersed body '%s': removed a net flux of %.6e over an area of %.6e.\n",
+                  simCtx->immersedBodies[n].name, (double)net_flux[n], (double)simCtx->immersedBodies[n].flux_area);
+    }
+    PetscCall(PetscFree(net_flux));
+    PROFILE_FUNCTION_END;
+    PetscFunctionReturn(0);
+}
+
+/**
+ * @brief Implementation of \ref LogImmersedBodyDiagnostics().
+ * @see LogImmersedBodyDiagnostics()
+ */
+PetscErrorCode LogImmersedBodyDiagnostics(UserCtx *user)
+{
+    SimCtx *simCtx = user->simCtx;
+
+    PetscFunctionBeginUser;
+    PROFILE_FUNCTION_BEGIN;
+    if (simCtx->immersedBodyCount > 0 && simCtx->rank == 0) {
+        const PetscReal L_ref = simCtx->scaling.L_ref, U_ref = simCtx->scaling.U_ref;
+        PetscReal       physical_time = 0.0;
+        FILE           *file = NULL;
+
+        PetscCall(PicurvPhysicalTime(simCtx, simCtx->ti, &physical_time));
+        PetscCall(PicurvOpenDiagnosticsCsv(simCtx, simCtx->analysis_dir, "immersed_bodies.csv",
+                                           "step,physical_time,body,area,net_flow_removed,correction_speed", &file));
+        for (PetscInt n = 0; n < simCtx->immersedBodyCount; ++n) {
+            const struct ImmersedBody *body = &simCtx->immersedBodies[n];
+            fprintf(file, "%d,%.10e,%s,%.10e,%.10e,%.10e\n", (int)simCtx->step, (double)physical_time, body->name,
+                    (double)(body->flux_area * L_ref * L_ref), (double)(body->net_flux * U_ref * L_ref * L_ref),
+                    (double)(body->flux_area > 0.0 ? body->net_flux * U_ref / body->flux_area : 0.0));
+        }
+        PetscCheck(fclose(file) == 0, PETSC_COMM_SELF, PETSC_ERR_FILE_WRITE, "Unable to close the immersed-body diagnostics file.");
+    }
     PROFILE_FUNCTION_END;
     PetscFunctionReturn(0);
 }

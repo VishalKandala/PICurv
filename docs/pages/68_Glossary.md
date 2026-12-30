@@ -29,7 +29,8 @@ of the solver's state, not the state itself.
 \f$\xi, \eta, \zeta\f$.
 
 **`CellType`** — how the solver treats each cell: 0 fluid, 1 centre in the
-fluid next to an immersed body, 2 centre inside a body. Only fluid cells are solved. Checkpoints that store
+fluid next to an immersed body, 2 centre inside a body. Fluid cells are solved; the
+velocity of type 1 is set from the wall and its donors. Checkpoints that store
 it under the name `Nvert` are read as well.
 
 **Shifted index architecture** — cell-centred data for geometric cell `i` is stored at

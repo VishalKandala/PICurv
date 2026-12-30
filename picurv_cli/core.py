@@ -26029,6 +26029,7 @@ SUMMARY_TABLES = {
     "driven-flow": ("metrics_dir", "driven_flow.csv"),
     "inlet-flow": ("metrics_dir", "inlet_flow.csv"),
     "boundary-pressure": ("metrics_dir", "boundary_pressure.csv"),
+    "immersed-bodies": ("metrics_dir", "immersed_bodies.csv"),
     "particle-initial-fields": ("metrics_dir", "particle_initial_fields.csv"),
     "particle-injection": ("metrics_dir", "particle_injection.csv"),
 }

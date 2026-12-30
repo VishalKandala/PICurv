@@ -10,7 +10,9 @@
 #include "immersed_boundary.h"
 #include "initialcondition.h"
 #include "io.h"
+#include "momentumsolvers.h"
 #include "setup.h"
+#include "solvers.h"
 
 #define PERIODIC_SPAN_BCS                          \
     "-Xi WALL noslip\n+Xi WALL noslip\n"           \
@@ -789,43 +791,360 @@ static PetscErrorCode TestSeparatedFluidIsRefused(void)
 }
 
 /**
- * @brief A fresh start leaves no flow through any face of a cell that is not fluid, and keeps the
- *        initial velocity elsewhere.
+ * @brief A fresh start leaves the solid cells at rest and no flow between them, and keeps the initial
+ *        velocity away from the body.
  */
 static PetscErrorCode TestInitialVelocityStaysOutOfTheBody(void)
 {
     const char *const  sides[] = {"outside"};
     ImmersedSurface    sphere;
     BodyFixture        f;
-    const Cmpnts    ***ucont;
+    const Cmpnts    ***ucont, ***ucat;
     const PetscReal ***cell_type;
-    PetscReal          through = 0.0, elsewhere = 0.0;
+    PetscReal          inside = 0.0, elsewhere = 0.0;
     PetscInt           lo[3], hi[3];
 
     PetscFunctionBeginUser;
     PetscCall(SphereSurface(&sphere, Point(0.49, 0.52, 0.47), 0.29));
     PetscCall(BuildBodyFixture(&f, NULL, "-im 17\n-jm 17\n-km 17\n", 1, &sphere, sides));
     PetscCall(SetupImmersedBodies(f.simCtx));
+    PetscCall(VecSet(f.user->Ucat, 3.0));
     PetscCall(InitializeEulerianState(f.simCtx));
     GetOwnedInteriorCellBounds(&f.user->info, lo, hi);
     PetscCall(DMDAVecGetArrayRead(f.user->fda, f.user->lUcont, (void *)&ucont));
+    PetscCall(DMDAVecGetArrayRead(f.user->fda, f.user->lUcat, (void *)&ucat));
     PetscCall(DMDAVecGetArrayRead(f.user->da, f.user->lCellType, (void *)&cell_type));
     for (PetscInt k = lo[2]; k < hi[2]; ++k)
         for (PetscInt j = lo[1]; j < hi[1]; ++j)
             for (PetscInt i = lo[0]; i < hi[0]; ++i) {
-                const Cmpnts high = ucont[k][j][i];
-                if (cell_type[k][j][i] != CELL_FLUID) {
-                    through += PetscAbsReal(high.x) + PetscAbsReal(high.y) + PetscAbsReal(high.z) + PetscAbsReal(ucont[k][j][i - 1].x) +
-                               PetscAbsReal(ucont[k][j - 1][i].y) + PetscAbsReal(ucont[k - 1][j][i].z);
-                } else if (cell_type[k + 1][j][i] == CELL_FLUID) elsewhere = PetscMax(elsewhere, PetscAbsReal(high.z));
+                if (CellIsSolid(cell_type[k][j][i])) {
+                    inside += PetscAbsReal(ucat[k][j][i].x) + PetscAbsReal(ucat[k][j][i].y) + PetscAbsReal(ucat[k][j][i].z);
+                    if (CellIsSolid(cell_type[k][j][i + 1])) inside += PetscAbsReal(ucont[k][j][i].x);
+                    if (CellIsSolid(cell_type[k][j + 1][i])) inside += PetscAbsReal(ucont[k][j][i].y);
+                    if (CellIsSolid(cell_type[k + 1][j][i])) inside += PetscAbsReal(ucont[k][j][i].z);
+                } else if (CellIsFluid(cell_type[k][j][i]) && CellIsFluid(cell_type[k + 1][j][i])) {
+                    elsewhere = PetscMax(elsewhere, PetscAbsReal(ucont[k][j][i].z));
+                }
             }
     PetscCall(DMDAVecRestoreArrayRead(f.user->da, f.user->lCellType, (void *)&cell_type));
+    PetscCall(DMDAVecRestoreArrayRead(f.user->fda, f.user->lUcat, (void *)&ucat));
     PetscCall(DMDAVecRestoreArrayRead(f.user->fda, f.user->lUcont, (void *)&ucont));
-    PetscCallMPI(MPI_Allreduce(MPI_IN_PLACE, &through, 1, MPIU_REAL, MPI_SUM, PETSC_COMM_WORLD));
+    PetscCallMPI(MPI_Allreduce(MPI_IN_PLACE, &inside, 1, MPIU_REAL, MPI_SUM, PETSC_COMM_WORLD));
     PetscCallMPI(MPI_Allreduce(MPI_IN_PLACE, &elsewhere, 1, MPIU_REAL, MPI_MAX, PETSC_COMM_WORLD));
-    PetscCall(PicurvAssertRealNear(0.0, through, 0.0, "flux through the faces of cells that are not fluid"));
+    PetscCall(PicurvAssertRealNear(0.0, inside, 0.0, "velocity and flux inside the body"));
     PetscCall(PicurvAssertRealNear(1.5 / 256.0, elsewhere, 1.0e-12, "the initial flux away from the body"));
     PetscCall(DestroyBodyFixture(&f));
+    PetscFunctionReturn(0);
+}
+
+/** @brief A velocity given at a point. */
+typedef Cmpnts (*VelocityFn)(Cmpnts point);
+
+/** @brief Set `Ucont` and `lUcont` on the unit-cube grid from the velocity at each face's centre. */
+static PetscErrorCode SetFluxesFromVelocity(UserCtx *user, VelocityFn velocity)
+{
+    const FieldId       fields[] = {FIELD_ID_UCONT};
+    const DMDALocalInfo info = user->info;
+    const Cmpnts     ***csi, ***eta, ***zet;
+    Cmpnts           ***ucont;
+
+    PetscFunctionBeginUser;
+    PetscCall(DMDAVecGetArrayRead(user->fda, user->lCsi, (void *)&csi));
+    PetscCall(DMDAVecGetArrayRead(user->fda, user->lEta, (void *)&eta));
+    PetscCall(DMDAVecGetArrayRead(user->fda, user->lZet, (void *)&zet));
+    PetscCall(DMDAVecGetArray(user->fda, user->Ucont, &ucont));
+    for (PetscInt k = info.zs; k < PetscMin(info.zs + info.zm, info.mz - 1); ++k)
+        for (PetscInt j = info.ys; j < PetscMin(info.ys + info.ym, info.my - 1); ++j)
+            for (PetscInt i = info.xs; i < PetscMin(info.xs + info.xm, info.mx - 1); ++i) {
+                const Cmpnts centre = UniformCentre(user, i, j, k), corner = {(PetscReal)i / (user->IM - 1), (PetscReal)j / (user->JM - 1), (PetscReal)k / (user->KM - 1)};
+                const Cmpnts at_i = velocity(Point(corner.x, centre.y, centre.z)), at_j = velocity(Point(centre.x, corner.y, centre.z));
+                const Cmpnts at_k = velocity(Point(centre.x, centre.y, corner.z));
+                ucont[k][j][i].x = at_i.x * csi[k][j][i].x + at_i.y * csi[k][j][i].y + at_i.z * csi[k][j][i].z;
+                ucont[k][j][i].y = at_j.x * eta[k][j][i].x + at_j.y * eta[k][j][i].y + at_j.z * eta[k][j][i].z;
+                ucont[k][j][i].z = at_k.x * zet[k][j][i].x + at_k.y * zet[k][j][i].y + at_k.z * zet[k][j][i].z;
+            }
+    PetscCall(DMDAVecRestoreArray(user->fda, user->Ucont, &ucont));
+    PetscCall(DMDAVecRestoreArrayRead(user->fda, user->lZet, (void *)&zet));
+    PetscCall(DMDAVecRestoreArrayRead(user->fda, user->lEta, (void *)&eta));
+    PetscCall(DMDAVecRestoreArrayRead(user->fda, user->lCsi, (void *)&csi));
+    PetscCall(SynchronizePeriodicStaggeredFields(user, 1, fields));
+    PetscFunctionReturn(0);
+}
+
+/** @brief The largest difference of `Ucat` from a velocity over the boundary cells. */
+static PetscErrorCode BoundaryCellError(UserCtx *user, VelocityFn velocity, PetscReal *error)
+{
+    const Cmpnts ***ucat;
+
+    PetscFunctionBeginUser;
+    *error = 0.0;
+    PetscCall(DMDAVecGetArrayRead(user->fda, user->Ucat, (void *)&ucat));
+    for (PetscInt n = 0; n < user->immersed_boundary_cell_count; ++n) {
+        const struct ImmersedBoundaryCell *cell = &user->immersed_boundary_cells[n];
+        const Cmpnts exact = velocity(UniformCentre(user, cell->i, cell->j, cell->k)), found = ucat[cell->k][cell->j][cell->i];
+        *error = PetscMax(*error, PetscMax(PetscAbsReal(found.x - exact.x), PetscMax(PetscAbsReal(found.y - exact.y), PetscAbsReal(found.z - exact.z))));
+    }
+    PetscCall(DMDAVecRestoreArrayRead(user->fda, user->Ucat, (void *)&ucat));
+    PetscCallMPI(MPI_Allreduce(MPI_IN_PLACE, error, 1, MPIU_REAL, MPI_MAX, PETSC_COMM_WORLD));
+    PetscFunctionReturn(0);
+}
+
+/** @brief Distance of a point from the wall x cos 30 + y sin 30 = 0.45, positive in the fluid. */
+static PetscReal ObliqueWallDistance(Cmpnts point)
+{
+    return point.x * PetscCosReal(PETSC_PI / 6.0) + point.y * PetscSinReal(PETSC_PI / 6.0) - 0.45;
+}
+
+/** @brief A shear flow along the oblique wall, at rest on it. */
+static Cmpnts ObliqueShear(Cmpnts point)
+{
+    const PetscReal distance = ObliqueWallDistance(point);
+    return Point(-PetscSinReal(PETSC_PI / 6.0) * distance, PetscCosReal(PETSC_PI / 6.0) * distance, 0.7 * distance);
+}
+
+/**
+ * @brief Beside a wall oblique to the grid, a linear shear is the exact result: starting from no
+ *        velocity at the wall, one call comes within a fiftieth of it and further calls reach
+ *        round-off. The fluxes of the fluid's own faces do not change.
+ */
+static PetscErrorCode TestShearBesideObliqueWall(void)
+{
+    const char *const sides[] = {"outside"};
+    ImmersedSurface   wall;
+    BodyFixture       f;
+    PetscReal         error;
+    Vec               exact_flux;
+
+    PetscFunctionBeginUser;
+    PetscCall(BoxSurface(&wall, Point(-4.0, -4.0, -4.0), Point(0.45, 4.0, 4.0)));
+    for (PetscInt n = 0; n < wall.num_vertices; ++n) {
+        const Cmpnts vertex = wall.vertices[n];
+        wall.vertices[n].x = vertex.x * PetscCosReal(PETSC_PI / 6.0) - vertex.y * PetscSinReal(PETSC_PI / 6.0);
+        wall.vertices[n].y = vertex.x * PetscSinReal(PETSC_PI / 6.0) + vertex.y * PetscCosReal(PETSC_PI / 6.0);
+    }
+    PetscCall(BuildBodyFixture(&f, NULL, "-im 13\n-jm 13\n-km 9\n", 1, &wall, sides));
+    PetscCall(SetupImmersedBodies(f.simCtx));
+    PetscCall(SetFluxesFromVelocity(f.user, ObliqueShear));
+    PetscCall(VecDuplicate(f.user->Ucont, &exact_flux));
+    PetscCall(VecCopy(f.user->Ucont, exact_flux));
+    PetscCall(ZeroImmersedBodyVelocity(f.user, f.user->Ucont, f.user->Ucat));
+    PetscCall(UpdateLocalGhosts(f.user, FIELD_ID_UCONT));
+    PetscCall(Contra2Cart(f.user));
+    PetscCall(ReconstructImmersedVelocity(f.user, PETSC_TRUE));
+    PetscCall(BoundaryCellError(f.user, ObliqueShear, &error));
+    PetscCall(PicurvAssertBool((PetscBool)(error > 1.0e-9 && error < 0.02 * 0.2), "one call comes close to the shear"));
+    for (int call = 0; call < 12; ++call) PetscCall(ReconstructImmersedVelocity(f.user, PETSC_TRUE));
+    PetscCall(BoundaryCellError(f.user, ObliqueShear, &error));
+    PetscCall(PicurvAssertRealNear(0.0, error, 1.0e-12, "repeated calls reach the shear"));
+    {
+        const PetscReal ***cell_type;
+        const Cmpnts    ***found, ***exact;
+        PetscInt           lo[3], hi[3];
+        GetOwnedInteriorCellBounds(&f.user->info, lo, hi);
+        PetscCall(DMDAVecGetArrayRead(f.user->da, f.user->lCellType, (void *)&cell_type));
+        PetscCall(DMDAVecGetArrayRead(f.user->fda, f.user->Ucont, (void *)&found));
+        PetscCall(DMDAVecGetArrayRead(f.user->fda, exact_flux, (void *)&exact));
+        for (PetscInt k = lo[2]; k < hi[2]; ++k)
+            for (PetscInt j = lo[1]; j < hi[1]; ++j)
+                for (PetscInt i = lo[0]; i < hi[0]; ++i) {
+                    /* Solid cells' faces with each other keep no flux, and a boundary cell's face on the
+                       domain is its handler's; every other one has the shear's. */
+                    if (CellIsSolid(cell_type[k][j][i])) continue;
+                    if (i < f.user->info.mx - 2 && !CellIsSolid(cell_type[k][j][i + 1])) PetscCall(PicurvAssertRealNear(exact[k][j][i].x, found[k][j][i].x, 1.0e-13, "flux along i"));
+                    if (j < f.user->info.my - 2 && !CellIsSolid(cell_type[k][j + 1][i])) PetscCall(PicurvAssertRealNear(exact[k][j][i].y, found[k][j][i].y, 1.0e-13, "flux along j"));
+                    if (k < f.user->info.mz - 2 && !CellIsSolid(cell_type[k + 1][j][i])) PetscCall(PicurvAssertRealNear(exact[k][j][i].z, found[k][j][i].z, 1.0e-13, "flux along k"));
+                }
+        PetscCall(DMDAVecRestoreArrayRead(f.user->fda, exact_flux, (void *)&exact));
+        PetscCall(DMDAVecRestoreArrayRead(f.user->fda, f.user->Ucont, (void *)&found));
+        PetscCall(DMDAVecRestoreArrayRead(f.user->da, f.user->lCellType, (void *)&cell_type));
+    }
+    PetscCall(VecDestroy(&exact_flux));
+    PetscCall(DestroyBodyFixture(&f));
+    PetscFunctionReturn(0);
+}
+
+/** @brief A smooth velocity with a nonzero net flow through most closed surfaces. */
+static Cmpnts UnevenVelocity(Cmpnts point)
+{
+    return Point(1.0 + PetscSinReal(5.0 * point.x + point.y), PetscCosReal(3.0 * point.y) * point.x, 0.5 + point.z * point.z);
+}
+
+/** @brief Two spheres so close that the boundary cells between them are each other's donors. */
+static PetscErrorCode NearSpheres(ImmersedSurface spheres[2])
+{
+    PetscFunctionBeginUser;
+    PetscCall(SphereSurface(&spheres[0], Point(0.3, 0.5, 0.5), 0.18));
+    PetscCall(SphereSurface(&spheres[1], Point(0.68, 0.57, 0.54), 0.18));
+    PetscFunctionReturn(0);
+}
+
+/**
+ * @brief The boundary conditions give bitwise the same fluxes and velocity whatever the boundary cells
+ *        held before: the Newton-Krylov residual must depend on the fluxes alone.
+ */
+static PetscErrorCode TestVelocityDependsOnFluxesAlone(void)
+{
+    const char *const sides[] = {"outside", "outside"};
+    const FieldId     cell_fields[] = {FIELD_ID_UCAT}, staggered_fields[] = {FIELD_ID_UCONT};
+    ImmersedSurface   spheres[2];
+    BodyFixture       f;
+    Cmpnts         ***ucat;
+    Vec               start, flux[2];
+    PetscBool         same;
+
+    PetscFunctionBeginUser;
+    PetscCall(NearSpheres(spheres));
+    PetscCall(BuildBodyFixture(&f, NULL, "-im 13\n-jm 13\n-km 13\n", 2, spheres, sides));
+    PetscCall(SetupImmersedBodies(f.simCtx));
+    PetscCall(InitializeEulerianState(f.simCtx));
+    PetscCall(SetFluxesFromVelocity(f.user, UnevenVelocity));
+    PetscCall(VecDuplicate(f.user->Ucont, &start));
+    PetscCall(VecCopy(f.user->Ucont, start));
+    for (int trial = 0; trial < 2; ++trial) {
+        PetscCall(VecCopy(start, f.user->Ucont));
+        PetscCall(DMDAVecGetArray(f.user->fda, f.user->Ucat, &ucat));
+        for (PetscInt n = 0; n < f.user->immersed_boundary_cell_count; ++n) {
+            const struct ImmersedBoundaryCell *cell = &f.user->immersed_boundary_cells[n];
+            ucat[cell->k][cell->j][cell->i] = Point(1.0e3 * trial, 0.0, -1.0e3 * trial);
+        }
+        PetscCall(DMDAVecRestoreArray(f.user->fda, f.user->Ucat, &ucat));
+        PetscCall(SynchronizePeriodicStaggeredFields(f.user, 1, staggered_fields));
+        PetscCall(Contra2Cart(f.user));
+        PetscCall(SynchronizePeriodicCellFields(f.user, 1, cell_fields));
+        PetscCall(UpdateLocalGhosts(f.user, FIELD_ID_UCAT));
+        PetscCall(ApplyBoundaryConditions(f.user));
+        PetscCall(VecDuplicate(f.user->Ucont, &flux[trial]));
+        PetscCall(VecCopy(f.user->Ucont, flux[trial]));
+    }
+    PetscCall(VecEqual(flux[0], flux[1], &same));
+    PetscCall(PicurvAssertBool(same, "the fluxes must not depend on what the boundary cells held"));
+    for (int trial = 0; trial < 2; ++trial) PetscCall(VecDestroy(&flux[trial]));
+    PetscCall(VecDestroy(&start));
+    PetscCall(DestroyBodyFixture(&f));
+    PetscFunctionReturn(0);
+}
+
+/** @brief The flux from the fluid into each body, summed over the faces of its boundary cells. */
+static PetscErrorCode MeasureBodyFluxes(UserCtx *user, PetscReal net_flux[2])
+{
+    const Cmpnts    ***ucont;
+    const PetscReal ***cell_type;
+
+    PetscFunctionBeginUser;
+    net_flux[0] = net_flux[1] = 0.0;
+    PetscCall(DMDAVecGetArrayRead(user->fda, user->lUcont, (void *)&ucont));
+    PetscCall(DMDAVecGetArrayRead(user->da, user->lCellType, (void *)&cell_type));
+    for (PetscInt n = 0; n < user->immersed_boundary_cell_count; ++n) {
+        const struct ImmersedBoundaryCell *cell = &user->immersed_boundary_cells[n];
+        const PetscInt i = cell->i, j = cell->j, k = cell->k;
+        if (CellIsFluid(cell_type[k][j][i - 1])) net_flux[cell->body] += ucont[k][j][i - 1].x;
+        if (CellIsFluid(cell_type[k][j][i + 1])) net_flux[cell->body] -= ucont[k][j][i].x;
+        if (CellIsFluid(cell_type[k][j - 1][i])) net_flux[cell->body] += ucont[k][j - 1][i].y;
+        if (CellIsFluid(cell_type[k][j + 1][i])) net_flux[cell->body] -= ucont[k][j][i].y;
+        if (CellIsFluid(cell_type[k - 1][j][i])) net_flux[cell->body] += ucont[k - 1][j][i].z;
+        if (CellIsFluid(cell_type[k + 1][j][i])) net_flux[cell->body] -= ucont[k][j][i].z;
+    }
+    PetscCall(DMDAVecRestoreArrayRead(user->da, user->lCellType, (void *)&cell_type));
+    PetscCall(DMDAVecRestoreArrayRead(user->fda, user->lUcont, (void *)&ucont));
+    PetscCallMPI(MPI_Allreduce(MPI_IN_PLACE, net_flux, 2, MPIU_REAL, MPI_SUM, PETSC_COMM_WORLD));
+    PetscFunctionReturn(0);
+}
+
+/**
+ * @brief Balancing leaves no net flux through either of two bodies, one of them beside a periodic seam
+ *        whose face is counted once, and records what it removed.
+ */
+static PetscErrorCode TestBodyFluxesAreBalanced(void)
+{
+    const char *const sides[] = {"outside", "outside"};
+    const FieldId     staggered_fields[] = {FIELD_ID_UCONT};
+    ImmersedSurface   spheres[2];
+    BodyFixture       f;
+    PetscReal         before[2], after[2];
+
+    PetscFunctionBeginUser;
+    PetscCall(SphereSurface(&spheres[0], Point(0.36, 0.36, 0.27), 0.2));
+    PetscCall(SphereSurface(&spheres[1], Point(0.7, 0.68, 0.5), 0.2));
+    PetscCall(BuildBodyFixture(&f, PERIODIC_SPAN_BCS, "-im 17\n-jm 17\n-km 13\n", 2, spheres, sides));
+    PetscCall(SetupImmersedBodies(f.simCtx));
+    PetscCall(SetFluxesFromVelocity(f.user, UnevenVelocity));
+    PetscCall(MeasureBodyFluxes(f.user, before));
+    PetscCall(BalanceImmersedBodyFlux(f.user));
+    PetscCall(SynchronizePeriodicStaggeredFields(f.user, 1, staggered_fields));
+    PetscCall(MeasureBodyFluxes(f.user, after));
+    for (int body = 0; body < 2; ++body) {
+        PetscCall(PicurvAssertBool((PetscBool)(PetscAbsReal(before[body]) > 1.0e-3), "the uneven flow crosses the body"));
+        PetscCall(PicurvAssertRealNear(before[body], f.simCtx->immersedBodies[body].net_flux, 1.0e-14, "the recorded net flux"));
+        PetscCall(PicurvAssertRealNear(0.0, after[body], 1.0e-15, "the net flux after balancing"));
+    }
+    PetscCall(DestroyBodyFixture(&f));
+    PetscFunctionReturn(0);
+}
+
+/**
+ * @brief Two steps around two close spheres between an inlet and an outlet, by Picard and by Newton-Krylov: both
+ *        give the same fluxes, every fluid cell conserves mass, those beside the body included, and no
+ *        residual is left on the faces the body sets.
+ */
+static PetscErrorCode TestFlowSolversAgreeAroundSpheres(void)
+{
+    static const char *const solver_options[2] = {
+        "-mom_solver_type DUALTIME_PICARD_JAMESON_RK\n-mom_max_pseudo_steps 400\n-mom_atol 1e-12\n-mom_rtol 1e-12\n-mom_resid_atol 1e-10\n",
+        "-mom_solver_type newton_krylov\n-mom_nk_preconditioner_model frozen_momentum_jacobian\n-mom_nk_preconditioner_structure point_block\n"
+        "-mom_nk_snes_rtol 1e-10\n-mom_nk_snes_atol 1e-13\n-mom_nk_ksp_rtol 1e-8\n"};
+    const char *const sides[] = {"outside", "outside"};
+    PetscReal        *flux[2] = {NULL, NULL}, largest_difference = 0.0;
+    PetscInt          local_size = 0;
+
+    PetscFunctionBeginUser;
+    for (int solver = 0; solver < 2; ++solver) {
+        ImmersedSurface    spheres[2];
+        BodyFixture        f;
+        char               options[1024];
+        const PetscScalar *values;
+        const PetscReal ***cell_type;
+        const Cmpnts    ***residual;
+        PetscInt           lo[3], hi[3];
+
+        PetscCall(NearSpheres(spheres));
+        PetscCall(PetscSNPrintf(options, sizeof(options), "-im 13\n-jm 13\n-km 13\n-dt 0.02\n-ps_ksp_atol 1e-13\n-ps_ksp_rtol 1e-13\n-ps_ksp_max_it 200\n%s", solver_options[solver]));
+        PetscCall(BuildBodyFixture(&f, NULL, options, 2, spheres, sides));
+        PetscCall(SetupImmersedBodies(f.simCtx));
+        PetscCall(InitializeEulerianState(f.simCtx));
+        for (PetscInt step = 1; step <= 2; ++step) {
+            f.simCtx->step = step;
+            f.simCtx->ti += f.simCtx->dt;
+            PetscCall(FlowSolver(f.simCtx));
+            PetscCall(PicurvAssertRealNear(0.0, f.simCtx->MaxDiv, 1.0e-8, "divergence in every fluid cell"));
+            PetscCall(UpdateSolverHistoryVectors(f.user, PETSC_FALSE));
+        }
+        if (!f.user->Rhs) PetscCall(VecDuplicate(f.user->Ucont, &f.user->Rhs));
+        PetscCall(VecSet(f.user->Ucont_o, 7.0));
+        PetscCall(ComputeTotalResidual(f.user));
+        GetOwnedInteriorCellBounds(&f.user->info, lo, hi);
+        PetscCall(DMDAVecGetArrayRead(f.user->da, f.user->lCellType, (void *)&cell_type));
+        PetscCall(DMDAVecGetArrayRead(f.user->fda, f.user->Rhs, (void *)&residual));
+        for (PetscInt k = lo[2]; k < hi[2]; ++k)
+            for (PetscInt j = lo[1]; j < hi[1]; ++j)
+                for (PetscInt i = lo[0]; i < hi[0]; ++i)
+                    if (!CellIsFluid(cell_type[k][j][i]) || !CellIsFluid(cell_type[k + 1][j][i]))
+                        PetscCall(PicurvAssertRealNear(0.0, residual[k][j][i].z, 0.0, "the residual of a face the body sets"));
+        PetscCall(DMDAVecRestoreArrayRead(f.user->fda, f.user->Rhs, (void *)&residual));
+        PetscCall(DMDAVecRestoreArrayRead(f.user->da, f.user->lCellType, (void *)&cell_type));
+
+        PetscCall(VecGetLocalSize(f.user->Ucont, &local_size));
+        PetscCall(PetscMalloc1(local_size, &flux[solver]));
+        PetscCall(VecGetArrayRead(f.user->Ucont, &values));
+        PetscCall(PetscArraycpy(flux[solver], values, local_size));
+        PetscCall(VecRestoreArrayRead(f.user->Ucont, &values));
+        PetscCall(FlowSolver_Destroy(f.simCtx));
+        PetscCall(DestroyBodyFixture(&f));
+    }
+    for (PetscInt n = 0; n < local_size; ++n) largest_difference = PetscMax(largest_difference, PetscAbsReal(flux[0][n] - flux[1][n]));
+    PetscCallMPI(MPI_Allreduce(MPI_IN_PLACE, &largest_difference, 1, MPIU_REAL, MPI_MAX, PETSC_COMM_WORLD));
+    PetscCall(PicurvAssertRealNear(0.0, largest_difference, 1.0e-9, "Picard and Newton-Krylov fluxes"));
+    PetscCall(PetscFree(flux[0]));
+    PetscCall(PetscFree(flux[1]));
     PetscFunctionReturn(0);
 }
 
@@ -848,6 +1167,10 @@ int main(int argc, char **argv)
         {"narrow-gap-between-bodies", TestNarrowGapBetweenBodies},
         {"wall-through-cell-centres", TestWallThroughCellCentres},
         {"initial-velocity-stays-out-of-the-body", TestInitialVelocityStaysOutOfTheBody},
+        {"shear-beside-oblique-wall", TestShearBesideObliqueWall},
+        {"velocity-depends-on-fluxes-alone", TestVelocityDependsOnFluxesAlone},
+        {"body-fluxes-are-balanced", TestBodyFluxesAreBalanced},
+        {"flow-solvers-agree-around-spheres", TestFlowSolversAgreeAroundSpheres},
         {"separated-fluid-is-refused", TestSeparatedFluidIsRefused},
     };
 

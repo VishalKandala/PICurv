@@ -43,6 +43,8 @@ struct ImmersedBody {
     PetscInt64            boundary_cells;  /**< CELL_IMMERSED_BOUNDARY cells nearest this body. */
     PetscInt64            pocket_cells;    /**< Those that touch no solid cell but sit in a pocket of the boundary. */
     PetscInt64            reduced_donor_cells; /**< Those left with fewer than three donors. */
+    PetscReal             flux_area;       /**< Area of the faces between fluid cells and this body's boundary cells. */
+    PetscReal             net_flux;        /**< Flux into the body through them before the last BalanceImmersedBodyFlux(). */
 };
 
 /** @brief What the velocity of one CELL_IMMERSED_BOUNDARY cell is set from. */
@@ -56,6 +58,18 @@ struct ImmersedBoundaryCell {
     PetscInt  num_donors;        /**< 0 to 3; 0 when every neighbour is solid, and the cell takes the wall's velocity. */
     PetscInt  donor_cells[3][3]; /**< i, j, k of each donor, all within one cell. */
     PetscReal donor_weights[3];  /**< Sum to 1 over the donors. */
+};
+
+/**
+ * @brief One face of a CELL_IMMERSED_BOUNDARY cell, between cell (i, j, k) and the next along `axis`.
+ * @details Its flux is the component `axis` of `Ucont` at (i, j, k).
+ */
+struct ImmersedBoundaryFace {
+    PetscInt  i, j, k, axis;
+    PetscInt  body;      /**< Body of the boundary cell beside it. */
+    PetscInt  into_body; /**< +1 where a positive flux leaves the fluid for the boundary cell, -1 where it leaves
+                              the boundary cell for the fluid, 0 where neither side is fluid. */
+    PetscReal area;
 };
 
 /**
@@ -157,13 +171,66 @@ PetscErrorCode RestrictCellTypes(UserCtx *fine, UserCtx *coarse);
 PetscErrorCode BuildImmersedBoundaryCells(UserCtx *user);
 
 /**
- * @brief Zero a contravariant velocity on every face of a cell that is not fluid.
+ * @brief List the faces of the CELL_IMMERSED_BOUNDARY cells this rank owns, and the fluid cells beside them.
+ * @details A face on the domain boundary belongs to its boundary handler and is left out; the seam
+ *          of a periodic axis is listed once, at the index its duplicate is copied from.
+ *          Adds the area this rank owns to each body's `flux_area`. Collective.
+ * @param[in,out] user Block on the finest level, after BuildImmersedBoundaryCells().
+ * @return PetscErrorCode 0 on success.
+ */
+PetscErrorCode BuildImmersedBoundaryFaces(UserCtx *user);
+
+/**
+ * @brief Zero a velocity on every face of a cell that is not fluid, and in every such cell.
  * @details Gives a velocity set without the body, by an initial condition or a checkpoint from
  *          a run without it, no flow through the body.
  * @param[in]     user  Block on the finest level, classified.
  * @param[in,out] ucont Global contravariant velocity, `Ucont` or one of its time levels.
+ * @param[in,out] ucat  Global Cartesian velocity, or NULL.
  * @return PetscErrorCode 0 on success.
  */
-PetscErrorCode ZeroImmersedBodyFluxes(UserCtx *user, Vec ucont);
+PetscErrorCode ZeroImmersedBodyVelocity(UserCtx *user, Vec ucont, Vec ucat);
+
+/**
+ * @brief Set the velocity of the CELL_IMMERSED_BOUNDARY cells from the wall and their donors.
+ * @details The velocity varies linearly along the wall normal, from zero at the surface point to
+ *          the donors' weighted mean at `donor_distance`; the cell takes its value at `wall_distance`.
+ *
+ *          With @p set_fluxes, each face of those cells then takes the mean velocity of its two
+ *          cells, and the fluid cells beside them are recomputed from their faces. As the donors
+ *          are among those cells, and among the boundary cells themselves, the sequence is
+ *          repeated IMMERSED_VELOCITY_SWEEPS times. The first sweep starts from the boundary
+ *          cells' own face fluxes, so the result is a function of `Ucont` alone, as the
+ *          Newton-Krylov residual requires.
+ *
+ *          Without it, the face fluxes stay as they are and the pressure of the cells is set to
+ *          their donors' mean: after a projection the fluxes conserve mass and must not change.
+ *
+ *          On entry `lUcont` and the fluid cells of `Ucat` are current. On exit `Ucont` and
+ *          `lUcont` are, and `Ucat` needs its ghosts refreshed. Collective.
+ * @param[in,out] user       Block on the finest level.
+ * @param[in]     set_fluxes Whether to set the fluxes through the cells' faces.
+ * @return PetscErrorCode 0 on success.
+ */
+PetscErrorCode ReconstructImmersedVelocity(UserCtx *user, PetscBool set_fluxes);
+
+/**
+ * @brief Remove the net flux through each body, spread over its faces by area.
+ * @details A closed surface at rest passes no fluid, but interpolated velocities do not sum to
+ *          zero over its stepped faces, and the pressure equation has no solution unless they do.
+ *          Records each body's `net_flux` before the correction. Writes the global `Ucont`; the
+ *          caller refreshes its ghosts and periodic duplicates. Collective.
+ * @param[in,out] user Block on the finest level.
+ * @return PetscErrorCode 0 on success.
+ */
+PetscErrorCode BalanceImmersedBodyFlux(UserCtx *user);
+
+/**
+ * @brief Append one row per body to `<analysis_dir>/immersed_bodies.csv`: the net flux the last
+ *        balance removed, in physical units. Does nothing without bodies.
+ * @param[in] user Block on the finest level.
+ * @return PetscErrorCode 0 on success.
+ */
+PetscErrorCode LogImmersedBodyDiagnostics(UserCtx *user);
 
 #endif /* IMMERSED_BOUNDARY_H */

@@ -373,6 +373,8 @@ static PetscErrorCode MomentumNewtonKrylov_ReadLinearizationConfig(
  * row and a zero column and its unknown is undetermined. It therefore needs the same
  * identity treatment as any other row carrying no unknown. Checked after the boundary
  * classification so a periodic duplicate keeps its representative column.
+ * ApplyBoundaryConditions() sets the flux through the faces of a cell next to an immersed
+ * body, so those rows are conditioned; the flux between two solid cells is zero.
  */
 static MomentumRowType MomentumNewtonKrylov_ClassifyRow(
     UserCtx *user, const PetscReal ***cell_type, PetscInt i, PetscInt j, PetscInt k,
@@ -381,8 +383,13 @@ static MomentumRowType MomentumNewtonKrylov_ClassifyRow(
     PROFILE_HELPER_BEGIN;
     const MomentumRowType type = ClassifyMomentumRow(user, i, j, k, component, ri, rj, rk);
 
-    if (type == MOM_ROW_PHYSICAL && MomentumRowIsNonFluid(cell_type, i, j, k, component))
-        { PROFILE_HELPER_END; return MOM_ROW_FIXED_HOMOGENEOUS; }
+    if (type == MOM_ROW_PHYSICAL && MomentumRowIsNonFluid(cell_type, i, j, k, component)) {
+        const PetscReal next_type = cell_type[k + (component == 2)][j + (component == 1)][i + (component == 0)];
+        const PetscBool is_reconstructed = (PetscBool)(user->simCtx->immersedBodyCount > 0 &&
+            (CellIsImmersedBoundary(cell_type[k][j][i]) || CellIsImmersedBoundary(next_type)));
+        PROFILE_HELPER_END;
+        return is_reconstructed ? MOM_ROW_FIXED_CONDITIONED : MOM_ROW_FIXED_HOMOGENEOUS;
+    }
     PROFILE_HELPER_END;
     return type;
 }
@@ -1036,8 +1043,9 @@ cleanup:
  * use F=X-Uconditioned, unconditioned legacy dummy/tangential rows use F=X, and
  * periodic duplicates use Fdup=Xdup-Xrep. These equations prevent the zero Jacobian
  * rows that EnforceRHSBoundaryConditions()'s zeroing would produce in a matrix-free
- * Newton operator. Immersed and interface rows are rejected before this callback is
- * installed. A TwoD-masked component needs no constraint: ComputeRHS() zeroes its
+ * Newton operator. With immersed bodies, the faces of the cells next to one
+ * use F=X-Uconditioned and those between solid cells F=X. Interface rows are rejected before
+ * this callback is installed. A TwoD-masked component needs no constraint: ComputeRHS() zeroes its
  * spatial terms, so its row is the time derivative alone, which holds a velocity that
  * is constant in time exactly, as the Picard solver's skipped row does.
  * @param ctx Active solve context.
@@ -1052,6 +1060,7 @@ static PetscErrorCode MomentumNewtonKrylov_ApplyConstraints(MomentumNewtonKrylov
     DMDALocalInfo  info = user->info;
     Vec            local_x = NULL;
     Cmpnts       ***x = NULL, ***conditioned = NULL, ***f = NULL, ***lx = NULL;
+    const PetscReal ***cell_type = NULL;
     const PetscInt xs = info.xs, xe = info.xs + info.xm;
     const PetscInt ys = info.ys, ye = info.ys + info.ym;
     const PetscInt zs = info.zs, ze = info.zs + info.zm;
@@ -1065,6 +1074,7 @@ static PetscErrorCode MomentumNewtonKrylov_ApplyConstraints(MomentumNewtonKrylov
     PetscCall(DMDAVecGetArrayRead(user->fda, user->Ucont, &conditioned));
     PetscCall(DMDAVecGetArray(user->fda, F, &f));
     PetscCall(DMDAVecGetArrayRead(user->fda, local_x, &lx));
+    if (user->simCtx->immersedBodyCount > 0) PetscCall(DMDAVecGetArrayRead(user->da, user->lCellType, (void *)&cell_type));
 
     for (PetscInt k = zs; k < ze; ++k) {
         for (PetscInt j = ys; j < ye; ++j) {
@@ -1075,8 +1085,9 @@ static PetscErrorCode MomentumNewtonKrylov_ApplyConstraints(MomentumNewtonKrylov
 
                 for (PetscInt component = 0; component < 3; ++component) {
                     PetscInt ri, rj, rk;
-                    MomentumRowType row = ClassifyMomentumRow(
-                        user, i, j, k, component, &ri, &rj, &rk);
+                    const MomentumRowType row = cell_type
+                        ? MomentumNewtonKrylov_ClassifyRow(user, cell_type, i, j, k, component, &ri, &rj, &rk)
+                        : ClassifyMomentumRow(user, i, j, k, component, &ri, &rj, &rk);
                     const PetscScalar *rv = &lx[rk][rj][ri].x;
 
                     if (row == MOM_ROW_FIXED_CONDITIONED) fv[component] = xv[component] - cv[component];
@@ -1087,6 +1098,7 @@ static PetscErrorCode MomentumNewtonKrylov_ApplyConstraints(MomentumNewtonKrylov
         }
     }
 
+    if (cell_type) PetscCall(DMDAVecRestoreArrayRead(user->da, user->lCellType, (void *)&cell_type));
     PetscCall(DMDAVecRestoreArrayRead(user->fda, local_x, &lx));
     PetscCall(DMDAVecRestoreArray(user->fda, F, &f));
     PetscCall(DMDAVecRestoreArrayRead(user->fda, user->Ucont, &conditioned));

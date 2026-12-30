@@ -177,7 +177,7 @@ static PetscErrorCode SetInitialFluidState_FreshStart(SimCtx *simCtx)
 
     // 2. Apply all boundary conditions, convert to Cartesian, and sync ghosts.
     LOG_ALLOW(GLOBAL,LOG_TRACE," Boundary condition application and state finalization initiated.\n");
-    if (simCtx->immersedBodyCount > 0) { ierr = ZeroImmersedBodyFluxes(&user_finest[bi], user_finest[bi].Ucont); CHKERRQ(ierr); }
+    if (simCtx->immersedBodyCount > 0) { ierr = ZeroImmersedBodyVelocity(&user_finest[bi], user_finest[bi].Ucont, user_finest[bi].Ucat); CHKERRQ(ierr); }
     ierr = FinalizeBlockState(&user_finest[bi]); CHKERRQ(ierr);
 	LOG_ALLOW(GLOBAL,LOG_TRACE," Boundary condition application and state finalization complete.\n");
     }
@@ -225,8 +225,8 @@ static PetscErrorCode SetInitialFluidState_Load(SimCtx *simCtx)
         
         // Where the checkpoint's bodies differ from this run's, its velocity may cross them.
         if (simCtx->immersedCellTypesChanged > 0) {
-            ierr = ZeroImmersedBodyFluxes(&user_finest[bi], user_finest[bi].Ucont); CHKERRQ(ierr);
-            ierr = ZeroImmersedBodyFluxes(&user_finest[bi], user_finest[bi].Ucont_rm1); CHKERRQ(ierr);
+            ierr = ZeroImmersedBodyVelocity(&user_finest[bi], user_finest[bi].Ucont, user_finest[bi].Ucat); CHKERRQ(ierr);
+            ierr = ZeroImmersedBodyVelocity(&user_finest[bi], user_finest[bi].Ucont_rm1, NULL); CHKERRQ(ierr);
             ierr = UpdateLocalGhosts(&user_finest[bi], FIELD_ID_UCONT); CHKERRQ(ierr);
             ierr = UpdateLocalGhosts(&user_finest[bi], FIELD_ID_UCONT_RM1); CHKERRQ(ierr);
         }

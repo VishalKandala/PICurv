@@ -33,8 +33,8 @@ Domain controls include:
 - MPI decomposition from `--ni/--nj/--nk`, `cluster.yml` `execution.decomposition`, or chosen from the grid and multigrid levels.
 
 Closed, stationary bodies can stand in the grid (`immersed_bodies`, experimental): their STL
-surfaces are placed with the same transforms, and the flow goes around or through them along the
-cell faces next to the surface. Particles are refused in such a case. See @ref p07_bodies_sec.
+surfaces are placed with the same transforms, and the velocity of the cells next to them is
+interpolated from the wall. Particles are refused in such a case. See @ref p07_bodies_sec.
 
 @section p12_physics_sec 2. Physics and Model Selection
 

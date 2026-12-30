@@ -1345,15 +1345,32 @@ nearest one.
 4. Every cell of type 1 records its nearest surface point and up to three neighbouring donor cells
    around the point where the wall normal through the cell crosses the next plane of cell centres.
 
-**Effect on the flow.** Only fluid cells are solved. No flow crosses a face of any other cell: an
-initial condition, or a checkpoint from a run whose bodies differ, has those fluxes set to zero.
-The donors are recorded but no velocity is interpolated from them, so the wall follows the cell
-faces around the cells of type 1 and lies up to about a cell outside the real surface.
+**Effect on the flow.** The momentum and pressure equations are solved in fluid cells. The velocity of a
+cell of type 1 is set in every boundary pass, by all three momentum solvers, on a straight line from
+rest at the surface to its donors:
+
+\f[ \mathbf{u}_{cell} = \frac{\text{wall distance}}{\text{donor distance}} \sum_{donors} weight \, \mathbf{u}_{donor} \f]
+
+Each face of such a cell takes the mean velocity of its two cells. A fluid cell beside it is computed
+from its faces and can be a donor, so the sequence is repeated six times per pass.
+
+Before the pressure solve, the net flux into each body is removed, spread over its faces by area; a
+closed surface at rest passes none. The pressure solve then leaves those fluxes alone, so the fluid
+cells beside a body conserve mass as well as any other. After it, the cells of type 1 get their
+donors' velocity and pressure once more. An initial condition, or a checkpoint from a run whose
+bodies differ, has the velocity inside the bodies set to zero.
+
+**Accuracy.** The straight line assumes the donors lie where the velocity is linear in wall distance: in
+laminar flow a grid that resolves the wall layer, in turbulent flow the viscous sublayer. No wall
+model or LES treatment applies at a body. The order of accuracy and the drag have not been measured.
 
 **Diagnostics.** The startup banner lists each body with its solid cells, the cells next to it, those in
 pockets and those with fewer than three donors. A body that holds no cell centre, and lost donors,
 are warnings. `LOG_IMMERSED_BOUNDARY_CELLS` in `logging.enabled_functions` with `verbosity: VERBOSE`
 prints every cell next to a body with its wall point and donors. `CellType` is in every checkpoint.
+`<run.analysis.metrics>/immersed_bodies.csv` records, per step and body, the area of its faces, the net
+flow removed before the pressure solve [m^3/s], and that flow over the area [m/s], positive into the body.
+`Continuity_Metrics.csv` counts every fluid cell, those beside a body included.
 
 **Refused.**
 - A surface that is open, branches, or changes winding, with a place in metres.

@@ -483,7 +483,7 @@ Behavior:
   records take `:<block>`, such as `poisson:1`. The names are `continuity`, `convergence`,
   `memory`, `picard`, `newton`, `newton-history`, `newton-linear`, `poisson`, `poisson-summary`, `profiling`,
   `profiling-post`, `profiling-steps`, `search`, `scatter`, `interpolation-error`, `les`,
-  `wall-model`, `driven-flow`, `inlet-flow`, `boundary-pressure`, `particle-initial-fields` and
+  `wall-model`, `driven-flow`, `inlet-flow`, `boundary-pressure`, `immersed-bodies`, `particle-initial-fields` and
   `particle-injection`,
 - plotting requires `matplotlib`, which bootstrap installs in the managed PICurv environment by default,
 - continued runs write `# Continuation from step <N>` separators into append-only logs,

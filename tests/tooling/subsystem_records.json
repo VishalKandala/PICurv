@@ -1571,7 +1571,7 @@
           "page": "40_Testing_and_Quality_Guide"
         }
       },
-      "note": "Experimental since 2026-12-29: surfaces are read, the cell types and donors set, and the bodies block the flow along cell faces. No velocity is interpolated at the wall, so nothing here is evidence of an accurate wall. unit-immersed-boundary checks the types and donors against the shapes' formulas on one and several ranks; every check so far is on the local debug build. Its earlier record, planned since 2026-09-18, also covered moving bodies, now immersed_boundary.motion."
+      "note": "Experimental since 2026-12-29: surfaces are read, the cell types and donors set, and the velocity next to a body interpolated linearly from the wall. unit-immersed-boundary checks the types and donors against the shapes' formulas, a linear shear beside an oblique wall, the balance of each body's flux, and that Picard and Newton-Krylov agree, on one and several ranks. No order of accuracy, drag or comparison with a reference flow has been measured; every check so far is on the local debug build. Its earlier record, planned since 2026-09-18, also covered moving bodies, now immersed_boundary.motion."
     },
     {
       "id": "immersed_boundary.motion",
