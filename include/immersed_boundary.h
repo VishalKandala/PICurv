@@ -200,6 +200,7 @@ PetscErrorCode ZeroImmersedBodyVelocity(UserCtx *user, Vec ucont, Vec ucat);
  * @brief Set the velocity of the CELL_IMMERSED_BOUNDARY cells from the wall and their donors.
  * @details The velocity varies linearly along the wall normal, from the surface's at the surface point to
  *          the donors' weighted mean at `donor_distance`; the cell takes its value at `wall_distance`.
+ *          Beside a surface at rest the part along the normal varies with distance squared instead.
  *
  *          With @p set_fluxes, each face of those cells then takes the mean velocity of its two
  *          cells, and the fluid cells beside them are recomputed from their faces. As the donors

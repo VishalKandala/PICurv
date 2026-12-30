@@ -963,6 +963,43 @@ static PetscErrorCode TestShearBesideObliqueWall(void)
     PetscFunctionReturn(0);
 }
 
+/** @brief Flow beside the wall x = 0.3 at rest: along it linear in distance, into it with distance squared. */
+static Cmpnts FlowOntoWall(Cmpnts point)
+{
+    const PetscReal distance = point.x - 0.3;
+    return Point(-distance * distance, 0.8 * distance, 0.5 * distance);
+}
+
+/**
+ * @brief Beside a wall along the grid, where each donor is one cell centre, a velocity that grows linearly
+ *        along the wall and quadratically into it is reproduced from the fluid cells' values.
+ */
+static PetscErrorCode TestFlowOntoWall(void)
+{
+    const char *const sides[] = {"outside"};
+    ImmersedSurface   wall;
+    BodyFixture       f;
+    Cmpnts         ***ucat;
+    PetscInt          lo[3], hi[3];
+    PetscReal         error;
+
+    PetscFunctionBeginUser;
+    PetscCall(BoxSurface(&wall, Point(-1.0, -1.0, -1.0), Point(0.3, 2.0, 2.0)));
+    PetscCall(BuildBodyFixture(&f, NULL, "-im 13\n-jm 9\n-km 9\n", 1, &wall, sides));
+    PetscCall(SetupImmersedBodies(f.simCtx));
+    GetOwnedInteriorCellBounds(&f.user->info, lo, hi);
+    PetscCall(DMDAVecGetArray(f.user->fda, f.user->Ucat, &ucat));
+    for (PetscInt k = lo[2]; k < hi[2]; ++k)
+        for (PetscInt j = lo[1]; j < hi[1]; ++j)
+            for (PetscInt i = lo[0]; i < hi[0]; ++i) ucat[k][j][i] = FlowOntoWall(UniformCentre(f.user, i, j, k));
+    PetscCall(DMDAVecRestoreArray(f.user->fda, f.user->Ucat, &ucat));
+    PetscCall(ReconstructImmersedVelocity(f.user, PETSC_FALSE));
+    PetscCall(BoundaryCellError(f.user, FlowOntoWall, &error));
+    PetscCall(PicurvAssertRealNear(0.0, error, 1.0e-12, "the flow onto a wall at rest"));
+    PetscCall(DestroyBodyFixture(&f));
+    PetscFunctionReturn(0);
+}
+
 /** @brief Turning about the axis (0.5, 0.52) along z, 3 radians a second at t = 0. */
 static Cmpnts Turning(Cmpnts point)
 {
@@ -1229,6 +1266,7 @@ int main(int argc, char **argv)
         {"wall-through-cell-centres", TestWallThroughCellCentres},
         {"initial-velocity-stays-out-of-the-body", TestInitialVelocityStaysOutOfTheBody},
         {"shear-beside-oblique-wall", TestShearBesideObliqueWall},
+        {"flow-onto-wall", TestFlowOntoWall},
         {"turning-with-the-cylinder", TestTurningWithTheCylinder},
         {"velocity-depends-on-fluxes-alone", TestVelocityDependsOnFluxesAlone},
         {"body-fluxes-are-balanced", TestBodyFluxesAreBalanced},

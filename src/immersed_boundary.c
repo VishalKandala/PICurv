@@ -1160,7 +1160,14 @@ static PetscErrorCode InterpolateVelocityFromDonors(UserCtx *user)
             const PetscInt *index = cell->donor_cells[donor];
             donor_velocity = AddScaled(donor_velocity, cell->donor_weights[donor], local_ucat[index[2]][index[1]][index[0]]);
         }
-        ucat[cell->k][cell->j][cell->i] = AddScaled(cell->surface_velocity, distance_ratio, Difference(donor_velocity, cell->surface_velocity));
+        /* Along the surface the velocity grows with distance. Into a surface at rest it grows with
+           distance squared, because continuity leaves its normal derivative there zero; a surface
+           velocity that varies along the surface would not, so a moving surface keeps the straight line. */
+        const Cmpnts    relative_velocity = Difference(donor_velocity, cell->surface_velocity);
+        const PetscReal normal_excess = user->simCtx->immersedBodies[cell->body].has_surface_velocity
+                                            ? 0.0 : (distance_ratio * distance_ratio - distance_ratio) * DotProduct(relative_velocity, cell->normal);
+        ucat[cell->k][cell->j][cell->i] = AddScaled(AddScaled(cell->surface_velocity, distance_ratio, relative_velocity),
+                                                    normal_excess, cell->normal);
     }
     PetscCall(DMDAVecRestoreArray(user->fda, user->Ucat, &ucat));
     PetscCall(DMDAVecRestoreArrayRead(user->fda, user->lUcat, (void *)&local_ucat));
