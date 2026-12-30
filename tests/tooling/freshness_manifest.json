@@ -131,7 +131,7 @@
         "39_Common_Fatal_Errors",
         "09_Monitor_Reference"
       ],
-      "attested_digest": "sha256:1423b07fe76a2ca419786511e5080bec8060ffc8f3dce5ed3db8db4119faf676",
+      "attested_digest": "sha256:c79cdd9e88267b58eb3c24b78397b21b58e5e4b7fc2e689eebbef96130bab3e7",
       "enforcement": "blocking",
       "promotion_reason": "The guard decides whether a directory is recursively deleted. A change to either side of it must be reviewed against the documented contract before the site can certify."
     },

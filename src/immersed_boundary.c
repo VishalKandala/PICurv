@@ -85,6 +85,8 @@ PetscErrorCode ImmersedBodiesCreate(SimCtx *simCtx)
         PetscCheck(found && (!strcmp(text, "outside") || !strcmp(text, "inside")), PETSC_COMM_WORLD,
                    PETSC_ERR_ARG_WRONG, "%s must be 'outside' or 'inside'.", option);
         body->fluid_side = strcmp(text, "inside") ? FLUID_OUTSIDE : FLUID_INSIDE;
+        LOG_ALLOW(GLOBAL, LOG_DEBUG, "Immersed body %" PetscInt_FMT " '%s': fluid %s, surface %s.\n", n, body->name,
+                  ImmersedBodyFluidSideToString(body->fluid_side), body->surface_file);
     }
     PROFILE_FUNCTION_END;
     PetscFunctionReturn(0);
@@ -263,6 +265,11 @@ PetscErrorCode ImmersedSurfaceBuildSearch(ImmersedSurface *surface)
     surface->num_nodes = 0;
     PetscCall(BuildSurfaceNode(surface, 0, surface->num_triangles, keys));
     PetscCall(PetscFree(keys));
+    LOG_ALLOW(GLOBAL, LOG_DEBUG, "Search tree: %" PetscInt_FMT " vertices, %" PetscInt_FMT " triangles, %" PetscInt_FMT
+              " nodes; bounds (%.6e, %.6e, %.6e) to (%.6e, %.6e, %.6e).\n", surface->num_vertices, surface->num_triangles,
+              surface->num_nodes, (double)surface->nodes[0].min_coords.x, (double)surface->nodes[0].min_coords.y,
+              (double)surface->nodes[0].min_coords.z, (double)surface->nodes[0].max_coords.x,
+              (double)surface->nodes[0].max_coords.y, (double)surface->nodes[0].max_coords.z);
     PROFILE_FUNCTION_END;
     PetscFunctionReturn(0);
 }
@@ -421,6 +428,8 @@ PetscErrorCode ComputeSurfaceDistance(UserCtx *user)
     PetscCall(DMDAVecRestoreArrayRead(user->fda, user->Cent, (void *)&cent));
     PetscCall(SynchronizePeriodicCellFields(user, 1, fields));
     PetscCall(UpdateLocalGhosts(user, FIELD_ID_SURFACE_DISTANCE));
+    LOG_ALLOW(LOCAL, LOG_DEBUG, "Rank %d: surface distance set at %" PetscInt_FMT " x %" PetscInt_FMT " x %" PetscInt_FMT
+              " cells of block %" PetscInt_FMT ".\n", simCtx->rank, hi[0] - lo[0], hi[1] - lo[1], hi[2] - lo[2], user->_this);
     PROFILE_FUNCTION_END;
     PetscFunctionReturn(0);
 }
@@ -464,7 +473,7 @@ PetscErrorCode ClassifyImmersedCells(UserCtx *user)
 {
     const PetscReal ***distance = NULL, ***old_type = NULL;
     PetscReal       ***cell_type = NULL;
-    PetscInt           lo[3], hi[3], changed = 1;
+    PetscInt           lo[3], hi[3], changed = 1, marked;
 
     PetscFunctionBeginUser;
     PROFILE_FUNCTION_BEGIN;
@@ -484,7 +493,7 @@ PetscErrorCode ClassifyImmersedCells(UserCtx *user)
        leaves. Each reads the types of the pass before it, so the result does not depend on the
        order cells are visited in or on the decomposition. */
     for (PetscInt pass = 0; changed; ++pass) {
-        changed = 0;
+        changed = marked = 0;
         PetscCall(DMDAVecGetArrayRead(user->da, user->lCellType, (void *)&old_type));
         PetscCall(DMDAVecGetArray(user->da, user->CellType, &cell_type));
         for (PetscInt k = lo[2]; k < hi[2]; ++k) {
@@ -494,6 +503,7 @@ PetscErrorCode ClassifyImmersedCells(UserCtx *user)
                     if (pass == 0 ? CellTouchesSolid(old_type, i, j, k) : CountBlockedFaceNeighbours(old_type, i, j, k) > 3) {
                         cell_type[k][j][i] = CELL_IMMERSED_BOUNDARY;
                         changed = 1;
+                        marked++;
                     }
                 }
             }
@@ -502,6 +512,8 @@ PetscErrorCode ClassifyImmersedCells(UserCtx *user)
         PetscCall(DMDAVecRestoreArrayRead(user->da, user->lCellType, (void *)&old_type));
         PetscCallMPI(MPI_Allreduce(MPI_IN_PLACE, &changed, 1, MPIU_INT, MPI_MAX, PETSC_COMM_WORLD));
         if (changed) PetscCall(PublishCellTypes(user));
+        LOG_ALLOW(LOCAL, LOG_DEBUG, "Rank %d: pass %" PetscInt_FMT " marked %" PetscInt_FMT " cell(s) %s.\n", user->simCtx->rank,
+                  pass, marked, pass == 0 ? "touching a solid cell" : "in pockets");
     }
     PROFILE_FUNCTION_END;
     PetscFunctionReturn(0);
@@ -628,6 +640,8 @@ PetscErrorCode CheckFluidIsConnected(UserCtx *user)
                 PetscMin(cells[0], cells[1]), PetscMax(cells[0], cells[1]),
                 (int)(at % m[0]), (int)(at / m[0] % m[1]), (int)(at / m[0] / m[1]));
     }
+    LOG_ALLOW(GLOBAL, LOG_DEBUG, "Block %" PetscInt_FMT ": %" PetscInt64_FMT " fluid cells in one connected region.\n",
+              user->_this, cells[0]);
     PROFILE_FUNCTION_END;
     PetscFunctionReturn(0);
 }
@@ -641,7 +655,7 @@ PetscErrorCode RestrictCellTypes(UserCtx *fine, UserCtx *coarse)
     const PetscInt     ia = coarse->isc ? 0 : 1, ja = coarse->jsc ? 0 : 1, ka = coarse->ksc ? 0 : 1;
     const PetscReal ***fine_type = NULL, ***old_type = NULL;
     PetscReal       ***cell_type = NULL;
-    PetscInt           lo[3], hi[3];
+    PetscInt           lo[3], hi[3], blocked_cells = 0, enclosed_cells = 0;
 
     PetscFunctionBeginUser;
     PROFILE_FUNCTION_BEGIN;
@@ -658,7 +672,7 @@ PetscErrorCode RestrictCellTypes(UserCtx *fine, UserCtx *coarse)
                     for (PetscInt jj = jh - ja; jj <= jh; ++jj)
                         for (PetscInt ii = ih - ia; ii <= ih; ++ii)
                             if (CellIsFluid(fine_type[kk][jj][ii])) blocked = PETSC_FALSE;
-                if (blocked) cell_type[k][j][i] = CELL_SOLID;
+                if (blocked) { cell_type[k][j][i] = CELL_SOLID; blocked_cells++; }
             }
         }
     }
@@ -672,11 +686,15 @@ PetscErrorCode RestrictCellTypes(UserCtx *fine, UserCtx *coarse)
     for (PetscInt k = lo[2]; k < hi[2]; ++k)
         for (PetscInt j = lo[1]; j < hi[1]; ++j)
             for (PetscInt i = lo[0]; i < hi[0]; ++i)
-                if (CellIsFluid(old_type[k][j][i]) && CountBlockedFaceNeighbours(old_type, i, j, k) == 6)
+                if (CellIsFluid(old_type[k][j][i]) && CountBlockedFaceNeighbours(old_type, i, j, k) == 6) {
                     cell_type[k][j][i] = CELL_SOLID;
+                    enclosed_cells++;
+                }
     PetscCall(DMDAVecRestoreArray(coarse->da, coarse->CellType, &cell_type));
     PetscCall(DMDAVecRestoreArrayRead(coarse->da, coarse->lCellType, (void *)&old_type));
     PetscCall(PublishCellTypes(coarse));
+    LOG_ALLOW(LOCAL, LOG_DEBUG, "Rank %d: level %" PetscInt_FMT " has %" PetscInt_FMT " blocked cell(s) and %" PetscInt_FMT
+              " shut in by them.\n", coarse->simCtx->rank, coarse->thislevel, blocked_cells, enclosed_cells);
     PROFILE_FUNCTION_END;
     PetscFunctionReturn(0);
 }
@@ -860,6 +878,7 @@ PetscErrorCode BuildImmersedBoundaryCells(UserCtx *user)
     PetscCall(DMDAVecRestoreArrayRead(user->da, user->lSurfaceDistance, (void *)&distance));
     PetscCall(DMDAVecRestoreArrayRead(user->da, user->lCellType, (void *)&cell_type));
     PetscCall(DMDAVecRestoreArrayRead(user->fda, user->lCent, (void *)&cent));
+    LOG_ALLOW(LOCAL, LOG_DEBUG, "Rank %d: wall points and donors recorded for %" PetscInt_FMT " cell(s).\n", simCtx->rank, count);
     PROFILE_FUNCTION_END;
     PetscFunctionReturn(0);
 }
@@ -889,6 +908,7 @@ PetscErrorCode ZeroImmersedBodyFluxes(UserCtx *user, Vec ucont)
     }
     PetscCall(DMDAVecRestoreArray(user->fda, ucont, &flux));
     PetscCall(DMDAVecRestoreArrayRead(user->da, user->lCellType, (void *)&cell_type));
+    LOG_ALLOW(GLOBAL, LOG_DEBUG, "Block %" PetscInt_FMT ": fluxes zeroed on the faces of cells that are not fluid.\n", user->_this);
     PROFILE_FUNCTION_END;
     PetscFunctionReturn(0);
 }

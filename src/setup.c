@@ -3290,6 +3290,8 @@ PetscErrorCode SetupImmersedBodies(SimCtx *simCtx)
         for (PetscInt level = usermg->mglevels - 1; level > 0; level--)
             PetscCall(RestrictCellTypes(&usermg->mgctx[level].user[bi], &usermg->mgctx[level - 1].user[bi]));
         if (get_log_level() >= LOG_DEBUG) PetscCall(LOG_FIELD_MIN_MAX(&finest[bi], FIELD_ID_SURFACE_DISTANCE));
+        if (get_log_level() >= LOG_VERBOSE && is_function_allowed(__func__))
+            PetscCall(LOG_FIELD_ANATOMY(&finest[bi], FIELD_ID_CELL_TYPE, "SetupImmersedBodies"));
         PetscCall(LOG_IMMERSED_BOUNDARY_CELLS(&finest[bi]));
     }
     for (PetscInt n = 0; n < simCtx->immersedBodyCount; ++n) {

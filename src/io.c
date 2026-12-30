@@ -728,6 +728,7 @@ PetscErrorCode ReadImmersedSurface(const char *filename, ImmersedSurface *surfac
                    PETSC_COMM_SELF, PETSC_ERR_FILE_READ, "Surface file %s needs its vertex and triangle counts.", filename);
     }
     PetscCallMPI(MPI_Bcast(counts, 2, MPIU_INT, 0, PETSC_COMM_WORLD));
+    LOG_ALLOW(GLOBAL, LOG_DEBUG, "Reading %" PetscInt_FMT " vertices and %" PetscInt_FMT " triangles from %s.\n", counts[0], counts[1], filename);
     surface->num_vertices = counts[0];
     surface->num_triangles = counts[1];
     PetscCall(PetscMalloc1(counts[0], &surface->vertices));
