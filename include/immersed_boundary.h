@@ -48,6 +48,10 @@ struct ImmersedBody {
     PetscInt64            reduced_donor_cells; /**< Those left with fewer than three donors. */
     PetscReal             flux_area;       /**< Area of the faces between fluid cells and this body's boundary cells. */
     PetscReal             net_flux;        /**< Flux into the body through them before the last BalanceImmersedBodyFlux(). */
+    PetscReal             wetted_area;     /**< Area of its surface inside the domain and outside the other bodies. */
+    Cmpnts                pressure_force;  /**< Force of the fluid's pressure on the body, per unit density; set by ComputeImmersedBodyForces(). */
+    Cmpnts                friction_force;  /**< Force of the viscous stress on it. */
+    Cmpnts                torque;          /**< Torque of both about the origin of the coordinates. */
 };
 
 /** @brief What the velocity of one CELL_IMMERSED_BOUNDARY cell is set from. */
@@ -57,6 +61,7 @@ struct ImmersedBoundaryCell {
     Cmpnts    surface_point;     /**< Nearest point of that body's surface. */
     Cmpnts    normal;            /**< Unit normal at that point, into the fluid. */
     Cmpnts    surface_velocity;  /**< Velocity of the surface there, solver units. */
+    Cmpnts    surface_shear;     /**< Gradient along the surface of the surface velocity's component along `normal`. */
     PetscReal wall_distance;     /**< From the surface point to the cell centre. */
     PetscReal donor_distance;    /**< From the surface to the donor point, along the normal; at least `wall_distance`. */
     PetscInt  num_donors;        /**< 0 to 3; 0 when every neighbour is solid, and the cell takes the wall's velocity. */
@@ -74,6 +79,13 @@ struct ImmersedBoundaryFace {
     PetscInt  into_body; /**< +1 where a positive flux leaves the fluid for the boundary cell, -1 where it leaves
                               the boundary cell for the fluid, 0 where neither side is fluid. */
     PetscReal area;
+};
+
+/** @brief A piece of a body's wetted surface, no larger than the cells beside it. */
+struct ImmersedSurfacePatch {
+    PetscInt cell;        /**< Entry of `immersed_boundary_cells` whose surface point is nearest. */
+    Cmpnts   centre;
+    Cmpnts   area_vector; /**< Its area along its normal, into the fluid. */
 };
 
 /**
@@ -186,6 +198,17 @@ PetscErrorCode BuildImmersedBoundaryCells(UserCtx *user);
 PetscErrorCode BuildImmersedBoundaryFaces(UserCtx *user);
 
 /**
+ * @brief Cut the bodies' wetted surfaces into pieces and give each to the nearest boundary cell of its body.
+ * @details A triangle is halved across its longest edge until it is no longer than the thinnest side
+ *          of that cell. What lies beyond a domain face, or inside another body, is left out, so a
+ *          surface that extends past a periodic seam or a domain face counts only its part in the
+ *          domain. Adds the area to each body's `wetted_area`. Collective.
+ * @param[in,out] user Block on the finest level, after BuildImmersedBoundaryCells().
+ * @return PetscErrorCode 0 on success.
+ */
+PetscErrorCode BuildImmersedSurfacePatches(UserCtx *user);
+
+/**
  * @brief Zero a velocity on every face of a cell that is not fluid, and in every such cell.
  * @details Gives a velocity set without the body, by an initial condition or a checkpoint from
  *          a run without it, no flow through the body.
@@ -231,8 +254,21 @@ PetscErrorCode ReconstructImmersedVelocity(UserCtx *user, PetscBool set_fluxes);
 PetscErrorCode BalanceImmersedBodyFlux(UserCtx *user);
 
 /**
+ * @brief Integrate the fluid's pressure and viscous stress over each body's wetted surface.
+ * @details Every piece of the surface takes the pressure of its boundary cell, and the friction of
+ *          the straight line that sets that cell's velocity: the change of the velocity along the
+ *          surface over the wall distance, plus `surface_shear` where the surface moves. The
+ *          viscosity is the molecular one. Sets each body's `pressure_force`, `friction_force` and
+ *          `torque`, in solver units. Collective.
+ * @param[in] user Block on the finest level, with `Ucat` and `P` current.
+ * @return PetscErrorCode 0 on success.
+ */
+PetscErrorCode ComputeImmersedBodyForces(UserCtx *user);
+
+/**
  * @brief Append one row per body to `<analysis_dir>/immersed_bodies.csv`: the net flux the last
- *        balance removed, in physical units. Does nothing without bodies.
+ *        balance removed and the force and torque of the fluid, in physical units. Does nothing
+ *        without bodies. Collective.
  * @param[in] user Block on the finest level.
  * @return PetscErrorCode 0 on success.
  */
