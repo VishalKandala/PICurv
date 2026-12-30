@@ -13,6 +13,7 @@ For maintainers, this directory is a stability boundary: changes here can impact
   registration ownership, initialization, and Eulerian-coupling metadata.
 - `setup.h`, `runloop.h`, `solvers.h`: top-level runtime orchestration APIs.
 - `grid.h`, `Metric.h`, `Boundaries.h`, `poisson.h`, `rhs.h`: Eulerian solver subsystem APIs.
+- `immersed_boundary.h`: stationary immersed bodies - surfaces, cell types and donors.
 - `ParticleSwarm.h`, `ParticleMotion.h`, `interpolation.h`, `ParticlePhysics.h`: Lagrangian/coupling subsystem APIs.
 - `expression.h`: the expression language (compile, evaluate, keyed draws) and the velocity sources built on it (`sources:`, `prescribed_velocity` inlets, `source` initial conditions).
 - `ParticleInitialConditions.h`: the plan that applies configured particle initial values (`models.physics.particles.fields`).

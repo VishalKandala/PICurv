@@ -32,6 +32,10 @@ Domain controls include:
   BCs and requiring matching surfaces under a constant translation,
 - MPI decomposition from `--ni/--nj/--nk`, `cluster.yml` `execution.decomposition`, or chosen from the grid and multigrid levels.
 
+Closed, stationary bodies can stand in the grid (`immersed_bodies`, experimental): their STL
+surfaces are placed with the same transforms, and the flow goes around or through them along the
+cell faces next to the surface. Particles are refused in such a case. See @ref p07_bodies_sec.
+
 @section p12_physics_sec 2. Physics and Model Selection
 
 Supported high-level operation modes:
@@ -178,7 +182,7 @@ records a checksum and an ownership mode, and `reference` mode registers a path
 without copying it, so an unavailable external target fails loudly instead of
 silently. Entries at @ref p05_cap_input_mode_sec.
 
-`picurv precompute` resolves the grid, initial-condition, and inlet-profile provider
+`picurv precompute` resolves the grid, initial-condition, inlet-profile, and immersed-surface provider
 graph and publishes each result as an immutable content-addressed object in the
 workspace asset store. Identity covers the normalized provider settings, the checksums
 of referenced files, and the PICurv build, so an unchanged input reuses its object and

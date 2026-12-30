@@ -18,7 +18,7 @@ RUN_STAGE_CHOICES = ("all", "solve", "post-process")
 RESTART_STATISTICS_MODES = ("reset", "carry")
 
 #: Canonical workspace homes accepted by `picurv inputs import`.
-WORKSPACE_INPUT_KINDS = ("grid", "initial-condition", "inlet-profile", "reference-field")
+WORKSPACE_INPUT_KINDS = ("grid", "initial-condition", "inlet-profile", "immersed-surface", "reference-field")
 
 #: Materialization modes accepted by `picurv inputs import`.
 WORKSPACE_INPUT_MODES = ("copy", "reflink", "hardlink", "reference")
@@ -307,7 +307,7 @@ def _add_precompute_parser(subparsers):
     p_precompute.add_argument(
         "--only",
         default="all",
-        help="Comma-separated asset kinds (grid, initial-condition, inlet-profiles), or all.",
+        help="Comma-separated asset kinds (grid, initial-condition, inlet-profiles, immersed-surfaces), or all.",
     )
     return p_precompute
 

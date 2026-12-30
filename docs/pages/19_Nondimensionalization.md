@@ -91,6 +91,7 @@ particle `fields`.
 | `case.yml: boundary_conditions.[].[].fluctuations.length_scales` | LENGTH | cli | L |
 | `case.yml: boundary_conditions.[].[].fluctuations.reynolds_stress` | VELOCITY_SQUARED | evaluator | U^2 |
 | `case.yml: boundary_conditions.[].[].fluctuations.time_scale` | TIME | cli | L/U |
+| `case.yml: immersed_bodies` | LENGTH | staging | L |
 | `case.yml: grid.generator` | LENGTH | staging | L |
 | `case.yml: grid.programmatic_settings.xMaxs` | LENGTH | c | L |
 | `case.yml: grid.programmatic_settings.xMins` | LENGTH | c | L |
@@ -182,6 +183,7 @@ resolved from this record by `PicurvFieldReferenceScale()` (`src/io.c`).
 | `KZet` | Eulerian | `AREA` | L^2 |
 | `Nu_t` | Eulerian | `DIFFUSIVITY` | U L |
 | `CellType` | Eulerian | `DIMENSIONLESS` | 1 |
+| `SurfaceDistance` | Eulerian | `LENGTH` | L |
 | `P` | Eulerian | `PRESSURE` | rho U^2 |
 | `ParticleCount` | Eulerian | `DIMENSIONLESS` | 1 |
 | `Phi` | Eulerian | `PRESSURE` | rho U^2 |

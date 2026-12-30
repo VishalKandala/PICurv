@@ -1300,6 +1300,96 @@ sees only the staged `source_file`. With `components: cartesian` it keeps each s
 rather than its normal speed, and `field_files` with `frame_interval` records a plane over time
 (@ref p44_picslice_ssec).
 
+@section p07_bodies_sec 7.1 immersed_bodies
+
+**Status: experimental.** An optional list of closed surfaces standing in the grid, one entry per
+body. A body does not move.
+
+```yaml
+immersed_bodies:
+  - name: cylinder
+    surface:
+      type: file
+      path: inputs/surfaces/cylinder.stl     # or a list of files that close together
+      scale: 0.001                           # file units to metres; default 1
+    transforms:                              # default none
+      - "rotate:axis=y,deg=90,about=origin"
+      - "translate:dx=0.5,dy=0.5,dz=0.8"
+    fluid_side: outside                      # default; inside when the surface holds the flow
+```
+
+| Key | Meaning |
+| --- | --- |
+| `name` | Letters, digits, `_` and `-`; labels the body's files and log lines. Unique. |
+| `surface` | Where the surface comes from; the entries below own its keys. |
+| `transforms` | Placement in metres, applied in order after `scale`: `anchor`, `translate`, `scale`, `rotate` and `mirror`, written and behaving as in @ref p48_cap_xform_sec. `rotate` turns about the body's bounding-box centre unless `about` says otherwise. |
+| `fluid_side` | `outside` for flow around the body, `inside` for flow within it, as in a pipe. |
+
+**Placement.** The surface and the grid share one coordinate system in metres. Nothing is centred
+or fitted. `picurv validate` and staging print the body's extent beside the grid's, and refuse a
+body that misses the grid. A body may reach past the grid, and must do so where it spans a
+periodic axis: it is not wrapped around the seam. `<run.inputs>/surfaces/<name>.stl` holds the
+placed surface in metres, to view beside the grid.
+
+**Several bodies.** A cell is fluid only if every body has it on its fluid side, so a sphere in a
+pipe is `outside` on the sphere and `inside` on the pipe. Each cell next to a body belongs to the
+nearest one.
+
+**What setup does.** Once per run, from the surfaces:
+
+1. `SurfaceDistance` gets the distance from every cell centre to the nearest surface, positive in the fluid.
+2. `CellType` is 2 (solid) where the centre is in or on a body; 1 where the centre is in the fluid
+   and any of the 26 neighbours is solid, or more than three of the six face neighbours are not
+   fluid; and 0 (fluid) elsewhere.
+3. Each coarser multigrid level is blocked where a cell covers no fluid.
+4. Every cell of type 1 records its nearest surface point and up to three neighbouring donor cells
+   around the point where the wall normal through the cell crosses the next plane of cell centres.
+
+**Effect on the flow.** Only fluid cells are solved. No flow crosses a face of any other cell: an
+initial condition, or a checkpoint from a run whose bodies differ, has those fluxes set to zero.
+The donors are recorded but no velocity is interpolated from them, so the wall follows the cell
+faces around the cells of type 1 and lies up to about a cell outside the real surface.
+
+**Diagnostics.** The startup banner lists each body with its solid cells, the cells next to it, those in
+pockets and those with fewer than three donors. A body that holds no cell centre, and lost donors,
+are warnings. `LOG_IMMERSED_BOUNDARY_CELLS` in `logging.enabled_functions` with `verbosity: VERBOSE`
+prints every cell next to a body with its wall point and donors. `CellType` is in every checkpoint.
+
+**Refused.**
+- A surface that is open, branches, or changes winding, with a place in metres.
+- Bodies that leave no fluid, or cut the fluid into regions that do not connect. The pressure solve
+  removes one constant, so it cannot hold two separate regions.
+- Particles in the same case. A particle does not see a body and would cross it.
+
+**Restart.** The case, not the checkpoint, sets the cell types: a body added, moved or removed takes
+effect. A checkpoint whose types differ is accepted with a warning that counts the cells. `--continue` reuses the surface staged in the run.
+
+Mappings: `-immersed_body_count`, and for body `n` `-immersed_body_<n>_name`,
+`-immersed_body_<n>_surface_file` (the staged PICSURF, in solver units) and
+`-immersed_body_<n>_fluid_side`.
+
+@htmlinclude generated/capability_inventory_immersed_surface_type.html
+
+@subsection p07_cap_surface_file_sub file
+
+@anchor p07_cap_surface_file
+
+**Identity.** `immersed_bodies[].surface.type: file`.
+
+**What it does.** Reads one STL file, or several that together close one surface, ASCII or binary. `picurv` joins corners closer than one millionth of the surface's size, checks that every edge belongs to two triangles wound opposite ways, winds the surface outward, places it, and stages it as `<run.inputs>/surfaces/<name>.picsurf`.
+
+**When to choose it.** For any shape a CAD or meshing program can export. It is the only surface type.
+
+**Parameters it owns.** `path`: a workspace path or a list of them; `picurv inputs import immersed-surface <file>` puts a file in `inputs/surfaces/`. `scale`: the length in metres of one file unit, default 1. STL files carry no units, and CAD programs often write millimetres.
+
+**Interactions.** `transforms` and `fluid_side` apply after it and do not depend on it. `picurv precompute` builds the staged surface as the `immersed-surfaces` asset, rebuilt when a file, `scale`, a transform or `length_ref` changes.
+
+**Diagnostics.** `picurv validate` reads the files, so a missing, unreadable or open surface is reported before a run is staged.
+
+**Evidence.** Implemented, with unit coverage: `tests/test_immersed_bodies.py` covers reading, joining, closing, winding, placing and staging, and `make unit-immersed-boundary` (`tests/c/test_immersed_boundary.c`) the solver's distances, cell types and donors against the shapes' formulas.
+
+**Limitations.** Parts that touch along an edge must be separate bodies. A sheet without thickness has no inside and is refused. Self-intersecting surfaces are not detected.
+
 @section p07_passthrough_sec 8. solver_parameters (Advanced)
 
 Optional escape hatch for flags not yet exposed in structured schema:

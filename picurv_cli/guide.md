@@ -18,7 +18,8 @@ This directory contains the importable implementation of the PICurv conductor.
   to every vector it stages for the solver.
 - `picgrid.py`: the PICGRID text grid format - its coordinate precision, the header reader
   `core.py` uses while streaming a grid to the run, and the block reader `ic.gen`,
-  `profile.gen`, `reduce.gen` and `spectra.gen` share.
+  `profile.gen`, `reduce.gen` and `spectra.gen` share. It also holds the placement transforms
+  (`apply_transforms()`) and the token grammar `grid.gen` writes them in.
 
 The last four are plain modules, not package imports: `core.py` and the `generators/*.gen`
 scripts put this directory on `sys.path` and import them by name, which also works when

@@ -39,6 +39,7 @@ is a test-local routine.
   - `make unit-mpi`
   - `make unit-periodic`
   - `make unit-periodic-dev`
+  - `make unit-immersed-boundary` (`unit-mpi` repeats it on `TEST_MPI_NPROCS` ranks)
 - momentum solver suites:
   - `make unit-newton-krylov`
   - `make unit-momentum-candidates`
@@ -136,6 +137,7 @@ is a test-local routine.
   - cell-centered DMDA slice length, dummy layers never sampled, and each face
     reading its adjacent interior cell
 - `test_picgrid.py`
+- `test_immersed_bodies.py`
   - PICGRID writers share round-trip-safe precision
 - `test_grid_generator.py`
   - shared generator stages: axis construction, `origin` placement, and the ordered

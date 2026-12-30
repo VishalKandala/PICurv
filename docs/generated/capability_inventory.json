@@ -714,6 +714,19 @@
     "title": "Grid Placement and Similarity Transforms"
   },
   {
+    "family_page": "07_Case_Reference",
+    "id": "immersed.surface_type",
+    "parity": [],
+    "public_values": {
+      "file": {
+        "maps_to": "file",
+        "status": "experimental"
+      }
+    },
+    "selector": "case.yml -> immersed_bodies[].surface.type",
+    "title": "Immersed Body Surface Types"
+  },
+  {
     "family_page": "45_Particle_Initialization_and_Restart",
     "id": "particle.restart_mode",
     "parity": [],

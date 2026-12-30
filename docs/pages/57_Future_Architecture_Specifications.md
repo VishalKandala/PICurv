@@ -20,7 +20,7 @@ says otherwise.
 | @ref 58_Field_Statistics | implemented | field catalog |
 | @ref 60_Field_Statistics_Planned_Extensions | proposed | field statistics |
 | @ref 59_Function_Identity_and_Observability_Specification | deferred, benchmark-gated | none |
-| Immersed boundaries, moving bodies, moving frames (@ref p57_ibm_sec) | planned; no selector exists | none |
+| Immersed boundaries: wall velocity, moving bodies, moving frames (@ref p57_ibm_sec) | stationary bodies are located and block flow, experimental (@ref p07_bodies_sec); the rest planned | none |
 | Multi-block coupling (@ref p57_multiblock_sec) | planned; `blocks` other than 1 refused | none |
 | RANS closures (@ref p57_rans_sec) | planned; `rans` block and `-rans` refused | none |
 | Pressure boundary conditions (@ref p57_pressure_bc_sec) | planned; no selector exists | boundary system |
@@ -93,23 +93,25 @@ statistics pipeline. See
 
 @section p57_ibm_sec 5. Immersed Boundaries, Moving Bodies, and Moving Frames
 
-**Status: planned, not implemented.** The legacy CURVIB code this solver descends from
-imposed immersed bodies on the curvilinear grid, moved them, and coupled their motion to
-the flow. No option, case key, type or call of that method is in this tree. What an
-implementation can build on is the cell-type field `CellType`: the momentum residual, the
-pressure-Poisson operator, right-hand side, projection and multigrid transfers, the
-boundary handlers, the LES closure and the statistics exclude or go one-sided next to a
-cell it marks. Nothing sets it to anything but fluid, so those branches are not taken in
-any run, and the coarse multigrid levels receive no mask.
+**Status: in part.** Stationary bodies are read, located on the grid and block the flow
+(@ref p07_bodies_sec). The velocity at their walls, other ways to make a surface, particles
+beside a body, and motion are planned.
 
-**What must exist before a selector is added.** Loading a body surface and
-classifying cells against it into `CellType`; the interpolation that sets velocity at the
-immersed-boundary nodes each stage, in every momentum solver that claims support;
-the mask on the coarse multigrid levels; an end-to-end check that the projection conserves
-mass around a real body;
-and, for moving bodies or frames, the motion model and the frame-relative convection
-term. The Newton-Krylov solver holds the flux on every face of a masked cell at zero, so
-it would need its own treatment.
+**Velocity at the wall.** Set the velocity of each `CellType` 1 cell from its wall point and
+donors, and the fluxes on its faces, in every boundary pass of every momentum solver that claims
+support; remove the net flow through each body before the pressure solve; and leave those fluxes
+alone after the projection. With it come the pieces that assume a blocked face carries nothing:
+the reconstruction of `Ucat` in cells that are not fluid, the Newton-Krylov rows, which hold those
+fluxes at zero, the time-derivative terms added to those rows of the momentum residual, and the
+divergence report, which skips cells touching a body. A wall velocity, a drag and torque report, and
+checks against flow between rotating cylinders and past a cylinder complete it.
+
+**Other surfaces.** `surface.type` is a table with one entry per type, each returning triangles in
+metres. Built-in shapes, a surface where an expression is zero, and a generator would be further
+entries; staging and the solver would not change.
+
+**Later.** Particles that reflect at a body, wall models and LES beside one, and, for moving bodies
+or frames, the motion model and the frame-relative convection term.
 
 **Design owner:** the repository owner. Nothing here is scheduled.
 

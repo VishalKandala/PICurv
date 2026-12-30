@@ -111,6 +111,8 @@ extern "C" {
 typedef struct SimCtx SimCtx;
 struct ParticleFieldPlan;
 struct ParticleInlet;
+struct ImmersedBody;
+struct ImmersedBoundaryCell;
 struct AnalyticalField;
 struct PicurvWindow;
 struct PicurvWindowStorage;
@@ -183,9 +185,15 @@ typedef enum {
 /** @brief How the solver treats a grid cell, by where the cell's centre lies relative to a body. */
 typedef enum {
     CELL_FLUID             = 0, /**< The centre is in the fluid; the flow equations are solved. */
-    CELL_IMMERSED_BOUNDARY = 1, /**< The centre is in the fluid, next to a body; the velocity is set from the wall, not solved. */
+    CELL_IMMERSED_BOUNDARY = 1, /**< The centre is in the fluid, next to a body; nothing is solved. */
     CELL_SOLID             = 2  /**< The centre is inside a body; nothing is solved. Part of the cell can still be fluid. */
 } CellType;
+
+/** @brief Which side of an immersed body's closed surface holds the fluid. */
+typedef enum {
+    FLUID_OUTSIDE = 0, /**< The flow goes around the body. */
+    FLUID_INSIDE  = 1  /**< The surface encloses the flow, as a pipe does. */
+} ImmersedBodyFluidSide;
 
 /** @brief Whether a stored cell type is CELL_FLUID. @param[in] value The cell's entry of the type field. @return PETSC_TRUE if so. */
 static PICURV_ALWAYS_INLINE PetscBool CellIsFluid(PetscReal value)
@@ -899,6 +907,9 @@ typedef struct SimCtx {
     PetscInt  wallfunction;         ///< Enable wall functions on WALL faces.
     PetscBool inflowFluctuations;   ///< Some inlet adds synthetic fluctuations; their filter state is checkpointed.
     PetscBool inflowFluctuationsRestored; ///< That state was read from the restart checkpoint.
+    struct ImmersedBody *immersedBodies;  ///< The case's immersed bodies, or NULL.
+    PetscInt  immersedBodyCount;          ///< Entries of `immersedBodies`.
+    PetscInt64 immersedCellTypesChanged;  ///< Cells whose type differs from the restart checkpoint's.
     PetscInt  les_gradient_model;   ///< Add the Clark gradient (tensor-diffusivity) term to the viscous flux.
     LESConfig les_config;           ///< Parameters of the LES closure selected by `les`.
   
@@ -1044,6 +1055,11 @@ typedef struct UserCtx {
 
     // --- Primary Flow Fields (Global & Local Views) ---
     Vec Ucont, lUcont, Ucat, lUcat, P, lP, Phi, lPhi, CellType, lCellType;
+
+    // --- Immersed Bodies (finest level, when the case has any) ---
+    Vec SurfaceDistance, lSurfaceDistance; ///< Signed distance to the nearest body, positive in the fluid; set once at setup.
+    struct ImmersedBoundaryCell *immersed_boundary_cells; ///< The CELL_IMMERSED_BOUNDARY cells this rank owns.
+    PetscInt immersed_boundary_cell_count;
 
     // --- Secondary Flow & Derived Fields ---
     Vec Diffusivity, lDiffusivity;

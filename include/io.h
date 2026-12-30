@@ -4,6 +4,7 @@
 #include "variables.h" // Essential for SimCtx and UserCtx definitions
 #include "logging.h"        // For logging macros.
 #include "Boundaries.h" 
+#include "immersed_boundary.h"
 /**
  * @file io.h
  * @brief Public interface for data input/output routines.
@@ -40,6 +41,17 @@ PetscErrorCode ReadGridGenerationInputs(UserCtx *user);
  * @return PetscErrorCode 0 on success, or a PETSc error code on failure.
  */
 PetscErrorCode ReadGridFile(UserCtx *user);
+
+/**
+ * @brief Read a staged PICSURF surface on rank 0 and give every rank its vertices and triangles.
+ * @details The file holds the token `PICSURF`, a line with the vertex and triangle counts, one
+ *          `x y z` line per vertex in solver units, then one line of three vertex numbers, from
+ *          0, per triangle. Collective.
+ * @param[in]  filename Staged surface file.
+ * @param[out] surface  Surface receiving newly allocated vertices and triangles.
+ * @return PetscErrorCode 0 on success, or a PETSc file error on malformed input.
+ */
+PetscErrorCode ReadImmersedSurface(const char *filename, ImmersedSurface *surface);
 
 /**
  * @brief A parallel-safe helper to verify the existence of a generic file or directory path.

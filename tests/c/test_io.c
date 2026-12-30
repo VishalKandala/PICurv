@@ -267,12 +267,27 @@ static PetscErrorCode TestCheckpointFieldReadsUnderItsEarlierName(void)
     }
     PetscCallMPI(MPI_Barrier(PETSC_COMM_WORLD));
 
+    /* The post-processor shows the saved types. */
+    PetscCall(PetscCalloc1(1, &simCtx->pps));
+    PetscCall(PetscStrncpy(simCtx->pps->source_dir, tmpdir, sizeof(simCtx->pps->source_dir)));
+    simCtx->exec_mode = EXEC_MODE_POSTPROCESSOR;
     PetscCall(VecZeroEntries(user->CellType));
     PetscCall(VecZeroEntries(user->P));
     PetscCall(ReadSimulationFields(user, simCtx->step));
     PetscCall(PicurvAssertVecConstant(user->CellType, (PetscReal)CELL_SOLID, 0.0,
                                       "cell types saved as Nvert should be read into CellType"));
     PetscCall(PicurvAssertVecConstant(user->P, 4.5, 0.0, "the other fields should be read as usual"));
+    PetscCall(PetscFree(simCtx->pps));
+
+    /* A restart keeps the types this run has set - here no body - and counts the 3 x 3 x 3 cells
+       whose saved type differs. */
+    simCtx->exec_mode = EXEC_MODE_SOLVER;
+    simCtx->StartStep = simCtx->step;
+    PetscCall(VecZeroEntries(user->CellType));
+    PetscCall(ReadSimulationFields(user, simCtx->step));
+    PetscCall(PicurvAssertVecConstant(user->CellType, (PetscReal)CELL_FLUID, 0.0,
+                                      "a restart must not take over the checkpoint's bodies"));
+    PetscCall(PicurvAssertBool((PetscBool)(simCtx->immersedCellTypesChanged == 27), "the cells whose saved type differs"));
 
     if (simCtx->rank == 0) {
         PetscCall(PetscSNPrintf(to, sizeof(to), "%s/eulerian/block_0000/Nvert.dat", bundle));

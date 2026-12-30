@@ -1496,7 +1496,86 @@
     },
     {
       "id": "immersed_boundary",
-      "title": "Immersed Boundaries, Moving Bodies, and Moving Frames",
+      "title": "Stationary Immersed Bodies",
+      "status": "experimental",
+      "visibility": "public",
+      "previous_status": "planned",
+      "capability_families": [
+        "immersed.surface_type"
+      ],
+      "obligations": {
+        "purpose": {
+          "page": "07_Case_Reference",
+          "anchor": "p07_bodies_sec"
+        },
+        "intended_scope": {
+          "page": "07_Case_Reference",
+          "anchor": "p07_bodies_sec"
+        },
+        "design_owner": {
+          "value": "PICurv maintainers (repository owner)"
+        },
+        "scope_boundary": {
+          "page": "07_Case_Reference",
+          "anchor": "p07_bodies_sec"
+        },
+        "architecture_boundary": {
+          "page": "21_Methods_Overview"
+        },
+        "dependencies": {
+          "page": "56_Field_Identity_and_Layout_Catalog",
+          "anchor": "p56_inventory_sec"
+        },
+        "developer_entry_points": {
+          "page": "50_Modular_Selector_Extension_Guide"
+        },
+        "configuration": {
+          "page": "07_Case_Reference",
+          "anchor": "p07_bodies_sec"
+        },
+        "selection_guidance": {
+          "page": "07_Case_Reference",
+          "anchor": "p07_cap_surface_file"
+        },
+        "observability": {
+          "page": "07_Case_Reference",
+          "anchor": "p07_bodies_sec"
+        },
+        "limitations": {
+          "page": "07_Case_Reference",
+          "anchor": "p07_bodies_sec"
+        },
+        "safe_use_boundaries": {
+          "page": "07_Case_Reference",
+          "anchor": "p07_bodies_sec"
+        }
+      },
+      "concerns": {
+        "user_selector": {
+          "page": "07_Case_Reference",
+          "anchor": "p07_bodies_sec"
+        },
+        "numerical_method": {
+          "page": "07_Case_Reference",
+          "anchor": "p07_bodies_sec"
+        },
+        "persistent_restart_state": {
+          "page": "07_Case_Reference",
+          "anchor": "p07_bodies_sec"
+        },
+        "file_format": {
+          "page": "07_Case_Reference",
+          "anchor": "p07_bodies_sec"
+        },
+        "mpi_distributed_execution": {
+          "page": "40_Testing_and_Quality_Guide"
+        }
+      },
+      "note": "Experimental since 2026-12-29: surfaces are read, the cell types and donors set, and the bodies block the flow along cell faces. No velocity is interpolated at the wall, so nothing here is evidence of an accurate wall. unit-immersed-boundary checks the types and donors against the shapes' formulas on one and several ranks; every check so far is on the local debug build. Its earlier record, planned since 2026-09-18, also covered moving bodies, now immersed_boundary.motion."
+    },
+    {
+      "id": "immersed_boundary.motion",
+      "title": "Moving Immersed Bodies and Moving Frames",
       "status": "planned",
       "visibility": "public",
       "previous_status": null,
@@ -1520,14 +1599,14 @@
       },
       "concerns": {
         "user_selector": {
-          "not_applicable": "No option or case key selects it: an unknown models.physics key is refused at validation. A selector is added with the implementation."
+          "not_applicable": "No option or case key selects motion: an unknown key in immersed_bodies is refused at validation. A selector is added with the implementation."
         },
         "numerical_method": {
           "page": "57_Future_Architecture_Specifications",
           "anchor": "p57_ibm_sec"
         }
       },
-      "note": "Recorded on 2026-09-18, when its accepted switches were found to run a different problem without saying so, and were refused. On 2026-12-29 the switches, the unused legacy types and members, the unused solver arguments and the commented-out calls were removed (src/guide.md, Removed Immersed-Boundary Leftovers). The Nvert cell mask and the branches that honour it stay for the implementation this record describes."
+      "note": "Split on 2026-12-29 from immersed_boundary when stationary bodies became selectable. Its accepted switches were found on 2026-09-18 to run a different problem without saying so, and were refused; on 2026-12-29 they and the unused legacy types, members, arguments and commented-out calls were removed (src/guide.md, Removed Immersed-Boundary Leftovers)."
     },
     {
       "id": "grid.generator",

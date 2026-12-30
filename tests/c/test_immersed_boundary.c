@@ -1,0 +1,860 @@
+/**
+ * @file test_immersed_boundary.c
+ * @brief C unit tests of the immersed-body setup: surface distance, cell types on every level,
+ *        fluid connectivity and the donors of the cells next to a body.
+ */
+
+#include "test_support.h"
+
+#include "Boundaries.h"
+#include "immersed_boundary.h"
+#include "initialcondition.h"
+#include "io.h"
+#include "setup.h"
+
+#define PERIODIC_SPAN_BCS                          \
+    "-Xi WALL noslip\n+Xi WALL noslip\n"           \
+    "-Eta WALL noslip\n+Eta WALL noslip\n"         \
+    "-Zeta PERIODIC geometric\n+Zeta PERIODIC geometric\n"
+
+/** @brief Make a point from its coordinates. */
+static Cmpnts Point(PetscReal x, PetscReal y, PetscReal z)
+{
+    const Cmpnts p = {x, y, z};
+    return p;
+}
+
+/**
+ * @brief Allocate a surface and copy its vertices and triangles in; no search tree yet.
+ */
+static PetscErrorCode FillSurface(ImmersedSurface *surface, PetscInt nv, const Cmpnts *vertices, PetscInt nt,
+                                  const PetscInt (*triangles)[3])
+{
+    PetscFunctionBeginUser;
+    PetscCall(PetscMemzero(surface, sizeof(*surface)));
+    surface->num_vertices = nv;
+    surface->num_triangles = nt;
+    PetscCall(PetscMalloc1(nv, &surface->vertices));
+    PetscCall(PetscMalloc1(nt, &surface->triangles));
+    PetscCall(PetscMemcpy(surface->vertices, vertices, nv * sizeof(*vertices)));
+    PetscCall(PetscMemcpy(surface->triangles, triangles, nt * sizeof(*triangles)));
+    PetscFunctionReturn(0);
+}
+
+/** @brief The triangles of a box whose vertex n has its high x, y or z where bit 0, 1 or 2 of n is set. */
+static const PetscInt kBoxTriangles[12][3] = {{0, 2, 1}, {1, 2, 3}, {4, 5, 6}, {5, 7, 6}, {0, 1, 4}, {1, 5, 4},
+                                              {2, 6, 3}, {3, 6, 7}, {0, 4, 2}, {2, 4, 6}, {1, 3, 5}, {3, 7, 5}};
+
+/** @brief A closed box surface between two corners. */
+static PetscErrorCode BoxSurface(ImmersedSurface *surface, Cmpnts low, Cmpnts high)
+{
+    Cmpnts vertices[8];
+
+    PetscFunctionBeginUser;
+    for (int n = 0; n < 8; ++n)
+        vertices[n] = Point((n & 1) ? high.x : low.x, (n & 2) ? high.y : low.y, (n & 4) ? high.z : low.z);
+    PetscCall(FillSurface(surface, 8, vertices, 12, kBoxTriangles));
+    PetscFunctionReturn(0);
+}
+
+/** @brief A closed surface of revolution about z: rings of `around` points at the given radii and heights, with a point at each end. */
+static PetscErrorCode RevolvedSurface(ImmersedSurface *surface, Cmpnts centre, PetscInt rings, const PetscReal *radius,
+                                      const PetscReal *height, PetscReal low, PetscReal high, PetscInt around)
+{
+    const PetscInt nv = rings * around + 2, nt = 2 * rings * around;
+    Cmpnts        *vertices;
+    PetscInt     (*triangles)[3], t = 0;
+
+    PetscFunctionBeginUser;
+    PetscCall(PetscMalloc1(nv, &vertices));
+    PetscCall(PetscMalloc1(nt, &triangles));
+    for (PetscInt r = 0; r < rings; ++r)
+        for (PetscInt a = 0; a < around; ++a) {
+            const PetscReal angle = 2.0 * PETSC_PI * a / around;
+            vertices[r * around + a] = Point(centre.x + radius[r] * PetscCosReal(angle), centre.y + radius[r] * PetscSinReal(angle),
+                                             centre.z + height[r]);
+        }
+    vertices[nv - 2] = Point(centre.x, centre.y, centre.z + low);
+    vertices[nv - 1] = Point(centre.x, centre.y, centre.z + high);
+    for (PetscInt a = 0; a < around; ++a) {
+        const PetscInt b = (a + 1) % around, top = (rings - 1) * around;
+        triangles[t][0] = nv - 2; triangles[t][1] = b; triangles[t++][2] = a;
+        triangles[t][0] = nv - 1; triangles[t][1] = top + a; triangles[t++][2] = top + b;
+        for (PetscInt r = 0; r + 1 < rings; ++r) {
+            const PetscInt p = r * around + a, q = r * around + b;
+            triangles[t][0] = p; triangles[t][1] = q; triangles[t++][2] = q + around;
+            triangles[t][0] = p; triangles[t][1] = q + around; triangles[t++][2] = p + around;
+        }
+    }
+    PetscCall(FillSurface(surface, nv, vertices, nt, (const PetscInt(*)[3])triangles));
+    PetscCall(PetscFree(vertices));
+    PetscCall(PetscFree(triangles));
+    PetscFunctionReturn(0);
+}
+
+/** @brief A closed sphere surface, fine enough to lie within 0.2 percent of the radius. */
+static PetscErrorCode SphereSurface(ImmersedSurface *surface, Cmpnts centre, PetscReal radius)
+{
+    enum { RINGS = 63 };
+    PetscReal ring_radius[RINGS], ring_height[RINGS];
+
+    PetscFunctionBeginUser;
+    for (PetscInt r = 0; r < RINGS; ++r) {
+        const PetscReal polar = PETSC_PI * (r + 1) / (RINGS + 1);
+        ring_radius[r] = radius * PetscSinReal(polar);
+        ring_height[r] = -radius * PetscCosReal(polar);
+    }
+    PetscCall(RevolvedSurface(surface, centre, RINGS, ring_radius, ring_height, -radius, radius, 96));
+    PetscFunctionReturn(0);
+}
+
+/** @brief A closed cylinder surface along z. */
+static PetscErrorCode CylinderSurface(ImmersedSurface *surface, Cmpnts centre, PetscReal radius, PetscReal low, PetscReal high)
+{
+    const PetscReal ring_radius[2] = {radius, radius}, ring_height[2] = {low, high};
+
+    PetscFunctionBeginUser;
+    PetscCall(RevolvedSurface(surface, centre, 2, ring_radius, ring_height, low, high, 128));
+    PetscFunctionReturn(0);
+}
+
+/** @brief Write a surface as a PICSURF file on rank 0, then free it. */
+static PetscErrorCode WriteSurface(ImmersedSurface *surface, const char *path)
+{
+    PetscMPIInt rank;
+
+    PetscFunctionBeginUser;
+    PetscCallMPI(MPI_Comm_rank(PETSC_COMM_WORLD, &rank));
+    if (rank == 0) {
+        FILE *fd = fopen(path, "w");
+        PetscCheck(fd, PETSC_COMM_SELF, PETSC_ERR_FILE_OPEN, "Cannot write %s.", path);
+        fprintf(fd, "PICSURF\n%d %d\n", (int)surface->num_vertices, (int)surface->num_triangles);
+        for (PetscInt n = 0; n < surface->num_vertices; ++n)
+            fprintf(fd, "%.17e %.17e %.17e\n", (double)surface->vertices[n].x, (double)surface->vertices[n].y, (double)surface->vertices[n].z);
+        for (PetscInt n = 0; n < surface->num_triangles; ++n)
+            fprintf(fd, "%d %d %d\n", (int)surface->triangles[n][0], (int)surface->triangles[n][1], (int)surface->triangles[n][2]);
+        fclose(fd);
+    }
+    PetscCallMPI(MPI_Barrier(PETSC_COMM_WORLD));
+    PetscCall(ImmersedSurfaceDestroy(surface));
+    PetscFunctionReturn(0);
+}
+
+/** @brief A run context with the given bodies, set up as the simulator does it. */
+typedef struct BodyFixture {
+    SimCtx *simCtx;
+    UserCtx *user;
+    char surfaces[PETSC_MAX_PATH_LEN], tmpdir[PETSC_MAX_PATH_LEN];
+} BodyFixture;
+
+/** @brief Write the surfaces (freeing them) and build a context on them; the bodies are not located on the grid yet. */
+static PetscErrorCode BuildBodyFixture(BodyFixture *fixture, const char *bcs, const char *grid_options, PetscInt count,
+                                       ImmersedSurface *surfaces, const char *const *sides)
+{
+    char   options[8 * PETSC_MAX_PATH_LEN], path[PETSC_MAX_PATH_LEN];
+    size_t used;
+
+    PetscFunctionBeginUser;
+    PetscCall(PetscMemzero(fixture, sizeof(*fixture)));
+    PetscCall(PicurvMakeTempDir(fixture->surfaces, sizeof(fixture->surfaces)));
+    PetscCall(PetscSNPrintf(options, sizeof(options), "%s-immersed_body_count %d\n", grid_options, (int)count));
+    for (PetscInt n = 0; n < count; ++n) {
+        PetscCall(PetscSNPrintf(path, sizeof(path), "%s/body_%d.picsurf", fixture->surfaces, (int)n));
+        PetscCall(WriteSurface(&surfaces[n], path));
+        PetscCall(PetscStrlen(options, &used));
+        PetscCall(PetscSNPrintf(options + used, sizeof(options) - used,
+                                "-immersed_body_%d_name body%d\n-immersed_body_%d_surface_file %s\n-immersed_body_%d_fluid_side %s\n",
+                                (int)n, (int)n, (int)n, path, (int)n, sides[n]));
+    }
+    PetscCall(PicurvBuildTinyRuntimeContextWithOptions(bcs, PETSC_FALSE, options, &fixture->simCtx, &fixture->user,
+                                                       fixture->tmpdir, sizeof(fixture->tmpdir)));
+    PetscFunctionReturn(0);
+}
+
+/** @brief Free a body fixture and its files. */
+static PetscErrorCode DestroyBodyFixture(BodyFixture *fixture)
+{
+    PetscFunctionBeginUser;
+    PetscCall(PicurvDestroyRuntimeContext(&fixture->simCtx));
+    PetscCall(PicurvRemoveTempDir(fixture->tmpdir));
+    PetscCall(PicurvRemoveTempDir(fixture->surfaces));
+    PetscCall(PetscOptionsClear(NULL));
+    PetscFunctionReturn(0);
+}
+
+/** @brief Assert the nearest point and signed distance of one location. */
+static PetscErrorCode AssertNearest(const ImmersedSurface *surface, Cmpnts location, Cmpnts nearest, PetscReal distance,
+                                    const char *context)
+{
+    Cmpnts    point;
+    PetscReal found;
+
+    PetscFunctionBeginUser;
+    PetscCall(ImmersedSurfaceFindNearestPoint(surface, location, &point, &found));
+    PetscCall(PicurvAssertRealNear(distance, found, 1.0e-13, context));
+    PetscCall(PicurvAssertRealNear(nearest.x, point.x, 1.0e-13, context));
+    PetscCall(PicurvAssertRealNear(nearest.y, point.y, 1.0e-13, context));
+    PetscCall(PicurvAssertRealNear(nearest.z, point.z, 1.0e-13, context));
+    PetscFunctionReturn(0);
+}
+
+/**
+ * @brief The nearest point of a box is exact when it lies in a face, on an edge and at a vertex,
+ *        and the distance is negative inside.
+ */
+static PetscErrorCode TestNearestPointOfBox(void)
+{
+    ImmersedSurface box;
+
+    PetscFunctionBeginUser;
+    PetscCall(BoxSurface(&box, Point(0.0, 0.0, 0.0), Point(1.0, 2.0, 3.0)));
+    PetscCall(ImmersedSurfaceBuildSearch(&box));
+    PetscCall(AssertNearest(&box, Point(1.5, 0.7, 1.1), Point(1.0, 0.7, 1.1), 0.5, "nearest point in a face"));
+    PetscCall(AssertNearest(&box, Point(0.4, 0.7, -2.0), Point(0.4, 0.7, 0.0), 2.0, "nearest point in the low face"));
+    PetscCall(AssertNearest(&box, Point(1.3, 2.4, 1.1), Point(1.0, 2.0, 1.1), 0.5, "nearest point on an edge"));
+    PetscCall(AssertNearest(&box, Point(-1.0, -2.0, -2.0), Point(0.0, 0.0, 0.0), 3.0, "nearest point at a vertex"));
+    PetscCall(AssertNearest(&box, Point(0.9, 1.0, 1.4), Point(1.0, 1.0, 1.4), -0.1, "inside the box"));
+    PetscCall(AssertNearest(&box, Point(1.0, 0.5, 0.5), Point(1.0, 0.5, 0.5), 0.0, "on the box"));
+    PetscCall(ImmersedSurfaceDestroy(&box));
+    PetscFunctionReturn(0);
+}
+
+/**
+ * @brief The side is right around a reentrant edge, where the nearest triangle's own normal can
+ *        point the wrong way: the notched prism is the square [0,2]^2 without [1,2]^2, along z.
+ */
+static PetscErrorCode TestSideNearReentrantEdge(void)
+{
+    static const PetscReal corner[6][2] = {{0, 0}, {2, 0}, {2, 1}, {1, 1}, {1, 2}, {0, 2}};
+    static const PetscInt  cap[4][3] = {{0, 1, 2}, {0, 2, 3}, {0, 3, 4}, {0, 4, 5}};
+    Cmpnts                 vertices[12];
+    PetscInt               triangles[20][3], t = 0;
+    ImmersedSurface        prism;
+
+    PetscFunctionBeginUser;
+    for (int n = 0; n < 6; ++n) {
+        vertices[n] = Point(corner[n][0], corner[n][1], 0.0);
+        vertices[n + 6] = Point(corner[n][0], corner[n][1], 1.0);
+    }
+    for (int n = 0; n < 4; ++n, t += 2) {
+        triangles[t][0] = cap[n][0]; triangles[t][1] = cap[n][2]; triangles[t][2] = cap[n][1];
+        for (int c = 0; c < 3; ++c) triangles[t + 1][c] = cap[n][c] + 6;
+    }
+    for (int n = 0; n < 6; ++n) {
+        const PetscInt next = (n + 1) % 6;
+        triangles[t][0] = n; triangles[t][1] = next; triangles[t++][2] = next + 6;
+        triangles[t][0] = n; triangles[t][1] = next + 6; triangles[t++][2] = n + 6;
+    }
+    PetscCall(FillSurface(&prism, 12, vertices, 20, (const PetscInt(*)[3])triangles));
+    PetscCall(ImmersedSurfaceBuildSearch(&prism));
+    for (PetscInt j = 0; j < 40; ++j) {
+        for (PetscInt i = 0; i < 40; ++i) {
+            const PetscReal x = -0.3 + 0.0671 * i, y = -0.3 + 0.0673 * j;
+            const PetscBool inside = (PetscBool)(x > 0.0 && y > 0.0 && ((x < 2.0 && y < 1.0) || (x < 1.0 && y < 2.0)));
+            Cmpnts          point;
+            PetscReal       distance;
+            PetscCall(ImmersedSurfaceFindNearestPoint(&prism, Point(x, y, 0.45), &point, &distance));
+            PetscCall(PicurvAssertBool((PetscBool)((distance < 0.0) == inside), "the side of the notched prism"));
+        }
+    }
+    PetscCall(AssertNearest(&prism, Point(0.9, 0.9, 0.5), Point(1.0, 1.0, 0.5), -PetscSqrtReal(0.02), "inside, nearest the reentrant edge"));
+    PetscCall(AssertNearest(&prism, Point(1.1, 1.3, 0.5), Point(1.0, 1.3, 0.5), 0.1, "in the notch"));
+    PetscCall(ImmersedSurfaceDestroy(&prism));
+    PetscFunctionReturn(0);
+}
+
+/**
+ * @brief The side is right around an acute edge and an acute tip, where a location can lie behind
+ *        one of the triangles that meet there and still be outside. Repeated with every corner of
+ *        the triangles first, so each edge and vertex takes its turn.
+ */
+static PetscErrorCode TestSideNearAcuteEdgeAndTip(void)
+{
+    static const PetscInt wedge_triangles[8][3] = {{0, 2, 1}, {3, 4, 5}, {0, 1, 4}, {0, 4, 3}, {1, 2, 5}, {1, 5, 4}, {2, 0, 3}, {2, 3, 5}};
+    static const PetscInt spike_triangles[6][3] = {{0, 2, 1}, {0, 3, 2}, {0, 1, 4}, {1, 2, 4}, {2, 3, 4}, {3, 0, 4}};
+    const Cmpnts          wedge_vertices[6] = {{0, 0, 0}, {1, -0.05, 0}, {1, 0.05, 0}, {0, 0, 1}, {1, -0.05, 1}, {1, 0.05, 1}};
+    const Cmpnts          spike_vertices[5] = {{-0.05, -0.05, 0}, {0.05, -0.05, 0}, {0.05, 0.05, 0}, {-0.05, 0.05, 0}, {0, 0, 1}};
+    ImmersedSurface       wedge, spike;
+
+    PetscFunctionBeginUser;
+    for (PetscInt first = 0; first < 3; ++first) {
+        PetscInt wedge_turned[8][3], spike_turned[6][3];
+        for (PetscInt c = 0; c < 3; ++c) {
+            for (PetscInt t = 0; t < 8; ++t) wedge_turned[t][c] = wedge_triangles[t][(first + c) % 3];
+            for (PetscInt t = 0; t < 6; ++t) spike_turned[t][c] = spike_triangles[t][(first + c) % 3];
+        }
+        PetscCall(FillSurface(&wedge, 6, wedge_vertices, 8, (const PetscInt(*)[3])wedge_turned));
+        PetscCall(FillSurface(&spike, 5, spike_vertices, 6, (const PetscInt(*)[3])spike_turned));
+        PetscCall(ImmersedSurfaceBuildSearch(&wedge));
+        PetscCall(ImmersedSurfaceBuildSearch(&spike));
+        for (int side = -1; side <= 1; side += 2) {
+            const PetscReal edge = PetscSqrtReal(0.02 * 0.02 + 0.2 * 0.2);
+            PetscCall(AssertNearest(&wedge, Point(-0.02, 0.2 * side, 0.4), Point(0, 0, 0.4), edge, "outside, beside the wedge's edge"));
+            PetscCall(AssertNearest(&spike, Point(0.2 * side, 0.0, 1.02), Point(0, 0, 1), edge, "outside, beside the spike's tip along x"));
+            PetscCall(AssertNearest(&spike, Point(0.0, 0.2 * side, 1.02), Point(0, 0, 1), edge, "outside, beside the spike's tip along y"));
+        }
+        PetscCall(ImmersedSurfaceDestroy(&wedge));
+        PetscCall(ImmersedSurfaceDestroy(&spike));
+    }
+    PetscFunctionReturn(0);
+}
+
+/**
+ * @brief A surface with a missing triangle, or one wound the wrong way, has no side and is refused.
+ */
+static PetscErrorCode TestOpenOrMiswoundSurfaceIsRefused(void)
+{
+    ImmersedSurface open_box, flipped;
+    PetscErrorCode  open_error, flipped_error;
+    PetscInt        swap;
+
+    PetscFunctionBeginUser;
+    PetscCall(BoxSurface(&open_box, Point(0, 0, 0), Point(1, 1, 1)));
+    open_box.num_triangles = 11;
+    PetscCall(BoxSurface(&flipped, Point(0, 0, 0), Point(1, 1, 1)));
+    swap = flipped.triangles[4][0]; flipped.triangles[4][0] = flipped.triangles[4][1]; flipped.triangles[4][1] = swap;
+    PetscCall(PetscPushErrorHandler(PetscReturnErrorHandler, NULL));
+    open_error = ImmersedSurfaceBuildSearch(&open_box);
+    flipped_error = ImmersedSurfaceBuildSearch(&flipped);
+    PetscCall(PetscPopErrorHandler());
+    PetscCall(PicurvAssertIntEqual(PETSC_ERR_ARG_WRONG, (PetscInt)open_error, "an open surface must be refused"));
+    PetscCall(PicurvAssertIntEqual(PETSC_ERR_ARG_WRONG, (PetscInt)flipped_error, "a triangle wound the wrong way must be refused"));
+    PetscCall(ImmersedSurfaceDestroy(&open_box));
+    PetscCall(ImmersedSurfaceDestroy(&flipped));
+    PetscFunctionReturn(0);
+}
+
+/** @brief Whether a cell centre is in the fluid, from the shape's formula. */
+typedef PetscBool (*InFluidFn)(Cmpnts centre);
+
+/** @brief The centre of a cell of the uniform unit-cube grid, for any index. */
+static Cmpnts UniformCentre(const UserCtx *user, PetscInt i, PetscInt j, PetscInt k)
+{
+    return Point((i - 0.5) / (user->IM - 1), (j - 0.5) / (user->JM - 1), (k - 0.5) / (user->KM - 1));
+}
+
+/** @brief The type a cell of the unit-cube grid should have before pockets are filled, from the shape's formula. */
+static CellType ExpectedType(const UserCtx *user, InFluidFn in_fluid, PetscInt i, PetscInt j, PetscInt k)
+{
+    const PetscInt last[3] = {user->IM - 1, user->JM - 1, user->KM - 1};
+    if (!in_fluid(UniformCentre(user, i, j, k))) return CELL_SOLID;
+    for (PetscInt kk = k - 1; kk <= k + 1; ++kk)
+        for (PetscInt jj = j - 1; jj <= j + 1; ++jj)
+            for (PetscInt ii = i - 1; ii <= i + 1; ++ii) {
+                /* Beyond a domain face there is no cell, except along the periodic k axis. */
+                if (ii < 1 || ii > last[0] || jj < 1 || jj > last[1]) continue;
+                if (!user->simCtx->k_periodic && (kk < 1 || kk > last[2])) continue;
+                if (!in_fluid(UniformCentre(user, ii, jj, kk))) return CELL_IMMERSED_BOUNDARY;
+            }
+    return CELL_FLUID;
+}
+
+/**
+ * @brief Compare every owned cell's type with the shape's formula, returning the global counts by
+ *        type. A fluid cell may be typed next to the body only as a pocket: more than three of its
+ *        face neighbours are not fluid.
+ */
+static PetscErrorCode AssertTypes(UserCtx *user, InFluidFn in_fluid, PetscInt counts[3], PetscInt *pockets)
+{
+    const PetscReal ***cell_type;
+    PetscInt           lo[3], hi[3], wrong = 0;
+
+    PetscFunctionBeginUser;
+    counts[0] = counts[1] = counts[2] = *pockets = 0;
+    GetOwnedInteriorCellBounds(&user->info, lo, hi);
+    PetscCall(DMDAVecGetArrayRead(user->da, user->lCellType, (void *)&cell_type));
+    for (PetscInt k = lo[2]; k < hi[2]; ++k) {
+        for (PetscInt j = lo[1]; j < hi[1]; ++j) {
+            for (PetscInt i = lo[0]; i < hi[0]; ++i) {
+                const CellType expected = ExpectedType(user, in_fluid, i, j, k), found = (CellType)cell_type[k][j][i];
+                const PetscInt blocked = (cell_type[k][j][i - 1] > 0) + (cell_type[k][j][i + 1] > 0) + (cell_type[k][j - 1][i] > 0) +
+                                         (cell_type[k][j + 1][i] > 0) + (cell_type[k - 1][j][i] > 0) + (cell_type[k + 1][j][i] > 0);
+                counts[found]++;
+                if (expected == CELL_FLUID && blocked > 3) { wrong += (found != CELL_IMMERSED_BOUNDARY); (*pockets)++; }
+                else wrong += (found != expected);
+            }
+        }
+    }
+    PetscCall(DMDAVecRestoreArrayRead(user->da, user->lCellType, (void *)&cell_type));
+    PetscCallMPI(MPI_Allreduce(MPI_IN_PLACE, &wrong, 1, MPIU_INT, MPI_SUM, PETSC_COMM_WORLD));
+    PetscCallMPI(MPI_Allreduce(MPI_IN_PLACE, counts, 3, MPIU_INT, MPI_SUM, PETSC_COMM_WORLD));
+    PetscCallMPI(MPI_Allreduce(MPI_IN_PLACE, pockets, 1, MPIU_INT, MPI_SUM, PETSC_COMM_WORLD));
+    PetscCall(PicurvAssertIntEqual(0, wrong, "cells whose type is not the shape's"));
+    PetscFunctionReturn(0);
+}
+
+/**
+ * @brief Check every boundary cell's record: unit normal, surface point one wall distance back
+ *        along it, donors that are not solid with weights summing to 1, and, with three donors,
+ *        a donor point on the normal, so that a linear field is interpolated exactly.
+ */
+static PetscErrorCode AssertDonors(UserCtx *user, PetscReal surface_tolerance, InFluidFn in_fluid)
+{
+    const Cmpnts    ***cent;
+    const PetscReal ***cell_type;
+    PetscInt           full = 0;
+
+    PetscFunctionBeginUser;
+    PetscCall(DMDAVecGetArrayRead(user->fda, user->lCent, (void *)&cent));
+    PetscCall(DMDAVecGetArrayRead(user->da, user->lCellType, (void *)&cell_type));
+    for (PetscInt n = 0; n < user->immersed_boundary_cell_count; ++n) {
+        const struct ImmersedBoundaryCell *cell = &user->immersed_boundary_cells[n];
+        const Cmpnts                       centre = cent[cell->k][cell->j][cell->i], s = cell->surface_point, m = cell->normal;
+        Cmpnts                             mean = {0.0, 0.0, 0.0};
+        PetscReal                          total = 0.0;
+
+        PetscCall(PicurvAssertRealNear(1.0, m.x * m.x + m.y * m.y + m.z * m.z, 1.0e-12, "the normal's length"));
+        PetscCall(PicurvAssertRealNear(centre.x, s.x + cell->wall_distance * m.x, 1.0e-12, "the cell lies on its normal (x)"));
+        PetscCall(PicurvAssertRealNear(centre.y, s.y + cell->wall_distance * m.y, 1.0e-12, "the cell lies on its normal (y)"));
+        PetscCall(PicurvAssertRealNear(centre.z, s.z + cell->wall_distance * m.z, 1.0e-12, "the cell lies on its normal (z)"));
+        PetscCall(PicurvAssertBool((PetscBool)(in_fluid(Point(s.x + surface_tolerance * m.x, s.y + surface_tolerance * m.y, s.z + surface_tolerance * m.z)) &&
+                                               !in_fluid(Point(s.x - surface_tolerance * m.x, s.y - surface_tolerance * m.y, s.z - surface_tolerance * m.z))),
+                                   "the surface point separates fluid from solid along the normal"));
+        PetscCall(PicurvAssertBool((PetscBool)(cell->num_donors >= 1 && cell->donor_distance >= cell->wall_distance), "a donor no nearer the wall"));
+        for (PetscInt d = 0; d < cell->num_donors; ++d) {
+            const PetscInt *c = cell->donor_cells[d];
+            PetscCall(PicurvAssertBool((PetscBool)(!CellIsSolid(cell_type[c[2]][c[1]][c[0]]) || cell->donor_weights[d] < 1.0e-5), "a donor must not be solid"));
+            PetscCall(PicurvAssertBool((PetscBool)(PetscAbsInt(c[0] - cell->i) <= 1 && PetscAbsInt(c[1] - cell->j) <= 1 && PetscAbsInt(c[2] - cell->k) <= 1),
+                                       "a donor must be a neighbour"));
+            total += cell->donor_weights[d];
+            mean.x += cell->donor_weights[d] * cent[c[2]][c[1]][c[0]].x;
+            mean.y += cell->donor_weights[d] * cent[c[2]][c[1]][c[0]].y;
+            mean.z += cell->donor_weights[d] * cent[c[2]][c[1]][c[0]].z;
+        }
+        PetscCall(PicurvAssertRealNear(1.0, total, 1.0e-12, "the donor weights' sum"));
+        if (cell->num_donors < 3) continue;
+        full++;
+        PetscCall(PicurvAssertRealNear(s.x + cell->donor_distance * m.x, mean.x, 1.0e-7, "the donor point (x)"));
+        PetscCall(PicurvAssertRealNear(s.y + cell->donor_distance * m.y, mean.y, 1.0e-7, "the donor point (y)"));
+        PetscCall(PicurvAssertRealNear(s.z + cell->donor_distance * m.z, mean.z, 1.0e-7, "the donor point (z)"));
+    }
+    PetscCall(DMDAVecRestoreArrayRead(user->da, user->lCellType, (void *)&cell_type));
+    PetscCall(DMDAVecRestoreArrayRead(user->fda, user->lCent, (void *)&cent));
+    PetscCallMPI(MPI_Allreduce(MPI_IN_PLACE, &full, 1, MPIU_INT, MPI_SUM, PETSC_COMM_WORLD));
+    PetscCall(PicurvAssertBool((PetscBool)(full > 0), "some cells must have three donors"));
+    PetscFunctionReturn(0);
+}
+
+/** @brief Outside the sphere of radius 0.29 at (0.49, 0.52, 0.47). */
+static PetscBool OutsideSphere(Cmpnts p)
+{
+    const PetscReal x = p.x - 0.49, y = p.y - 0.52, z = p.z - 0.47;
+    return (PetscBool)(x * x + y * y + z * z > 0.29 * 0.29);
+}
+
+/**
+ * @brief Around a sphere, on two multigrid levels: the distance, every cell's type, the counts,
+ *        the donors, and a coarse cell blocked exactly where it covers no fluid.
+ */
+static PetscErrorCode TestSphereInBox(void)
+{
+    const char *const  sides[] = {"outside"};
+    ImmersedSurface    sphere;
+    BodyFixture        f;
+    PetscInt           counts[3], pockets, lo[3], hi[3], wrong = 0, solid = 0;
+    const PetscReal ***distance, ***fine, ***coarse_type;
+    UserCtx           *coarse;
+
+    PetscFunctionBeginUser;
+    PetscCall(SphereSurface(&sphere, Point(0.49, 0.52, 0.47), 0.29));
+    PetscCall(BuildBodyFixture(&f, NULL, "-im 25\n-jm 21\n-km 17\n-mg_level 2\n", 1, &sphere, sides));
+    PetscCall(SetupImmersedBodies(f.simCtx));
+    PetscCall(AssertTypes(f.user, OutsideSphere, counts, &pockets));
+    PetscCall(PicurvAssertBool((PetscBool)(f.simCtx->immersedBodies[0].solid_cells == counts[CELL_SOLID]), "the body's solid cells"));
+    PetscCall(PicurvAssertBool((PetscBool)(f.simCtx->immersedBodies[0].boundary_cells == counts[CELL_IMMERSED_BOUNDARY]), "the body's boundary cells"));
+    PetscCall(PicurvAssertBool((PetscBool)(f.simCtx->immersedBodies[0].pocket_cells == pockets), "the body's pocket cells"));
+    PetscCall(PicurvAssertBool((PetscBool)(f.simCtx->immersedBodies[0].reduced_donor_cells == 0), "a convex body leaves every cell three donors"));
+    PetscCall(AssertDonors(f.user, 1.0e-3, OutsideSphere));
+
+    GetOwnedInteriorCellBounds(&f.user->info, lo, hi);
+    PetscCall(DMDAVecGetArrayRead(f.user->da, f.user->SurfaceDistance, (void *)&distance));
+    for (PetscInt k = lo[2]; k < hi[2]; ++k)
+        for (PetscInt j = lo[1]; j < hi[1]; ++j)
+            for (PetscInt i = lo[0]; i < hi[0]; ++i) {
+                const Cmpnts    p = UniformCentre(f.user, i, j, k);
+                const PetscReal r = PetscSqrtReal(PetscSqr(p.x - 0.49) + PetscSqr(p.y - 0.52) + PetscSqr(p.z - 0.47));
+                PetscCall(PicurvAssertRealNear(r - 0.29, distance[k][j][i], 6.0e-4, "the distance to the sphere"));
+            }
+    PetscCall(DMDAVecRestoreArrayRead(f.user->da, f.user->SurfaceDistance, (void *)&distance));
+
+    coarse = &f.simCtx->usermg.mgctx[0].user[0];
+    GetOwnedInteriorCellBounds(&coarse->info, lo, hi);
+    PetscCall(DMDAVecGetArrayRead(f.user->da, f.user->lCellType, (void *)&fine));
+    PetscCall(DMDAVecGetArrayRead(coarse->da, coarse->lCellType, (void *)&coarse_type));
+    for (PetscInt k = lo[2]; k < hi[2]; ++k)
+        for (PetscInt j = lo[1]; j < hi[1]; ++j)
+            for (PetscInt i = lo[0]; i < hi[0]; ++i) {
+                PetscInt fluid = 0;
+                for (int c = 0; c < 8; ++c) fluid += fine[2 * k - (c >> 2)][2 * j - ((c >> 1) & 1)][2 * i - (c & 1)] == CELL_FLUID;
+                wrong += (coarse_type[k][j][i] == CELL_FLUID) != (fluid > 0);
+                solid += coarse_type[k][j][i] != CELL_FLUID;
+            }
+    PetscCall(DMDAVecRestoreArrayRead(coarse->da, coarse->lCellType, (void *)&coarse_type));
+    PetscCall(DMDAVecRestoreArrayRead(f.user->da, f.user->lCellType, (void *)&fine));
+    PetscCallMPI(MPI_Allreduce(MPI_IN_PLACE, &wrong, 1, MPIU_INT, MPI_SUM, PETSC_COMM_WORLD));
+    PetscCallMPI(MPI_Allreduce(MPI_IN_PLACE, &solid, 1, MPIU_INT, MPI_SUM, PETSC_COMM_WORLD));
+    PetscCall(PicurvAssertIntEqual(0, wrong, "coarse cells whose type disagrees with the cells they cover"));
+    PetscCall(PicurvAssertBool((PetscBool)(solid > 0), "the coarse level must see the body"));
+    PetscCall(DestroyBodyFixture(&f));
+    PetscFunctionReturn(0);
+}
+
+/** @brief Inside the pipe of radius 0.41 about (0.5, 0.5) and outside the rod of radius 0.11 at (0.46, 0.53). */
+static PetscBool InPipeAroundRod(Cmpnts p)
+{
+    return (PetscBool)(PetscSqr(p.x - 0.5) + PetscSqr(p.y - 0.5) < 0.41 * 0.41 &&
+                       PetscSqr(p.x - 0.46) + PetscSqr(p.y - 0.53) > 0.11 * 0.11);
+}
+
+/**
+ * @brief Two bodies along a periodic axis, one holding the fluid inside and one outside it: a cell
+ *        is fluid only where both allow it, each boundary cell belongs to the nearer wall, and the
+ *        types and donors do not change along the axis, its two ends included.
+ */
+static PetscErrorCode TestPipeAroundRodAcrossPeriodicSpan(void)
+{
+    const char *const  sides[] = {"inside", "outside"};
+    ImmersedSurface    surfaces[2];
+    BodyFixture        f;
+    PetscInt           counts[3], pockets, lo[3], hi[3], uneven = 0;
+    const PetscReal ***cell_type;
+
+    PetscFunctionBeginUser;
+    PetscCall(CylinderSurface(&surfaces[0], Point(0.5, 0.5, 0.5), 0.41, -0.9, 0.9));
+    PetscCall(CylinderSurface(&surfaces[1], Point(0.46, 0.53, 0.5), 0.11, -0.9, 0.9));
+    PetscCall(BuildBodyFixture(&f, PERIODIC_SPAN_BCS, "-im 29\n-jm 29\n-km 13\n", 2, surfaces, sides));
+    PetscCall(SetupImmersedBodies(f.simCtx));
+    PetscCall(AssertTypes(f.user, InPipeAroundRod, counts, &pockets));
+    PetscCall(AssertDonors(f.user, 2.0e-3, InPipeAroundRod));
+    PetscCall(PicurvAssertBool((PetscBool)(f.simCtx->immersedBodies[0].boundary_cells > 0 && f.simCtx->immersedBodies[1].boundary_cells > 0 &&
+                                           f.simCtx->immersedBodies[0].boundary_cells + f.simCtx->immersedBodies[1].boundary_cells ==
+                                               counts[CELL_IMMERSED_BOUNDARY]), "each boundary cell belongs to one of the bodies"));
+    for (PetscInt n = 0; n < f.user->immersed_boundary_cell_count; ++n) {
+        const struct ImmersedBoundaryCell *cell = &f.user->immersed_boundary_cells[n];
+        const Cmpnts    p = UniformCentre(f.user, cell->i, cell->j, cell->k);
+        const PetscReal to_pipe = 0.41 - PetscSqrtReal(PetscSqr(p.x - 0.5) + PetscSqr(p.y - 0.5));
+        const PetscReal to_rod = PetscSqrtReal(PetscSqr(p.x - 0.46) + PetscSqr(p.y - 0.53)) - 0.11;
+        if (PetscAbsReal(to_pipe - to_rod) > 1.0e-3)
+            PetscCall(PicurvAssertIntEqual(to_pipe < to_rod ? 0 : 1, cell->body, "the nearer body owns the cell"));
+        PetscCall(PicurvAssertRealNear(0.0, cell->normal.z, 1.0e-6, "no normal leans along the span"));
+        PetscCall(PicurvAssertIntEqual(3, cell->num_donors, "the periodic ends must not cost a donor"));
+    }
+    GetOwnedInteriorCellBounds(&f.user->info, lo, hi);
+    PetscCall(DMDAVecGetArrayRead(f.user->da, f.user->lCellType, (void *)&cell_type));
+    for (PetscInt k = lo[2]; k < hi[2]; ++k)
+        for (PetscInt j = lo[1]; j < hi[1]; ++j)
+            for (PetscInt i = lo[0]; i < hi[0]; ++i)
+                uneven += (cell_type[k][j][i] != cell_type[k - 1][j][i]) + (cell_type[k][j][i] != cell_type[k + 1][j][i]);
+    PetscCall(DMDAVecRestoreArrayRead(f.user->da, f.user->lCellType, (void *)&cell_type));
+    PetscCallMPI(MPI_Allreduce(MPI_IN_PLACE, &uneven, 1, MPIU_INT, MPI_SUM, PETSC_COMM_WORLD));
+    PetscCall(PicurvAssertIntEqual(0, uneven, "types that change along the span or its periodic planes"));
+    PetscCall(DestroyBodyFixture(&f));
+    PetscFunctionReturn(0);
+}
+
+/** @brief Outside the box [-1, 0.42] x [-1, 0.37] x [-1, 2] that covers a corner of the domain. */
+static PetscBool OutsideCornerBox(Cmpnts p)
+{
+    return (PetscBool)(p.x > 0.42 || p.y > 0.37);
+}
+
+/**
+ * @brief A block set into a corner of the domain, whose boundary cells reach the domain faces: each
+ *        still gets a donor in the interior, and the donors beside its own convex edge stay valid.
+ */
+static PetscErrorCode TestBlockAgainstDomainFaces(void)
+{
+    const char *const sides[] = {"outside"};
+    ImmersedSurface   box;
+    BodyFixture       f;
+    PetscInt          counts[3], pockets;
+
+    PetscFunctionBeginUser;
+    PetscCall(BoxSurface(&box, Point(-1.0, -1.0, -1.0), Point(0.42, 0.37, 2.0)));
+    PetscCall(BuildBodyFixture(&f, NULL, "-im 13\n-jm 13\n-km 13\n", 1, &box, sides));
+    PetscCall(SetupImmersedBodies(f.simCtx));
+    PetscCall(AssertTypes(f.user, OutsideCornerBox, counts, &pockets));
+    PetscCall(AssertDonors(f.user, 1.0e-6, OutsideCornerBox));
+    for (PetscInt n = 0; n < f.user->immersed_boundary_cell_count; ++n) {
+        const struct ImmersedBoundaryCell *cell = &f.user->immersed_boundary_cells[n];
+        for (PetscInt d = 0; d < cell->num_donors; ++d)
+            for (int a = 0; a < 3; ++a)
+                PetscCall(PicurvAssertBool((PetscBool)(cell->donor_cells[d][a] >= 1 && cell->donor_cells[d][a] <= 12), "a donor inside the domain"));
+    }
+    PetscCall(DestroyBodyFixture(&f));
+    PetscFunctionReturn(0);
+}
+
+/** @brief Outside the sphere of radius 0.44 at (0.5, 0.5, 0.5), which nearly reaches the domain's ends. */
+static PetscBool OutsideLargeSphere(Cmpnts p)
+{
+    return (PetscBool)(PetscSqr(p.x - 0.5) + PetscSqr(p.y - 0.5) + PetscSqr(p.z - 0.5) > 0.44 * 0.44);
+}
+
+/**
+ * @brief A body beside a periodic seam: the cells between it and the seam keep three donors, some of
+ *        them across it.
+ */
+static PetscErrorCode TestDonorsAcrossPeriodicSeam(void)
+{
+    const char *const sides[] = {"outside"};
+    ImmersedSurface   sphere;
+    BodyFixture       f;
+    PetscInt          across = 0;
+
+    PetscFunctionBeginUser;
+    PetscCall(SphereSurface(&sphere, Point(0.5, 0.5, 0.5), 0.44));
+    PetscCall(BuildBodyFixture(&f, PERIODIC_SPAN_BCS, "-im 25\n-jm 25\n-km 13\n", 1, &sphere, sides));
+    PetscCall(SetupImmersedBodies(f.simCtx));
+    PetscCall(AssertDonors(f.user, 2.0e-3, OutsideLargeSphere));
+    for (PetscInt n = 0; n < f.user->immersed_boundary_cell_count; ++n) {
+        const struct ImmersedBoundaryCell *cell = &f.user->immersed_boundary_cells[n];
+        if (cell->i < 11 || cell->i > 14 || cell->j < 11 || cell->j > 14) continue;
+        PetscCall(PicurvAssertIntEqual(3, cell->num_donors, "a cell between the sphere and the seam"));
+        across += (cell->donor_cells[0][2] == 0 || cell->donor_cells[0][2] == 13);
+    }
+    PetscCallMPI(MPI_Allreduce(MPI_IN_PLACE, &across, 1, MPIU_INT, MPI_SUM, PETSC_COMM_WORLD));
+    PetscCall(PicurvAssertIntEqual(32, across, "cells whose donors lie across the seam"));
+    PetscCall(DestroyBodyFixture(&f));
+    PetscFunctionReturn(0);
+}
+
+/** @brief Above z = 0.5, or in the square hole [4/12, 7/12]^2 below it. */
+static PetscBool AboveBlockWithHole(Cmpnts p)
+{
+    return (PetscBool)(p.z > 0.5 || (p.x > 4.0 / 12.0 && p.x < 7.0 / 12.0 && p.y > 4.0 / 12.0 && p.y < 7.0 / 12.0));
+}
+
+/**
+ * @brief A hole three cells wide in a block built from four overlapping bodies. The row of cells down
+ *        its middle touches no solid cell but is shut in on four sides, so it becomes boundary cells;
+ *        inside the hole, a donor is found that is not solid.
+ */
+static PetscErrorCode TestPocketInBlock(void)
+{
+    const char *const sides[] = {"outside", "outside", "outside", "outside"};
+    ImmersedSurface   box[4];
+    BodyFixture       f;
+    PetscInt          counts[3], pockets;
+    PetscInt64        found = 0, reduced = 0;
+
+    PetscFunctionBeginUser;
+    PetscCall(BoxSurface(&box[0], Point(-1, -1, -1), Point(4.0 / 12.0, 2, 0.5)));
+    PetscCall(BoxSurface(&box[1], Point(7.0 / 12.0, -1, -1), Point(2, 2, 0.5)));
+    PetscCall(BoxSurface(&box[2], Point(-1, -1, -1), Point(2, 4.0 / 12.0, 0.5)));
+    PetscCall(BoxSurface(&box[3], Point(-1, 7.0 / 12.0, -1), Point(2, 2, 0.5)));
+    PetscCall(BuildBodyFixture(&f, NULL, "-im 13\n-jm 13\n-km 13\n", 4, box, sides));
+    PetscCall(SetupImmersedBodies(f.simCtx));
+    PetscCall(AssertTypes(f.user, AboveBlockWithHole, counts, &pockets));
+    PetscCall(PicurvAssertIntEqual(7, pockets, "the cells down the middle of the hole, and the one at its mouth"));
+    for (int n = 0; n < 4; ++n) {
+        found += f.simCtx->immersedBodies[n].pocket_cells;
+        reduced += f.simCtx->immersedBodies[n].reduced_donor_cells;
+    }
+    PetscCall(PicurvAssertIntEqual(7, (PetscInt)found, "the bodies' pocket cells"));
+    PetscCall(PicurvAssertIntEqual(0, (PetscInt)reduced, "no cell in or around the hole may lose a donor"));
+    PetscCall(DestroyBodyFixture(&f));
+    PetscFunctionReturn(0);
+}
+
+/** @brief Outside the spheres of radius 0.22 at (0.27, 0.5, 0.5) and (0.73, 0.59, 0.55), about one cell apart. */
+static PetscBool OutsideNearSpheres(Cmpnts p)
+{
+    return (PetscBool)(PetscSqr(p.x - 0.27) + PetscSqr(p.y - 0.5) + PetscSqr(p.z - 0.5) > 0.22 * 0.22 &&
+                       PetscSqr(p.x - 0.73) + PetscSqr(p.y - 0.59) + PetscSqr(p.z - 0.55) > 0.22 * 0.22);
+}
+
+/**
+ * @brief Where two bodies are close, the normal of one ends in the other: a cell may lose donors,
+ *        but only if no way of cutting the crossed quadrilateral avoids the solid cells, and the
+ *        donors kept are not solid.
+ */
+static PetscErrorCode TestNarrowGapBetweenBodies(void)
+{
+    const char *const  sides[] = {"outside", "outside"};
+    ImmersedSurface    spheres[2];
+    BodyFixture        f;
+    const Cmpnts    ***cent;
+    const PetscReal ***cell_type;
+    PetscInt           reduced = 0;
+
+    PetscFunctionBeginUser;
+    PetscCall(SphereSurface(&spheres[0], Point(0.27, 0.5, 0.5), 0.22));
+    PetscCall(SphereSurface(&spheres[1], Point(0.73, 0.59, 0.55), 0.22));
+    PetscCall(BuildBodyFixture(&f, NULL, "-im 25\n-jm 25\n-km 25\n", 2, spheres, sides));
+    PetscCall(SetupImmersedBodies(f.simCtx));
+    PetscCall(AssertDonors(f.user, 2.0e-3, OutsideNearSpheres));
+    PetscCall(DMDAVecGetArrayRead(f.user->fda, f.user->lCent, (void *)&cent));
+    PetscCall(DMDAVecGetArrayRead(f.user->da, f.user->lCellType, (void *)&cell_type));
+    for (PetscInt n = 0; n < f.user->immersed_boundary_cell_count; ++n) {
+        const struct ImmersedBoundaryCell *cell = &f.user->immersed_boundary_cells[n];
+        const PetscInt  at[3] = {cell->i, cell->j, cell->k};
+        const PetscReal m[3] = {cell->normal.x, cell->normal.y, cell->normal.z};
+        PetscReal       u[2];
+        PetscInt        a = 0, solid[2][2], corner[3];
+
+        if (cell->num_donors == 3) continue;
+        /* Beside a domain face the normal can leave the domain, which costs donors on its own. */
+        if (at[0] == 1 || at[0] == 24 || at[1] == 1 || at[1] == 24 || at[2] == 1 || at[2] == 24) continue;
+        reduced++;
+        /* On this uniform cubic grid the normal leaves through the side of its largest component. The
+           solid corners of the quadrilateral it crosses there must include the corner nearest the
+           crossing, which is a corner of either cut: only then is losing a donor forced. */
+        for (int b = 1; b < 3; ++b) if (PetscAbsReal(m[b]) > PetscAbsReal(m[a])) a = b;
+        for (int b = 0; b < 2; ++b) u[b] = PetscAbsReal(m[(a + 1 + b) % 3] / m[a]);
+        for (int p = 0; p < 2; ++p)
+            for (int q = 0; q < 2; ++q) {
+                corner[a] = at[a] + (m[a] > 0 ? 1 : -1);
+                corner[(a + 1) % 3] = at[(a + 1) % 3] + p * (m[(a + 1) % 3] > 0 ? 1 : -1);
+                corner[(a + 2) % 3] = at[(a + 2) % 3] + q * (m[(a + 2) % 3] > 0 ? 1 : -1);
+                solid[p][q] = CellIsSolid(cell_type[corner[2]][corner[1]][corner[0]]);
+            }
+        /* The two triangles that hold (u0, u1): one per diagonal. Each must have a solid corner. */
+        PetscCall(PicurvAssertBool((PetscBool)((solid[0][0] || solid[1][1] || (u[0] > u[1] ? solid[1][0] : solid[0][1])) &&
+                                               (solid[1][0] || solid[0][1] || (u[0] + u[1] < 1.0 ? solid[0][0] : solid[1][1]))),
+                                   "a donor is lost only when both cuts have a solid corner"));
+    }
+    PetscCall(DMDAVecRestoreArrayRead(f.user->da, f.user->lCellType, (void *)&cell_type));
+    PetscCall(DMDAVecRestoreArrayRead(f.user->fda, f.user->lCent, (void *)&cent));
+    PetscCallMPI(MPI_Allreduce(MPI_IN_PLACE, &reduced, 1, MPIU_INT, MPI_SUM, PETSC_COMM_WORLD));
+    PetscCall(PicurvAssertBool((PetscBool)(reduced > 0), "the gap must cost some cells a donor"));
+    PetscCall(DestroyBodyFixture(&f));
+    PetscFunctionReturn(0);
+}
+
+/** @brief Beyond the box [-1, 5.5/12] x [-1, 5.5/12] x [-1, 2], whose faces pass through cell centres. */
+static PetscBool OutsideAlignedBox(Cmpnts p)
+{
+    return (PetscBool)(p.x > 5.5 / 12.0 + 1.0e-9 || p.y > 5.5 / 12.0 + 1.0e-9);
+}
+
+/**
+ * @brief Walls that pass through rows of cell centres, up to round-off: every such cell is solid,
+ *        so the body stays flat, for the fluid outside it.
+ */
+static PetscErrorCode TestWallThroughCellCentres(void)
+{
+    const char *const sides[] = {"outside"};
+    ImmersedSurface   box;
+    BodyFixture       f;
+    PetscInt          counts[3], pockets;
+
+    PetscFunctionBeginUser;
+    PetscCall(BoxSurface(&box, Point(-1.0, -1.0, -1.0), Point(5.5 / 12.0 + 3.0e-16, 5.5 / 12.0 - 3.0e-16, 2.0)));
+    PetscCall(BuildBodyFixture(&f, NULL, "-im 13\n-jm 13\n-km 13\n", 1, &box, sides));
+    PetscCall(SetupImmersedBodies(f.simCtx));
+    PetscCall(AssertTypes(f.user, OutsideAlignedBox, counts, &pockets));
+    PetscCall(PicurvAssertIntEqual(6 * 6 * 12, counts[CELL_SOLID], "the solid cells of the aligned box"));
+    PetscCall(DestroyBodyFixture(&f));
+    PetscFunctionReturn(0);
+}
+
+/** @brief Set up one box body and return the error SetupImmersedBodies() gives. */
+static PetscErrorCode SetupErrorForBox(const char *bcs, Cmpnts low, Cmpnts high, const char *side, PetscErrorCode *error)
+{
+    const char *const sides[] = {side};
+    ImmersedSurface   box;
+    BodyFixture       f;
+
+    PetscFunctionBeginUser;
+    PetscCall(BoxSurface(&box, low, high));
+    PetscCall(BuildBodyFixture(&f, bcs, "-im 13\n-jm 13\n-km 13\n", 1, &box, sides));
+    PetscCall(PetscPushErrorHandler(PetscReturnErrorHandler, NULL));
+    *error = SetupImmersedBodies(f.simCtx);
+    PetscCall(PetscPopErrorHandler());
+    if (*error == 0) PetscCall(DestroyBodyFixture(&f));
+    PetscCall(PetscOptionsClear(NULL));
+    PetscFunctionReturn(0);
+}
+
+/**
+ * @brief A wall across the domain leaves two fluid regions and is refused, across a rank seam or not;
+ *        the same wall leaves one region when the axis it blocks is periodic; a body that takes every
+ *        cell is refused.
+ */
+static PetscErrorCode TestSeparatedFluidIsRefused(void)
+{
+    PetscErrorCode error;
+
+    PetscFunctionBeginUser;
+    PetscCall(SetupErrorForBox(NULL, Point(-1, -1, 0.4), Point(2, 2, 0.6), "outside", &error));
+    PetscCall(PicurvAssertIntEqual(PETSC_ERR_USER_INPUT, (PetscInt)error, "a wall across the domain must be refused"));
+    PetscCall(SetupErrorForBox(NULL, Point(-1, 0.4, -1), Point(2, 0.6, 2), "outside", &error));
+    PetscCall(PicurvAssertIntEqual(PETSC_ERR_USER_INPUT, (PetscInt)error, "a wall across another axis must be refused"));
+    PetscCall(SetupErrorForBox(PERIODIC_SPAN_BCS, Point(-1, -1, 0.4), Point(2, 2, 0.6), "outside", &error));
+    PetscCall(PicurvAssertIntEqual(0, (PetscInt)error, "the periodic seam joins the two sides of the wall"));
+    PetscCall(SetupErrorForBox(NULL, Point(-1, -1, -1), Point(2, 2, 2), "outside", &error));
+    PetscCall(PicurvAssertIntEqual(PETSC_ERR_USER_INPUT, (PetscInt)error, "a body that takes every cell must be refused"));
+    PetscFunctionReturn(0);
+}
+
+/**
+ * @brief A fresh start leaves no flow through any face of a cell that is not fluid, and keeps the
+ *        initial velocity elsewhere.
+ */
+static PetscErrorCode TestInitialVelocityStaysOutOfTheBody(void)
+{
+    const char *const  sides[] = {"outside"};
+    ImmersedSurface    sphere;
+    BodyFixture        f;
+    const Cmpnts    ***ucont;
+    const PetscReal ***cell_type;
+    PetscReal          through = 0.0, elsewhere = 0.0;
+    PetscInt           lo[3], hi[3];
+
+    PetscFunctionBeginUser;
+    PetscCall(SphereSurface(&sphere, Point(0.49, 0.52, 0.47), 0.29));
+    PetscCall(BuildBodyFixture(&f, NULL, "-im 17\n-jm 17\n-km 17\n", 1, &sphere, sides));
+    PetscCall(SetupImmersedBodies(f.simCtx));
+    PetscCall(InitializeEulerianState(f.simCtx));
+    GetOwnedInteriorCellBounds(&f.user->info, lo, hi);
+    PetscCall(DMDAVecGetArrayRead(f.user->fda, f.user->lUcont, (void *)&ucont));
+    PetscCall(DMDAVecGetArrayRead(f.user->da, f.user->lCellType, (void *)&cell_type));
+    for (PetscInt k = lo[2]; k < hi[2]; ++k)
+        for (PetscInt j = lo[1]; j < hi[1]; ++j)
+            for (PetscInt i = lo[0]; i < hi[0]; ++i) {
+                const Cmpnts high = ucont[k][j][i];
+                if (cell_type[k][j][i] != CELL_FLUID) {
+                    through += PetscAbsReal(high.x) + PetscAbsReal(high.y) + PetscAbsReal(high.z) + PetscAbsReal(ucont[k][j][i - 1].x) +
+                               PetscAbsReal(ucont[k][j - 1][i].y) + PetscAbsReal(ucont[k - 1][j][i].z);
+                } else if (cell_type[k + 1][j][i] == CELL_FLUID) elsewhere = PetscMax(elsewhere, PetscAbsReal(high.z));
+            }
+    PetscCall(DMDAVecRestoreArrayRead(f.user->da, f.user->lCellType, (void *)&cell_type));
+    PetscCall(DMDAVecRestoreArrayRead(f.user->fda, f.user->lUcont, (void *)&ucont));
+    PetscCallMPI(MPI_Allreduce(MPI_IN_PLACE, &through, 1, MPIU_REAL, MPI_SUM, PETSC_COMM_WORLD));
+    PetscCallMPI(MPI_Allreduce(MPI_IN_PLACE, &elsewhere, 1, MPIU_REAL, MPI_MAX, PETSC_COMM_WORLD));
+    PetscCall(PicurvAssertRealNear(0.0, through, 0.0, "flux through the faces of cells that are not fluid"));
+    PetscCall(PicurvAssertRealNear(1.5 / 256.0, elsewhere, 1.0e-12, "the initial flux away from the body"));
+    PetscCall(DestroyBodyFixture(&f));
+    PetscFunctionReturn(0);
+}
+
+/**
+ * @brief Entry point for the immersed-boundary suite.
+ */
+int main(int argc, char **argv)
+{
+    PetscErrorCode ierr;
+    const PicurvTestCase cases[] = {
+        {"nearest-point-of-box", TestNearestPointOfBox},
+        {"side-near-reentrant-edge", TestSideNearReentrantEdge},
+        {"side-near-acute-edge-and-tip", TestSideNearAcuteEdgeAndTip},
+        {"open-or-miswound-surface-is-refused", TestOpenOrMiswoundSurfaceIsRefused},
+        {"sphere-in-box", TestSphereInBox},
+        {"pipe-around-rod-across-periodic-span", TestPipeAroundRodAcrossPeriodicSpan},
+        {"block-against-domain-faces", TestBlockAgainstDomainFaces},
+        {"donors-across-periodic-seam", TestDonorsAcrossPeriodicSeam},
+        {"pocket-in-block", TestPocketInBlock},
+        {"narrow-gap-between-bodies", TestNarrowGapBetweenBodies},
+        {"wall-through-cell-centres", TestWallThroughCellCentres},
+        {"initial-velocity-stays-out-of-the-body", TestInitialVelocityStaysOutOfTheBody},
+        {"separated-fluid-is-refused", TestSeparatedFluidIsRefused},
+    };
+
+    ierr = PetscInitialize(&argc, &argv, NULL, "PICurv immersed-boundary tests");
+    if (ierr) return (int)ierr;
+    ierr = PicurvRunTests("unit-immersed-boundary", cases, sizeof(cases) / sizeof(cases[0]));
+    if (ierr) { PetscFinalize(); return (int)ierr; }
+    ierr = PetscFinalize();
+    return (int)ierr;
+}

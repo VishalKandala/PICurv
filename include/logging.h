@@ -874,6 +874,21 @@ const char* ParticleLocationStatusToString(ParticleLocationStatus level);
  */
 const char* CellTypeToString(CellType type);
 
+/**
+ * @brief The configuration token for the side of an immersed body that holds the fluid.
+ * @param[in] side The ImmersedBodyFluidSide value.
+ * @return A constant string: "outside" or "inside".
+ */
+const char* ImmersedBodyFluidSideToString(ImmersedBodyFluidSide side);
+
+/**
+ * @brief Print every cell next to an immersed body, with its wall point and donors, at LOG_VERBOSE.
+ * @details One line per cell, rank after rank. Collective.
+ * @param[in] user Block on the finest level, after SetupImmersedBodies() reached it.
+ * @return PetscErrorCode 0 on success.
+ */
+PetscErrorCode LOG_IMMERSED_BOUNDARY_CELLS(UserCtx *user);
+
 /*================================================================================*
  *                          PROGRESS BAR UTILITY                                  *
  *================================================================================*/

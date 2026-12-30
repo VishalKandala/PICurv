@@ -52,6 +52,7 @@
         "<workspace>/runs/<run_id>/inputs/initial_condition",
         "<workspace>/runs/<run_id>/inputs/inlet_profiles",
         "<workspace>/runs/<run_id>/inputs/restart",
+        "<workspace>/runs/<run_id>/inputs/surfaces",
         "<workspace>/runs/<run_id>/logs",
         "<workspace>/runs/<run_id>/logs/Runtime_Memory.csv",
         "<workspace>/runs/<run_id>/manifest.json",
@@ -116,7 +117,8 @@
             "<workspace>/runs/<run_id>/inputs/grid",
             "<workspace>/runs/<run_id>/inputs/initial_condition",
             "<workspace>/runs/<run_id>/inputs/inlet_profiles",
-            "<workspace>/runs/<run_id>/inputs/restart"
+            "<workspace>/runs/<run_id>/inputs/restart",
+            "<workspace>/runs/<run_id>/inputs/surfaces"
           ],
           "run.inputs": [
             "<workspace>/runs/<run_id>/inputs"
@@ -186,6 +188,7 @@
         "<workspace>/runs/<run_id>/inputs/initial_condition",
         "<workspace>/runs/<run_id>/inputs/inlet_profiles",
         "<workspace>/runs/<run_id>/inputs/restart",
+        "<workspace>/runs/<run_id>/inputs/surfaces",
         "<workspace>/runs/<run_id>/logs",
         "<workspace>/runs/<run_id>/logs/Runtime_Memory.csv",
         "<workspace>/runs/<run_id>/manifest.json",
@@ -244,7 +247,8 @@
             "<workspace>/runs/<run_id>/inputs/grid",
             "<workspace>/runs/<run_id>/inputs/initial_condition",
             "<workspace>/runs/<run_id>/inputs/inlet_profiles",
-            "<workspace>/runs/<run_id>/inputs/restart"
+            "<workspace>/runs/<run_id>/inputs/restart",
+            "<workspace>/runs/<run_id>/inputs/surfaces"
           ],
           "run.inputs": [
             "<workspace>/runs/<run_id>/inputs"
@@ -302,6 +306,7 @@
         "<workspace>/runs/<run_id>/inputs/initial_condition",
         "<workspace>/runs/<run_id>/inputs/inlet_profiles",
         "<workspace>/runs/<run_id>/inputs/restart",
+        "<workspace>/runs/<run_id>/inputs/surfaces",
         "<workspace>/runs/<run_id>/logs",
         "<workspace>/runs/<run_id>/logs/Runtime_Memory.csv",
         "<workspace>/runs/<run_id>/manifest.json",
@@ -366,7 +371,8 @@
             "<workspace>/runs/<run_id>/inputs/grid",
             "<workspace>/runs/<run_id>/inputs/initial_condition",
             "<workspace>/runs/<run_id>/inputs/inlet_profiles",
-            "<workspace>/runs/<run_id>/inputs/restart"
+            "<workspace>/runs/<run_id>/inputs/restart",
+            "<workspace>/runs/<run_id>/inputs/surfaces"
           ],
           "run.inputs": [
             "<workspace>/runs/<run_id>/inputs"

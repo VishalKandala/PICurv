@@ -339,12 +339,14 @@ WORKSPACE_DIRECTORY_LAYOUT = (
     "inputs/grids",
     "inputs/initial_conditions",
     "inputs/inlet_profiles",
+    "inputs/surfaces",
     "inputs/reference_fields",
     "assets",
     "assets/objects",
     "assets/objects/grids",
     "assets/objects/initial_conditions",
     "assets/objects/inlet_profiles",
+    "assets/objects/surfaces",
     "assets/sets",
     "runs",
     "studies",
@@ -358,6 +360,7 @@ RUN_DIRECTORY_LAYOUT = (
     "inputs/grid",
     "inputs/initial_condition",
     "inputs/inlet_profiles",
+    "inputs/surfaces",
     "inputs/restart",
     "output",
     "output/checkpoints",
@@ -7284,6 +7287,423 @@ def validate_and_nondimensionalize_picslice(source_slice: str, dest_slice: str, 
         "max_speed": largest,
     }
 
+#: Placement operations an immersed body's `transforms` accepts, of those grid.gen offers a grid.
+#: `reverse` renumbers grid lines, which a surface has none of, and `permute` is a rotation or a mirror.
+IMMERSED_BODY_TRANSFORM_KINDS = ("anchor", "translate", "scale", "rotate", "mirror")
+
+#: How an immersed body's surface is given; IMMERSED_SURFACE_PROVIDERS holds what each one does.
+IMMERSED_SURFACE_TYPES = ("file",)
+
+#: Side of an immersed body's closed surface that holds the fluid.
+IMMERSED_BODY_FLUID_SIDES = ("outside", "inside")
+
+
+def read_stl_triangles(path: str):
+    """!
+    @brief Read the triangles of an STL file, ASCII or binary, over every solid it holds.
+    @param[in] path STL path.
+    @return Corner coordinates in the file's units, shaped (triangles, 3, 3).
+    @throws ValueError when the file holds no triangles or is not STL.
+    """
+    size = os.path.getsize(path)
+    with open(path, "rb") as stream:
+        header = stream.read(84)
+        # A binary file's length follows from its count; an ASCII one also starts with `solid`,
+        # but so do some binary headers, so the length decides.
+        if len(header) == 84 and size == 84 + 50 * int.from_bytes(header[80:84], "little"):
+            record = np.dtype([("normal", "<f4", 3), ("corners", "<f4", (3, 3)), ("attribute", "<u2")])
+            triangles = np.fromfile(stream, dtype=record)["corners"].astype(float)
+        else:
+            stream.seek(0)
+            corners = [line.split()[1:4] for line in stream if line.split()[:1] == [b"vertex"]]
+            try:
+                triangles = np.array(corners, dtype=float).reshape((-1, 3, 3))
+            except ValueError as exc:
+                raise ValueError(f"{path} is not a readable STL file: {exc}") from exc
+    if len(triangles) == 0:
+        raise ValueError(f"{path} holds no STL triangles.")
+    if not np.all(np.isfinite(triangles)):
+        raise ValueError(f"{path} holds a coordinate that is not finite.")
+    return triangles
+
+
+def _file_surface_triangles(surface: dict, case_path: str, where: str):
+    """!
+    @brief The triangles of a `type: file` surface, in metres.
+    @param[in] surface Normalized surface mapping.
+    @param[in] case_path Owning case path.
+    @param[in] where Configuration path of the surface, for diagnostics.
+    @return Corner coordinates, shaped (triangles, 3, 3).
+    """
+    parts = []
+    for path in surface["path"]:
+        resolved = _resolve_case_relative_path(path, os.path.dirname(os.path.abspath(case_path)))
+        if not os.path.isfile(resolved):
+            raise ValueError(f"{where}.path does not exist: {resolved}")
+        parts.append(read_stl_triangles(resolved))
+    return surface["scale"] * np.concatenate(parts)
+
+
+def _normalize_file_surface(surface: dict, where: str) -> dict:
+    """!
+    @brief Check the keys of a `type: file` surface.
+    @param[in] surface Surface mapping as written.
+    @param[in] where Configuration path of the surface.
+    @return Mapping with `path` as a list and `scale` as a number.
+    """
+    unknown = sorted(set(surface) - {"type", "path", "scale"})
+    if unknown:
+        raise ValueError(f"{where}: unknown keys {unknown}; type file takes path and scale.")
+    paths = surface.get("path")
+    paths = paths if isinstance(paths, list) else [paths]
+    if not paths or not all(isinstance(path, str) and path.strip() for path in paths):
+        raise ValueError(f"{where}.path must be an STL file path, or a list of them.")
+    scale = surface.get("scale", 1.0)
+    if isinstance(scale, bool) or not isinstance(scale, (int, float)) or not math.isfinite(scale) or scale <= 0:
+        raise ValueError(f"{where}.scale must be a positive number (got {scale!r}).")
+    return {"type": "file", "path": [path.strip() for path in paths], "scale": float(scale)}
+
+
+#: How each surface type's mapping is checked, and how its triangles are made, in metres.
+#: Everything after that is the same for every type.
+IMMERSED_SURFACE_PROVIDERS = {
+    "file": (_normalize_file_surface, _file_surface_triangles),
+}
+
+
+def normalize_immersed_bodies(case_cfg: dict) -> list:
+    """!
+    @brief Check the case's `immersed_bodies` list and fill in its defaults, without reading a surface.
+    @param[in] case_cfg Parsed case configuration.
+    @return Bodies, each `{"name", "surface", "transforms", "fluid_side"}`; empty without the key.
+    @throws ValueError on an invalid entry.
+    """
+    if "immersed_bodies" not in case_cfg:
+        return []
+    entries = case_cfg["immersed_bodies"]
+    if not isinstance(entries, list) or not entries:
+        raise ValueError("immersed_bodies must be a list with one entry per body.")
+    picgrid = load_shared_module("picgrid")
+    bodies, names = [], set()
+    for index, entry in enumerate(entries):
+        where = f"immersed_bodies[{index}]"
+        if not isinstance(entry, dict):
+            raise ValueError(f"{where} must be a mapping.")
+        unknown = sorted(set(entry) - {"name", "surface", "transforms", "fluid_side"})
+        if unknown:
+            raise ValueError(f"{where}: unknown keys {unknown}; a body takes name, surface, transforms and fluid_side.")
+        name = entry.get("name")
+        if not isinstance(name, str) or not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_-]*", name):
+            raise ValueError(f"{where}.name must use letters, digits, '_' and '-' (got {name!r}); it names the body's files.")
+        if name in names:
+            raise ValueError(f"{where}.name '{name}' is already used; every body needs its own.")
+        names.add(name)
+        surface = entry.get("surface")
+        if not isinstance(surface, dict):
+            raise ValueError(f"{where}.surface must be a mapping with a type.")
+        if surface.get("type") not in IMMERSED_SURFACE_TYPES:
+            raise ValueError(f"{where}.surface.type must be one of {list(IMMERSED_SURFACE_TYPES)} (got {surface.get('type')!r}).")
+        side = entry.get("fluid_side", "outside")
+        if side not in IMMERSED_BODY_FLUID_SIDES:
+            raise ValueError(f"{where}.fluid_side must be one of {list(IMMERSED_BODY_FLUID_SIDES)} (got {side!r}).")
+        transforms = entry.get("transforms", [])
+        if not isinstance(transforms, list) or not all(isinstance(token, str) for token in transforms):
+            raise ValueError(f"{where}.transforms must be a list of tokens such as \"translate:dx=0.5\".")
+        for token in transforms:
+            try:
+                picgrid.parse_spec_token(token, IMMERSED_BODY_TRANSFORM_KINDS, "transform")
+            except ValueError as exc:
+                raise ValueError(f"{where}.transforms: {exc}") from exc
+        bodies.append({
+            "name": name, "fluid_side": side, "transforms": transforms,
+            "surface": IMMERSED_SURFACE_PROVIDERS[surface["type"]][0](surface, f"{where}.surface"),
+        })
+    return bodies
+
+
+def _merge_surface_corners(triangles):
+    """!
+    @brief Number the distinct corners of a triangle list, joining corners closer than 1e-6 of its size.
+    @details STL stores every triangle's corners apart, and files exported separately can differ
+             in the last digits along a shared edge. Corners are joined when they fall in one cell
+             of any of eight grids offset by half a cell, so no pair closer than half a cell is missed.
+    @param[in] triangles Corner coordinates, shaped (triangles, 3, 3).
+    @return Vertex coordinates, and the vertex numbers of the triangles that keep three different corners.
+    """
+    corners = triangles.reshape((-1, 3))
+    points, label = np.unique(corners, axis=0, return_inverse=True)
+    label = label.reshape(-1)
+    cell = 1.0e-6 * float(np.max(np.ptp(points, axis=0)))
+    if cell > 0.0:
+        group = np.arange(len(points))
+        bins = []
+        for offset in itertools.product((0.0, 0.5), repeat=3):
+            _cells, member = np.unique(np.floor((points - points.min(axis=0)) / cell + np.array(offset)), axis=0, return_inverse=True)
+            bins.append(member.reshape(-1))
+        while True:
+            before = group.copy()
+            for member in bins:
+                lowest = np.full(member.max() + 1, len(points))
+                np.minimum.at(lowest, member, group)
+                group = lowest[member]
+            if np.array_equal(before, group):
+                break
+        kept, renumbered = np.unique(group, return_inverse=True)
+        points, label = points[kept], renumbered.reshape(-1)[label]
+    faces = label.reshape((-1, 3))
+    distinct = (faces[:, 0] != faces[:, 1]) & (faces[:, 1] != faces[:, 2]) & (faces[:, 2] != faces[:, 0])
+    return points, faces[distinct]
+
+
+def _close_surface(points, faces, where: str):
+    """!
+    @brief Check that a surface is closed and wound one way, and wind it outward.
+    @param[in] points Vertex coordinates [m].
+    @param[in] faces Vertex numbers of each triangle.
+    @param[in] where Configuration path of the surface, for diagnostics.
+    @return Triangles whose normals point out of the closed volume.
+    @throws ValueError naming a place where the surface is open, branches or changes winding.
+    """
+    if len(faces) == 0:
+        raise ValueError(f"{where}: every triangle has zero size.")
+    ends = np.concatenate([faces[:, (0, 1)], faces[:, (1, 2)], faces[:, (2, 0)]]).astype(np.int64)
+    forward = ends[:, 0] * len(points) + ends[:, 1]
+    backward = ends[:, 1] * len(points) + ends[:, 0]
+    low = np.minimum(forward, backward)
+    _edges, first, member, shared = np.unique(low, return_index=True, return_inverse=True, return_counts=True)
+
+    def place(edge):
+        """!
+        @brief Describe where an edge is.
+        @param[in] edge Index into the directed edges.
+        @return Its midpoint as text, in metres.
+        """
+        middle = 0.5 * (points[ends[edge, 0]] + points[ends[edge, 1]])
+        return "(" + ", ".join(f"{value:.6g}" for value in middle) + ") m"
+
+    if np.any(shared == 1):
+        raise ValueError(f"{where} is not closed: {int(np.sum(shared == 1))} edge(s) belong to one triangle only, "
+                         f"one of them at {place(first[np.argmax(shared == 1)])}. The surface needs a closed volume to have an inside; "
+                         "list every file it is split into, or close it in the program that made it.")
+    if np.any(shared > 2):
+        raise ValueError(f"{where} has {int(np.sum(shared > 2))} edge(s) shared by more than two triangles, one of them at "
+                         f"{place(first[np.argmax(shared > 2)])}. Give parts that only touch as separate bodies.")
+    along = np.bincount(member.reshape(-1), weights=(forward == low).astype(float))
+    if np.any(along != 1.0):
+        raise ValueError(f"{where} has neighbouring triangles wound opposite ways, at {place(first[np.argmax(along != 1.0)])}, "
+                         "so it has no consistent outside. Repair its normals in the program that made it.")
+    corner = points[faces] - points.mean(axis=0)
+    normal = np.cross(corner[:, 1] - corner[:, 0], corner[:, 2] - corner[:, 0])
+    if np.any(np.einsum("ij,ij->i", normal, normal) <= 0.0):
+        flat = int(np.argmax(np.einsum("ij,ij->i", normal, normal) <= 0.0))
+        middle = ", ".join(f"{value:.6g}" for value in points[faces[flat]].mean(axis=0))
+        raise ValueError(f"{where} has a triangle without area at ({middle}) m.")
+    # A mirror, or a program that points normals inward, winds the whole surface the other way.
+    return faces if np.einsum("ij,ij->", corner[:, 0], normal) > 0.0 else faces[:, ::-1]
+
+
+def build_immersed_surface(body: dict, case_path: str, where: str) -> tuple:
+    """!
+    @brief Make one body's surface: its triangles in metres, placed, joined, closed and wound outward.
+    @param[in] body Entry of normalize_immersed_bodies().
+    @param[in] case_path Owning case path.
+    @param[in] where Configuration path of the body, for diagnostics.
+    @return Vertex coordinates [m] and the vertex numbers of each triangle.
+    """
+    surface = body["surface"]
+    triangles = IMMERSED_SURFACE_PROVIDERS[surface["type"]][1](surface, case_path, f"{where}.surface")
+    points, faces = _merge_surface_corners(triangles)
+    try:
+        placed = load_shared_module("picgrid").apply_transforms(*points.T, body["transforms"])
+    except ValueError as exc:
+        raise ValueError(f"{where}.transforms: {exc}") from exc
+    points = np.stack(placed, axis=1)
+    return points, _close_surface(points, faces, f"{where}.surface")
+
+
+def immersed_surface_path(run_dir: str, name: str, preview: bool = False) -> str:
+    """!
+    @brief Where a body's surface is staged in a run.
+    @param[in] run_dir Run directory.
+    @param[in] name Body name.
+    @param[in] preview Whether to name the STL written in metres, rather than the solver's file.
+    @return File path under the run's `inputs/surfaces`.
+    """
+    return os.path.join(run_dir, "inputs", "surfaces", f"{name}.{'stl' if preview else 'picsurf'}")
+
+
+def write_picsurf(path: str, points, faces) -> None:
+    """!
+    @brief Write a PICSURF surface: its token, the vertex and triangle counts, the vertices, the triangles.
+    @param[in] path Destination.
+    @param[in] points Vertex coordinates in solver units.
+    @param[in] faces Vertex numbers of each triangle, from 0.
+    """
+    format_coordinate = load_shared_module("picgrid").format_picgrid_coordinate
+    with open(path, "w", encoding="utf-8") as stream:
+        stream.write(f"PICSURF\n{len(points)} {len(faces)}\n")
+        stream.writelines(" ".join(map(format_coordinate, point)) + "\n" for point in points.tolist())
+        stream.writelines("{} {} {}\n".format(*face) for face in faces.tolist())
+
+
+def write_binary_stl(path: str, points, faces) -> None:
+    """!
+    @brief Write a surface as binary STL, for viewing beside the grid.
+    @param[in] path Destination.
+    @param[in] points Vertex coordinates.
+    @param[in] faces Vertex numbers of each triangle.
+    """
+    corners = points[faces]
+    normal = np.cross(corners[:, 1] - corners[:, 0], corners[:, 2] - corners[:, 0])
+    records = np.zeros(len(faces), dtype=[("normal", "<f4", 3), ("corners", "<f4", (3, 3)), ("attribute", "<u2")])
+    records["normal"] = normal / np.linalg.norm(normal, axis=1)[:, None]
+    records["corners"] = corners
+    with open(path, "wb") as stream:
+        stream.write(b"PICurv immersed body, metres".ljust(80) + len(faces).to_bytes(4, "little"))
+        records.tofile(stream)
+
+
+def _picsurf_summary(path: str) -> dict:
+    """!
+    @brief Read a staged PICSURF's counts and the bounds of its vertices.
+    @param[in] path PICSURF file.
+    @return `{"vertices", "triangles", "bounds_min", "bounds_max"}`, the bounds in solver units.
+    """
+    with open(path, "r", encoding="utf-8") as stream:
+        if stream.readline().strip() != "PICSURF":
+            raise ValueError(f"{path} is not a PICSURF file.")
+        vertices, triangles = (int(token) for token in stream.readline().split())
+        points = np.array([stream.readline().split() for _ in range(vertices)], dtype=float)
+    return {"vertices": vertices, "triangles": triangles,
+            "bounds_min": points.min(axis=0).tolist(), "bounds_max": points.max(axis=0).tolist()}
+
+
+def stage_immersed_surfaces(run_dir: str, case_cfg: dict, case_path: str) -> list:
+    """!
+    @brief Stage every body's surface in solver units, with an STL in metres to view.
+    @details A surface already staged, as in a continued run, is kept.
+    @param[in] run_dir Run directory.
+    @param[in] case_cfg Parsed case configuration.
+    @param[in] case_path Owning case path.
+    @return The bodies, each with its `staged` path and `summary`.
+    """
+    length = input_reference_scale(("case", "immersed_bodies"), resolve_reference_scales(case_cfg))
+    bodies = normalize_immersed_bodies(case_cfg)
+    os.makedirs(os.path.join(run_dir, "inputs", "surfaces"), exist_ok=True)
+    for index, body in enumerate(bodies):
+        staged = immersed_surface_path(run_dir, body["name"])
+        if os.path.isfile(staged):
+            print(f"[INFO] Reusing locked immersed surface: {os.path.relpath(staged)}")
+        else:
+            points, faces = build_immersed_surface(body, case_path, f"immersed_bodies[{index}]")
+            write_binary_stl(immersed_surface_path(run_dir, body["name"], preview=True), points, faces)
+            write_picsurf(staged, points / length, faces)
+            print(f"[SUCCESS] Staged immersed surface: {os.path.relpath(staged)} ({len(faces)} triangles)")
+        body["staged"] = os.path.abspath(staged)
+        body["summary"] = _picsurf_summary(staged)
+    return bodies
+
+
+def _case_grid_bounds(case_cfg: dict, case_path: str, staged_grid: "str | None" = None) -> "tuple | None":
+    """!
+    @brief The corners of the grid's bounding box, in metres, when they are known without generating it.
+    @param[in] case_cfg Parsed case configuration.
+    @param[in] case_path Owning case path.
+    @param[in] staged_grid Staged PICGRID in solver units, if the run has one.
+    @return Low and high corners, or None.
+    """
+    grid = case_cfg.get("grid") or {}
+    if grid.get("mode") == "programmatic_c":
+        settings = grid.get("programmatic_settings") or {}
+        try:
+            return tuple([float(settings[f"{axis}{end}"]) for axis in "xyz"] for end in ("Mins", "Maxs"))
+        except (KeyError, TypeError, ValueError):
+            return None
+    if staged_grid and os.path.isfile(staged_grid):
+        length = input_reference_scale(("case", "grid", "source_file"), resolve_reference_scales(case_cfg))
+        summary = _picgrid_geometry_summary(staged_grid)
+        return tuple([value * length for value in summary[key]] for key in ("bounds_min", "bounds_max"))
+    if grid.get("mode") == "file":
+        source = _resolve_case_relative_path(grid.get("source_file"), os.path.dirname(os.path.abspath(case_path)))
+        if os.path.isfile(source):
+            summary = _picgrid_geometry_summary(source)
+            return summary["bounds_min"], summary["bounds_max"]
+    return None
+
+
+def immersed_body_placement(name: str, low: list, high: list, grid_bounds: "tuple | None") -> "str | None":
+    """!
+    @brief Print a body's extent beside the grid's, and say if the two do not meet.
+    @param[in] name Body name.
+    @param[in] low Low corner of the body [m].
+    @param[in] high High corner of the body [m].
+    @param[in] grid_bounds Corners of the grid [m], or None when unknown.
+    @return A problem to report, or None.
+    """
+
+    def span(corners):
+        """!
+        @brief Format a bounding box.
+        @param[in] corners Low and high corners.
+        @return Text such as `x 0 to 1, y 0 to 1, z 0 to 1`.
+        """
+        return ", ".join(f"{axis} {a:.6g} to {b:.6g}" for axis, a, b in zip("xyz", *corners))
+
+    print(f"[INFO] Immersed body '{name}' spans {span((low, high))} m"
+          + (f"; the grid spans {span(grid_bounds)} m." if grid_bounds else "."))
+    if grid_bounds and any(low[a] >= grid_bounds[1][a] or high[a] <= grid_bounds[0][a] for a in range(3)):
+        return (f"immersed body '{name}' lies entirely outside the grid: it spans {span((low, high))} m and the grid "
+                f"{span(grid_bounds)} m. Check its surface.scale and transforms.")
+    return None
+
+
+def immersed_body_problems(case_cfg: dict, case_path: str) -> list:
+    """!
+    @brief Check every body as a run would stage it, and where it lies against the grid.
+    @param[in] case_cfg Parsed case configuration.
+    @param[in] case_path Owning case path.
+    @return Problems found, as text.
+    """
+    bodies = normalize_immersed_bodies(case_cfg)
+    problems = []
+    particles = ((case_cfg.get("models") or {}).get("physics") or {}).get("particles") or {}
+    inlets = [entry for block in normalize_boundary_conditions_layout(case_cfg.get("boundary_conditions"))
+              for entry in block if isinstance(entry, dict) and entry.get("particles")]
+    if inlets or particles.get("particles_per_cell") or particles.get("count"):
+        problems.append("immersed_bodies cannot be combined with particles: a particle does not see a body and would cross it.")
+    grid_bounds = _case_grid_bounds(case_cfg, case_path)
+    for index, body in enumerate(bodies):
+        points, _faces = build_immersed_surface(body, case_path, f"immersed_bodies[{index}]")
+        problem = immersed_body_placement(body["name"], points.min(axis=0).tolist(), points.max(axis=0).tolist(), grid_bounds)
+        if problem:
+            problems.append(problem)
+    return problems
+
+
+def immersed_body_control_lines(run_dir: str, case_cfg: dict, case_path: str) -> list:
+    """!
+    @brief Stage the bodies' surfaces and write the solver options that name them.
+    @param[in] run_dir Run directory, whose grid is already staged.
+    @param[in] case_cfg Parsed case configuration.
+    @param[in] case_path Owning case path.
+    @return Control-file lines.
+    @throws ValueError when a body is invalid or lies outside the grid.
+    """
+    length = input_reference_scale(("case", "immersed_bodies"), resolve_reference_scales(case_cfg))
+    grid_bounds = _case_grid_bounds(case_cfg, case_path, os.path.join(run_dir, STAGED_GRID_RELPATH))
+    bodies = stage_immersed_surfaces(run_dir, case_cfg, case_path)
+    lines = [f"-immersed_body_count {len(bodies)}"]
+    for index, body in enumerate(bodies):
+        low, high = ([value * length for value in body["summary"][key]] for key in ("bounds_min", "bounds_max"))
+        problem = immersed_body_placement(body["name"], low, high, grid_bounds)
+        if problem:
+            raise ValueError(problem)
+        lines.extend([f"-immersed_body_{index}_name {body['name']}",
+                      f"-immersed_body_{index}_surface_file {body['staged']}",
+                      f"-immersed_body_{index}_fluid_side {body['fluid_side']}"])
+    return lines
+
+
 def _face_artifact_token(face: str) -> str:
     """!
     @brief Convert a BC face token into a filesystem-friendly artifact token.
@@ -8887,8 +9307,10 @@ def _validate_yaml_schema_keys(cfg, schema: dict, file_path: str, errors: list, 
 _CASE_SCHEMA = {
     (): {
         "title", "properties", "run_control", "grid", "models", "boundary_conditions", "solver_parameters",
-        "sources", "constants", "source_random_seed",
+        "sources", "constants", "source_random_seed", "immersed_bodies",
     },
+    ("immersed_bodies", "[]"): {"name", "surface", "transforms", "fluid_side"},
+    ("immersed_bodies", "[]", "surface"): None,
     ("sources",): None,
     ("constants",): None,
     ("run_control",): {"start_step", "total_steps", "dt_physical"},
@@ -9346,6 +9768,8 @@ INPUT_QUANTITIES = {
     ("case", "boundary_conditions", "[]", "[]", "type"): NOT_A_QUANTITY,
     ("case", "boundary_conditions", "[]", "[]", "handler"): NOT_A_QUANTITY,
     ("case", "boundary_conditions", "[]", "[]", "particle_policy"): NOT_A_QUANTITY,
+    # Surface coordinates, after the file's own `scale` to metres; the transforms are lengths too.
+    ("case", "immersed_bodies"): (LENGTH, "staging"),
     ("case", "solver_parameters"): (None, "passthrough"),
     # ----- solver.yml -----
     ("solver", "operation_mode", "eulerian_field_source"): NOT_A_QUANTITY,
@@ -10290,6 +10714,12 @@ def validate_simulation_configs(case_cfg: dict, solver_cfg: dict, monitor_cfg: d
         try:
             validate_programmatic_bridge_grid_settings(grid_cfg.get('programmatic_settings'))
         except ValueError as e:
+            errors.append(f"  {case_path}: {e}")
+
+    if "immersed_bodies" in case_cfg:
+        try:
+            errors.extend(f"  {case_path}: {problem}" for problem in immersed_body_problems(case_cfg, case_path))
+        except (OSError, ValueError) as e:
             errors.append(f"  {case_path}: {e}")
 
     # --- case.yml: particle initialization validation ---
@@ -17571,6 +18001,13 @@ def generate_solver_control_file(run_dir, run_id, configs, num_procs, monitor_fi
         if entry["particles"]["fields"]:
             control_lines.extend(particle_field_control_lines(f"{prefix}_fields", entry["particles"]["fields"], f"{where}.fields"))
 
+    if case_cfg.get("immersed_bodies"):
+        try:
+            control_lines.extend(immersed_body_control_lines(run_dir, case_cfg, configs["case_path"]))
+        except (OSError, ValueError) as e:
+            print(f"[FATAL] Invalid immersed_bodies in case.yml: {e}", file=sys.stderr)
+            sys.exit(1)
+
     configs["decomposition_resolved"] = append_grid_da_processor_layout(
         control_lines, grid_cfg, num_procs,
         block_dims=resolve_grid_node_dims(
@@ -19265,6 +19702,7 @@ def build_run_dry_plan(args) -> dict:
         )
         add_planned_grid_artifacts(plan, loaded_case_cfg, run_dir)
         add_planned_profile_artifacts(plan, loaded_case_cfg, run_dir)
+        add_planned_surface_artifacts(plan, loaded_case_cfg, run_dir)
         add_planned_initial_condition_artifacts(plan, loaded_case_cfg, solver_cfg, run_dir)
         if has_explicit_monitor_whitelist(loaded_monitor_cfg):
             plan["artifacts"].append(os.path.join(config_dir, "whitelist.run"))
@@ -19611,6 +20049,22 @@ def add_planned_profile_artifacts(plan: dict, case_cfg: dict, run_dir: str) -> N
     if has_sliced:
         plan["artifacts"].append(os.path.join(profile_dir, "profile.info"))
 
+def add_planned_surface_artifacts(plan: dict, case_cfg: dict, run_dir: str) -> None:
+    """!
+    @brief Add the staged immersed-body surfaces and their previews to a dry-run plan.
+    @param[in,out] plan Dry-run plan to update.
+    @param[in] case_cfg Parsed case configuration.
+    @param[in] run_dir Preview run directory.
+    """
+    try:
+        bodies = normalize_immersed_bodies(case_cfg)
+    except ValueError:
+        return
+    for body in bodies:
+        plan["artifacts"].extend([immersed_surface_path(run_dir, body["name"]),
+                                  immersed_surface_path(run_dir, body["name"], preview=True)])
+
+
 def add_planned_initial_condition_artifacts(plan: dict, case_cfg: dict, solver_cfg: dict, run_dir: str) -> None:
     """!
     @brief Add authoritative file-backed initial-condition artifacts to a dry-run plan.
@@ -19912,6 +20366,7 @@ ASSET_KIND_DIRECTORIES = {
     "grid": "grids",
     "initial-condition": "initial_conditions",
     "inlet-profiles": "inlet_profiles",
+    "immersed-surfaces": "surfaces",
 }
 
 
@@ -19962,7 +20417,7 @@ def _provider_source_fingerprints(value, case_path: str, key: str = "") -> dict:
         for index, child in enumerate(value):
             result.update(_provider_source_fingerprints(child, case_path, f"{key}[{index}]"))
         return result
-    basename = key.rsplit(".", 1)[-1]
+    basename = re.sub(r"\[\d+\]$", "", key.rsplit(".", 1)[-1])
     if basename not in _ASSET_SOURCE_REFERENCE_KEYS or not isinstance(value, str) or not value.strip():
         return result
     try:
@@ -20033,6 +20488,15 @@ def build_case_asset_graph(case_cfg: dict, case_path: str) -> dict:
             "spec": inlet_specs,
         })
 
+    if case_cfg.get("immersed_bodies"):
+        providers.append({
+            "kind": "immersed-surfaces",
+            "provider": "immersed-surface",
+            "execution": "precomputable",
+            "dependencies": [],
+            "spec": copy.deepcopy(case_cfg["immersed_bodies"]),
+        })
+
     # A provider's identity has to cover every case value its build reads, not only its
     # own configuration subtree. The grid build nondimensionalizes by
     # properties.scaling.length_ref and validates against the declared block count;
@@ -20067,6 +20531,8 @@ def build_case_asset_graph(case_cfg: dict, case_path: str) -> dict:
             ),
         },
     }
+
+    build_contexts["immersed-surfaces"] = {"length_ref": scaling.get("length_ref")}
 
     # Hash in dependency order so a provider built on top of another re-identifies when
     # the thing it was built from changes.
@@ -20150,6 +20616,7 @@ def _asset_payload_files(build_root: str, kind: str) -> list:
         "grid": ["inputs/grid", "output/analysis/metrics", "output/visualization/precompute"],
         "initial-condition": ["inputs/initial_condition", "output/analysis/spectra", "output/analysis/metrics"],
         "inlet-profiles": ["inputs/inlet_profiles"],
+        "immersed-surfaces": ["inputs/surfaces"],
     }[kind]
     result = []
     for relative in roots:
@@ -20160,6 +20627,7 @@ def _asset_payload_files(build_root: str, kind: str) -> list:
         "grid": {"grid.generated.picgrid", "grid.converted.picgrid"},
         "initial-condition": {"initial_condition.generated.dat"},
         "inlet-profiles": set(),
+        "immersed-surfaces": set(),
     }[kind]
     return [
         path for path in dict.fromkeys(result)
@@ -20234,6 +20702,11 @@ def _build_selected_asset_payloads(build_root: str, case_cfg: dict, case_path: s
             {"Case": case_path},
         )
         record_changes("inlet-profiles", before)
+
+    if "immersed-surfaces" in selected_kinds:
+        before = fingerprint("immersed-surfaces")
+        stage_immersed_surfaces(build_root, case_cfg, case_path)
+        record_changes("immersed-surfaces", before)
 
     if "initial-condition" in selected_kinds:
         before = fingerprint("initial-condition")
@@ -20440,6 +20913,11 @@ def _build_asset_inspection(kind: str, build_root: str, provider: dict,
             os.path.basename(path) for path in payload_files
             if path.endswith(".picslice")
         )
+
+    elif kind == "immersed-surfaces":
+        validation["surfaces"] = {
+            os.path.basename(path): _picsurf_summary(path) for path in payload_files if path.endswith(".picsurf")
+        }
 
     validation_path = os.path.join(inspection_dir, "validation.json")
     write_json_file(validation_path, validation)
@@ -26767,6 +27245,8 @@ def organize_initialized_workspace(workspace_root: str, template_name: str,
                 home = "config/initial_conditions"
             elif "inlet" in dotted or "boundary_conditions" in dotted:
                 home = "config/inlet_profiles"
+            elif "immersed_bodies" in dotted:
+                home = "inputs/surfaces"
             else:
                 home = "config"
             destination = os.path.join(workspace_root, *home.split("/"), os.path.basename(origin))
@@ -26829,6 +27309,7 @@ def organize_initialized_workspace(workspace_root: str, template_name: str,
         ".picgrid": "inputs/grids",
         ".vts": "inputs/grids",
         ".picslice": "inputs/inlet_profiles",
+        ".stl": "inputs/surfaces",
         ".dat": "inputs/initial_conditions",
     }
     input_moves = {}
@@ -26908,6 +27389,7 @@ WORKSPACE_INPUT_DIRECTORIES = {
     "grid": "inputs/grids",
     "initial-condition": "inputs/initial_conditions",
     "inlet-profile": "inputs/inlet_profiles",
+    "immersed-surface": "inputs/surfaces",
     "reference-field": "inputs/reference_fields",
 }
 

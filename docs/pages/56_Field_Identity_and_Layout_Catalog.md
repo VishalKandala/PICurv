@@ -116,6 +116,9 @@ each first cell beside a wall, the RMS of the friction velocity over that cell's
 vector per wall-face element, kept in the dummy cell of that element's face, so the two faces
 of an edge cell never share a slot.
 
+`SurfaceDistance` exists only on the finest level of a case with `immersed_bodies`. Setup
+rebuilds it from the surfaces, so it is not checkpointed; the dummy cells of a non-periodic axis hold 0.
+
 `InflowFluctuation` exists only when an inlet has `fluctuations` (`-inflow_fluctuations`). It holds
 each such inlet's digital-filter state in the inlet's dummy plane and is written to checkpoints and
 restored, so a restart continues the filter (@ref p44_cap_prescribed_velocity).
@@ -181,7 +184,7 @@ The catalog groups fields by layout as follows:
 
 - node-centered: `Coordinates`, `CellScalarAtCorner`, and `CellVectorAtCorner`;
 - shifted cell-centered: `Ucat`, `P`, `Nu_t`, `CS`, `Utau`, `WallStress`, `InflowFluctuation`, `Diffusivity`,
-  `DiffusivityGradient`, `CellType`, `Aj`, `Cent`, `Phi`, `Psi`,
+  `DiffusivityGradient`, `CellType`, `SurfaceDistance`, `Aj`, `Cent`, `Phi`, `Psi`,
   `ParticleCount`, `PostScalar`,
   `PostVector`, `Qcrit`, `SearchCellSize`, `DualPlaneNormalI`, `DualPlaneNormalJ`,
   `DualPlaneNormalK`, `DualPlaneCentroidI`, `DualPlaneCentroidJ`, and `DualPlaneCentroidK`;

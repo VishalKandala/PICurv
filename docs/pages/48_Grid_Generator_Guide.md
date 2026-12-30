@@ -545,6 +545,9 @@ A wall is these laid end to end along the streamwise axis. Every segment takes `
 
 @htmlinclude generated/capability_inventory_grid_transform.html
 
+The `transforms` of an immersed body (@ref p07_bodies_sec) are the same operations, less `permute` and
+`reverse`. A grid and a body each have their own list: transforming one does not move the other.
+
 Transforms apply after the geometry map, in the order given, and compose on top of the `origin` placement rather than replacing it. Every kind takes `kind:key=value,key=value`.
 
 @subsection p48_cap_xform_anchor_sub anchor

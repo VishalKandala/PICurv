@@ -39,6 +39,7 @@ typedef enum {
     FIELD_ID_ETA,
     FIELD_ID_ZET,
     FIELD_ID_CELL_TYPE,
+    FIELD_ID_SURFACE_DISTANCE,
     FIELD_ID_AJ,
     FIELD_ID_CENT,
     FIELD_ID_CENTX,
@@ -113,7 +114,8 @@ typedef enum {
     FIELD_AVAILABILITY_LES_DYNAMIC  = 1u << 2,
     FIELD_AVAILABILITY_PARTICLES    = 1u << 4,
     FIELD_AVAILABILITY_WALL_MODEL   = 1u << 5,
-    FIELD_AVAILABILITY_INFLOW_FLUCTUATION = 1u << 6
+    FIELD_AVAILABILITY_INFLOW_FLUCTUATION = 1u << 6,
+    FIELD_AVAILABILITY_IMMERSED_BODY = 1u << 7
 } FieldAvailability;
 
 /** @brief Operations supported by a catalog entry. */
