@@ -1376,10 +1376,18 @@ model or LES treatment applies at a body.
 
 Steady laminar flow between two cylinders, the inner one turning, was compared with its exact solution on 32,
 64, 128 and 256 uniform cells a side, on the local debug build. The rms velocity error in the fluid
-cells fell with order 1.8, 2.0 and 2.0, and the pressure error with order 1.9, 1.8 and 1.6. The
-error of the torque fell with order 0.7 to 1.3, to 2.3 percent on the inner cylinder, of 102 cells
-across, and 1.1 percent on the outer. In that flow nothing moves toward a surface, so it does not
-test that part of the velocity.
+cells fell with order 1.8, 2.0 and 2.0, and the pressure error with order 1.9, 1.8 and 1.6. The error
+of `torque` fell from 2.4 percent to below 0.1 percent on both cylinders; that of `surface_torque`
+only to 2.3 percent on the inner cylinder, of 102 cells across, and 1.1 percent on the outer. In that flow
+nothing moves toward a surface, so it does not test that part of the velocity.
+
+Steady flow past a cylinder in a channel at Reynolds number 20 (the DFG benchmark 2D-1, drag
+coefficient 5.580) was computed with 5.4, 7.8, 10.7 and 15.6 cells across the cylinder, on the same build. The drag of
+`pressure_force` and `viscous_force` is 20.6, 15.2, 9.0 and 4.8 percent high, and with `momentum_inflow` 19.3,
+13.5, 8.0 and 4.2. The drag of the `surface_` columns is 27.3, 22.6, 20.3 and 16.5 percent low:
+momentum is not conserved in the cells whose velocity is interpolated, so what the surface feels there is not what
+the fluid loses. Use the `surface_` columns for the split between pressure and friction along the surface, not
+for the total. The lift, 0.011 in the benchmark, is not resolved on these grids.
 
 A steady state is reached slowly where \f$ \nu \, \Delta t / h^2 \f$ is large: the pressure update then
 takes many steps to settle the small scales. Between those cylinders on 64 cells a side, a time
@@ -1399,19 +1407,30 @@ prints every cell next to a body with its wall point and donors. `CellType` is i
 | `area` [m^2] | Area of the grid faces between fluid cells and the cells next to the body |
 | `net_flow_removed` [m^3/s] | Net flow into the body that was removed before the pressure solve |
 | `correction_speed` [m/s] | That flow over `area` |
-| `wetted_area` [m^2] | Area of the surface inside the domain and outside the other bodies |
-| `pressure_force_{x,y,z}` [N] | Force of the fluid's pressure on the body |
-| `friction_force_{x,y,z}` [N] | Force of the viscous stress on the body |
+| `pressure_force_{x,y,z}` [N] | Force of the fluid's pressure on the body, through those grid faces |
+| `viscous_force_{x,y,z}` [N] | Force of the viscous stress on the body, through the same faces |
 | `torque_{x,y,z}` [N m] | Torque of both forces about the origin of the coordinates |
+| `momentum_inflow_{x,y,z}` [N] | Momentum per second that the flow carries through the same faces towards the body; in neither force |
+| `wetted_area` [m^2] | Area of the surface inside the domain and outside the other bodies |
+| `surface_pressure_force_{x,y,z}` [N] | Force of the pressure, summed over that surface instead |
+| `surface_friction_force_{x,y,z}` [N] | Force of the friction on that surface |
+| `surface_torque_{x,y,z}` [N m] | Torque of both surface forces about the origin |
 
-**Force and torque.** Setup cuts the surface into pieces no longer than the thinnest side of the cells
-beside it, clips them at the domain faces and leaves out what another body covers. A cylinder that
+**Force and torque.** The force on a body is summed over the grid faces between fluid cells and the
+cells of type 1 beside it. Each face takes the pressure of its fluid cell and the viscous stress
+\f$ \mu (\nabla \mathbf{u} + \nabla \mathbf{u}^T) \f$ at its cell of type 1, whose differences leave out solid cells and
+cells outside the domain. The faces lie up to two cells off the surface, so the flow through them is not
+zero: `momentum_inflow` is what it carries, by the mean velocity of the two cells. The viscosity is the
+molecular one. The torque about another point \f$ \mathbf{c} \f$ is the recorded one less
+\f$ \mathbf{c} \times \mathbf{F} \f$.
+
+The `surface_` columns sum over the body's surface. Setup cuts it into pieces no longer than the thinnest side of
+the cells beside it, clips them at the domain faces and leaves out what another body covers. A cylinder that
 extends past a periodic span therefore counts one span. Each piece takes the pressure of the nearest
 cell of type 1, and the friction \f$ \mu \, \partial \mathbf{u} / \partial n \f$ of the straight line that
 sets that cell's velocity, without its part along the normal; a `surface_velocity` adds
 \f$ \mu \nabla_s (\mathbf{u}_{surface} \cdot \mathbf{n}) \f$, which cancels the friction of fluid that turns with a
-body. The viscosity is the molecular one. The slope is first-order accurate in the cell size. The torque about another
-point \f$ \mathbf{c} \f$ is the recorded one less \f$ \mathbf{c} \times \mathbf{F} \f$. A surface with needle-thin
+body. The slope is first-order accurate in the cell size. A surface with needle-thin
 triangles, or one that extends far past the domain, is cut into many more pieces than its wetted part
 needs, which lengthens setup.
 
