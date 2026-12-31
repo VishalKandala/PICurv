@@ -1318,7 +1318,7 @@ PetscErrorCode BalanceImmersedBodyFlux(UserCtx *user)
 }
 
 /* ------------------------------------------------------------------------- */
-/*                           Force on the surfaces                           */
+/*                            Force on the bodies                            */
 /* ------------------------------------------------------------------------- */
 
 /** @brief A triangle being cut into pieces. */
@@ -1606,23 +1606,115 @@ PetscErrorCode BuildImmersedSurfacePatches(UserCtx *user)
     PetscFunctionReturn(0);
 }
 
-/**
- * @brief Implementation of \ref ComputeImmersedBodyForces().
- * @see ComputeImmersedBodyForces()
- */
-PetscErrorCode ComputeImmersedBodyForces(UserCtx *user)
+/** @brief The sums ComputeImmersedBodyForces() keeps for each body. */
+enum { FACE_PRESSURE, FACE_VISCOUS, FACE_TORQUE, FACE_MOMENTUM, SURFACE_PRESSURE, SURFACE_FRICTION, SURFACE_TORQUE, FORCE_SUM_COUNT };
+
+/** @brief Add the pressure, viscous stress and momentum through the faces between fluid and boundary cells to each body's sums. */
+static PetscErrorCode SumForcesOverFaces(UserCtx *user, Cmpnts *sums)
 {
-    SimCtx            *simCtx = user->simCtx;
-    const PetscReal    viscosity = 1.0 / simCtx->ren;
-    const PetscReal ***pressure = NULL;
-    const Cmpnts    ***ucat = NULL;
-    PetscMPIInt        sum_count;
-    Cmpnts            *sums = NULL; /* Per body: pressure force, friction force, torque. */
+    const PetscReal    viscosity = 1.0 / user->simCtx->ren;
+    const PetscInt     extent[3] = {user->info.mx, user->info.my, user->info.mz};
+    const Vec          metric_vectors[3] = {user->lCsi, user->lEta, user->lZet};
+    const Vec          gradient_metric_vectors[3] = {user->lICsi, user->lJEta, user->lKZet}; /* These belong to the inverse volumes. */
+    const Vec          inverse_volume_vectors[3] = {user->lIAj, user->lJAj, user->lKAj};
+    const Vec          face_centre_vectors[3] = {user->lCentx, user->lCenty, user->lCentz};
+    const Cmpnts    ***metric[3] = {NULL, NULL, NULL}, ***face_centre[3] = {NULL, NULL, NULL}, ***ucat = NULL, ***ucont = NULL;
+    const Cmpnts    ***gradient_metric[3] = {NULL, NULL, NULL};
+    const PetscReal ***inverse_volume[3] = {NULL, NULL, NULL}, ***pressure = NULL, ***cell_type = NULL;
+    const Cmpnts       zero = {0.0, 0.0, 0.0};
+    PetscBool          periodic[3];
 
     PetscFunctionBeginUser;
-    PROFILE_FUNCTION_BEGIN;
-    PetscCall(PetscMPIIntCast(9 * simCtx->immersedBodyCount, &sum_count));
-    PetscCall(PetscCalloc1(3 * simCtx->immersedBodyCount, &sums));
+    PROFILE_HELPER_BEGIN;
+    GetPeriodicAxes(user->simCtx, periodic);
+    for (int axis = 0; axis < 3; ++axis) {
+        PetscCall(DMDAVecGetArrayRead(user->fda, metric_vectors[axis], (void *)&metric[axis]));
+        PetscCall(DMDAVecGetArrayRead(user->fda, face_centre_vectors[axis], (void *)&face_centre[axis]));
+        PetscCall(DMDAVecGetArrayRead(user->fda, gradient_metric_vectors[axis], (void *)&gradient_metric[axis]));
+        PetscCall(DMDAVecGetArrayRead(user->da, inverse_volume_vectors[axis], (void *)&inverse_volume[axis]));
+    }
+    PetscCall(DMDAVecGetArrayRead(user->fda, user->lUcat, (void *)&ucat));
+    PetscCall(DMDAVecGetArrayRead(user->fda, user->lUcont, (void *)&ucont));
+    PetscCall(DMDAVecGetArrayRead(user->da, user->lP, (void *)&pressure));
+    PetscCall(DMDAVecGetArrayRead(user->da, user->lCellType, (void *)&cell_type));
+    for (PetscInt n = 0; n < user->immersed_boundary_cell_count; ++n) {
+        const struct ImmersedBoundaryCell *cell = &user->immersed_boundary_cells[n];
+        const PetscInt                     here[3] = {cell->i, cell->j, cell->k};
+        const Cmpnts                       cell_velocity = ucat[cell->k][cell->j][cell->i];
+        Cmpnts                            *sum = &sums[FORCE_SUM_COUNT * cell->body];
+        Cmpnts                             gradient[3] = {zero, zero, zero}; /* Of the x, y and z velocity. */
+
+        /* Along each axis the difference is central, or one-sided where the other neighbour is solid or
+           outside the domain, whose velocity is not the fluid's. */
+        for (int axis = 0; axis < 3; ++axis) {
+            const int step[3] = {axis == 0, axis == 1, axis == 2};
+            Cmpnts    change = zero, scaled_metric = zero;
+            int       sides = 0;
+
+            for (int side = 0; side < 2; ++side) {
+                const PetscInt offset = side ? 1 : -1, face_offset = side - 1;
+                const PetscInt i = here[0] + offset * step[0], j = here[1] + offset * step[1], k = here[2] + offset * step[2];
+                const PetscInt face_i = here[0] + face_offset * step[0], face_j = here[1] + face_offset * step[1], face_k = here[2] + face_offset * step[2];
+
+                if (!periodic[axis] && (here[axis] + offset == 0 || here[axis] + offset == extent[axis] - 1)) continue;
+                if (CellIsSolid(cell_type[k][j][i])) continue;
+                change = AddScaled(change, offset, Difference(ucat[k][j][i], cell_velocity));
+                scaled_metric = AddScaled(scaled_metric, inverse_volume[axis][face_k][face_j][face_i], gradient_metric[axis][face_k][face_j][face_i]);
+                sides++;
+            }
+            if (sides == 0) continue;
+            for (int component = 0; component < 3; ++component)
+                gradient[component] = AddScaled(gradient[component], Component(change, component) / (sides * sides), scaled_metric);
+        }
+
+        for (int axis = 0; axis < 3; ++axis) {
+            const int step[3] = {axis == 0, axis == 1, axis == 2};
+
+            for (int side = 0; side < 2; ++side) {
+                const PetscInt offset = side ? 1 : -1, face_offset = side - 1;
+                const PetscInt i = here[0] + offset * step[0], j = here[1] + offset * step[1], k = here[2] + offset * step[2];
+                const PetscInt face_i = here[0] + face_offset * step[0], face_j = here[1] + face_offset * step[1], face_k = here[2] + face_offset * step[2];
+                Cmpnts         area_vector, pressure_force, viscous_force;
+
+                if (!periodic[axis] && (here[axis] + offset == 0 || here[axis] + offset == extent[axis] - 1)) continue;
+                if (!CellIsFluid(cell_type[k][j][i])) continue;
+                area_vector = AddScaled(zero, offset, metric[axis][face_k][face_j][face_i]); /* Into the fluid. */
+                pressure_force = AddScaled(zero, -pressure[k][j][i], area_vector);
+                viscous_force.x = viscosity * (DotProduct(gradient[0], area_vector) + gradient[0].x * area_vector.x + gradient[1].x * area_vector.y + gradient[2].x * area_vector.z);
+                viscous_force.y = viscosity * (DotProduct(gradient[1], area_vector) + gradient[0].y * area_vector.x + gradient[1].y * area_vector.y + gradient[2].y * area_vector.z);
+                viscous_force.z = viscosity * (DotProduct(gradient[2], area_vector) + gradient[0].z * area_vector.x + gradient[1].z * area_vector.y + gradient[2].z * area_vector.z);
+                sum[FACE_PRESSURE] = AddScaled(sum[FACE_PRESSURE], 1.0, pressure_force);
+                sum[FACE_VISCOUS] = AddScaled(sum[FACE_VISCOUS], 1.0, viscous_force);
+                sum[FACE_TORQUE] = AddScaled(sum[FACE_TORQUE], 1.0,
+                                             CrossProduct(face_centre[axis][face_k][face_j][face_i], AddScaled(pressure_force, 1.0, viscous_force)));
+                sum[FACE_MOMENTUM] = AddScaled(sum[FACE_MOMENTUM], -0.5 * offset * Component(ucont[face_k][face_j][face_i], axis),
+                                               AddScaled(cell_velocity, 1.0, ucat[k][j][i]));
+            }
+        }
+    }
+    PetscCall(DMDAVecRestoreArrayRead(user->da, user->lCellType, (void *)&cell_type));
+    PetscCall(DMDAVecRestoreArrayRead(user->da, user->lP, (void *)&pressure));
+    PetscCall(DMDAVecRestoreArrayRead(user->fda, user->lUcont, (void *)&ucont));
+    PetscCall(DMDAVecRestoreArrayRead(user->fda, user->lUcat, (void *)&ucat));
+    for (int axis = 0; axis < 3; ++axis) {
+        PetscCall(DMDAVecRestoreArrayRead(user->da, inverse_volume_vectors[axis], (void *)&inverse_volume[axis]));
+        PetscCall(DMDAVecRestoreArrayRead(user->fda, gradient_metric_vectors[axis], (void *)&gradient_metric[axis]));
+        PetscCall(DMDAVecRestoreArrayRead(user->fda, face_centre_vectors[axis], (void *)&face_centre[axis]));
+        PetscCall(DMDAVecRestoreArrayRead(user->fda, metric_vectors[axis], (void *)&metric[axis]));
+    }
+    PROFILE_HELPER_END;
+    PetscFunctionReturn(0);
+}
+
+/** @brief Add the pressure and friction on the pieces of the wetted surface to each body's sums. */
+static PetscErrorCode SumForcesOverSurface(UserCtx *user, Cmpnts *sums)
+{
+    const PetscReal    viscosity = 1.0 / user->simCtx->ren;
+    const PetscReal ***pressure = NULL;
+    const Cmpnts    ***ucat = NULL;
+
+    PetscFunctionBeginUser;
+    PROFILE_HELPER_BEGIN;
     PetscCall(DMDAVecGetArrayRead(user->da, user->P, (void *)&pressure));
     PetscCall(DMDAVecGetArrayRead(user->fda, user->Ucat, (void *)&ucat));
     for (PetscInt n = 0; n < user->immersed_surface_patch_count; ++n) {
@@ -1633,23 +1725,49 @@ PetscErrorCode ComputeImmersedBodyForces(UserCtx *user)
         const Cmpnts    normal = AddScaled(zero, 1.0 / area, patch->area_vector);
         const Cmpnts    velocity_change = Difference(ucat[cell->k][cell->j][cell->i], cell->surface_velocity);
         Cmpnts          shear = AddScaled(cell->surface_shear, 1.0 / cell->wall_distance, velocity_change);
-        Cmpnts          pressure_force, friction_force, *sum = &sums[3 * cell->body];
+        Cmpnts          pressure_force, friction_force, *sum = &sums[FORCE_SUM_COUNT * cell->body];
 
         shear = AddScaled(shear, -DotProduct(shear, normal), normal);
         pressure_force = AddScaled(zero, -pressure[cell->k][cell->j][cell->i], patch->area_vector);
         friction_force = AddScaled(zero, viscosity * area, shear);
-        sum[0] = AddScaled(sum[0], 1.0, pressure_force);
-        sum[1] = AddScaled(sum[1], 1.0, friction_force);
-        sum[2] = AddScaled(sum[2], 1.0, CrossProduct(patch->centre, AddScaled(pressure_force, 1.0, friction_force)));
+        sum[SURFACE_PRESSURE] = AddScaled(sum[SURFACE_PRESSURE], 1.0, pressure_force);
+        sum[SURFACE_FRICTION] = AddScaled(sum[SURFACE_FRICTION], 1.0, friction_force);
+        sum[SURFACE_TORQUE] = AddScaled(sum[SURFACE_TORQUE], 1.0, CrossProduct(patch->centre, AddScaled(pressure_force, 1.0, friction_force)));
     }
     PetscCall(DMDAVecRestoreArrayRead(user->fda, user->Ucat, (void *)&ucat));
     PetscCall(DMDAVecRestoreArrayRead(user->da, user->P, (void *)&pressure));
+    PROFILE_HELPER_END;
+    PetscFunctionReturn(0);
+}
+
+/**
+ * @brief Implementation of \ref ComputeImmersedBodyForces().
+ * @see ComputeImmersedBodyForces()
+ */
+PetscErrorCode ComputeImmersedBodyForces(UserCtx *user)
+{
+    SimCtx     *simCtx = user->simCtx;
+    PetscMPIInt sum_count;
+    Cmpnts     *sums = NULL;
+
+    PetscFunctionBeginUser;
+    PROFILE_FUNCTION_BEGIN;
+    PetscCall(PetscMPIIntCast(3 * FORCE_SUM_COUNT * simCtx->immersedBodyCount, &sum_count));
+    PetscCall(PetscCalloc1(FORCE_SUM_COUNT * simCtx->immersedBodyCount, &sums));
+    PetscCall(SumForcesOverFaces(user, sums));
+    PetscCall(SumForcesOverSurface(user, sums));
     PetscCallMPI(MPI_Allreduce(MPI_IN_PLACE, sums, sum_count, MPIU_REAL, MPI_SUM, PETSC_COMM_WORLD));
     for (PetscInt n = 0; n < simCtx->immersedBodyCount; ++n) {
         struct ImmersedBody *body = &simCtx->immersedBodies[n];
-        body->pressure_force = sums[3 * n];
-        body->friction_force = sums[3 * n + 1];
-        body->torque = sums[3 * n + 2];
+        const Cmpnts        *sum = &sums[FORCE_SUM_COUNT * n];
+
+        body->pressure_force = sum[FACE_PRESSURE];
+        body->viscous_force = sum[FACE_VISCOUS];
+        body->torque = sum[FACE_TORQUE];
+        body->momentum_inflow = sum[FACE_MOMENTUM];
+        body->surface_pressure_force = sum[SURFACE_PRESSURE];
+        body->surface_friction_force = sum[SURFACE_FRICTION];
+        body->surface_torque = sum[SURFACE_TORQUE];
     }
     PetscCall(PetscFree(sums));
     PROFILE_FUNCTION_END;
@@ -1675,19 +1793,28 @@ PetscErrorCode LogImmersedBodyDiagnostics(UserCtx *user)
 
         PetscCall(PicurvPhysicalTime(simCtx, simCtx->ti, &physical_time));
         PetscCall(PicurvOpenDiagnosticsCsv(simCtx, simCtx->analysis_dir, "immersed_bodies.csv",
-                                           "step,physical_time,body,area,net_flow_removed,correction_speed,wetted_area,"
+                                           "step,physical_time,body,area,net_flow_removed,correction_speed,"
                                            "pressure_force_x,pressure_force_y,pressure_force_z,"
-                                           "friction_force_x,friction_force_y,friction_force_z,torque_x,torque_y,torque_z", &file));
+                                           "viscous_force_x,viscous_force_y,viscous_force_z,torque_x,torque_y,torque_z,"
+                                           "momentum_inflow_x,momentum_inflow_y,momentum_inflow_z,wetted_area,"
+                                           "surface_pressure_force_x,surface_pressure_force_y,surface_pressure_force_z,"
+                                           "surface_friction_force_x,surface_friction_force_y,surface_friction_force_z,"
+                                           "surface_torque_x,surface_torque_y,surface_torque_z", &file));
         for (PetscInt n = 0; n < simCtx->immersedBodyCount; ++n) {
             const struct ImmersedBody *body = &simCtx->immersedBodies[n];
-            fprintf(file, "%d,%.10e,%s,%.10e,%.10e,%.10e,", (int)simCtx->step, (double)physical_time, body->name,
+            const Cmpnts    vectors[7] = {body->pressure_force, body->viscous_force, body->torque, body->momentum_inflow,
+                                          body->surface_pressure_force, body->surface_friction_force, body->surface_torque};
+            const PetscReal scales[7] = {force_scale, force_scale, torque_scale, force_scale, force_scale, force_scale, torque_scale};
+
+            fprintf(file, "%d,%.10e,%s,%.10e,%.10e,%.10e", (int)simCtx->step, (double)physical_time, body->name,
                     (double)(body->flux_area * L_ref * L_ref), (double)(body->net_flux * U_ref * L_ref * L_ref),
                     (double)(body->flux_area > 0.0 ? body->net_flux * U_ref / body->flux_area : 0.0));
-            fprintf(file, "%.10e,%.10e,%.10e,%.10e,%.10e,%.10e,%.10e,%.10e,%.10e,%.10e\n", (double)(body->wetted_area * L_ref * L_ref),
-                    (double)(body->pressure_force.x * force_scale), (double)(body->pressure_force.y * force_scale),
-                    (double)(body->pressure_force.z * force_scale), (double)(body->friction_force.x * force_scale),
-                    (double)(body->friction_force.y * force_scale), (double)(body->friction_force.z * force_scale),
-                    (double)(body->torque.x * torque_scale), (double)(body->torque.y * torque_scale), (double)(body->torque.z * torque_scale));
+            for (int entry = 0; entry < 7; ++entry) {
+                if (entry == 4) fprintf(file, ",%.10e", (double)(body->wetted_area * L_ref * L_ref));
+                fprintf(file, ",%.10e,%.10e,%.10e", (double)(vectors[entry].x * scales[entry]), (double)(vectors[entry].y * scales[entry]),
+                        (double)(vectors[entry].z * scales[entry]));
+            }
+            fprintf(file, "\n");
         }
         PetscCheck(fclose(file) == 0, PETSC_COMM_SELF, PETSC_ERR_FILE_WRITE, "Unable to close the immersed-body diagnostics file.");
     }

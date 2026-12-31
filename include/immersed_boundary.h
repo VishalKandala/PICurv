@@ -48,10 +48,15 @@ struct ImmersedBody {
     PetscInt64            reduced_donor_cells; /**< Those left with fewer than three donors. */
     PetscReal             flux_area;       /**< Area of the faces between fluid cells and this body's boundary cells. */
     PetscReal             net_flux;        /**< Flux into the body through them before the last BalanceImmersedBodyFlux(). */
+    /* Set by ComputeImmersedBodyForces(), per unit density. Torques are about the origin of the coordinates. */
+    Cmpnts                pressure_force;  /**< Force of the fluid's pressure through the faces between fluid cells and this body's boundary cells. */
+    Cmpnts                viscous_force;   /**< Force of the viscous stress through them. */
+    Cmpnts                torque;          /**< Torque of both. */
+    Cmpnts                momentum_inflow; /**< Momentum the flow carries into the body's boundary cells through them; in neither force. */
     PetscReal             wetted_area;     /**< Area of its surface inside the domain and outside the other bodies. */
-    Cmpnts                pressure_force;  /**< Force of the fluid's pressure on the body, per unit density; set by ComputeImmersedBodyForces(). */
-    Cmpnts                friction_force;  /**< Force of the viscous stress on it. */
-    Cmpnts                torque;          /**< Torque of both about the origin of the coordinates. */
+    Cmpnts                surface_pressure_force; /**< Force of the pressure, summed over that surface instead. */
+    Cmpnts                surface_friction_force; /**< Force of the friction on it. */
+    Cmpnts                surface_torque;  /**< Torque of both. */
 };
 
 /** @brief What the velocity of one CELL_IMMERSED_BOUNDARY cell is set from. */
@@ -254,13 +259,16 @@ PetscErrorCode ReconstructImmersedVelocity(UserCtx *user, PetscBool set_fluxes);
 PetscErrorCode BalanceImmersedBodyFlux(UserCtx *user);
 
 /**
- * @brief Integrate the fluid's pressure and viscous stress over each body's wetted surface.
- * @details Every piece of the surface takes the pressure of its boundary cell, and the friction of
- *          the straight line that sets that cell's velocity: the change of the velocity along the
- *          surface over the wall distance, plus `surface_shear` where the surface moves. The
- *          viscosity is the molecular one. Sets each body's `pressure_force`, `friction_force` and
- *          `torque`, in solver units. Collective.
- * @param[in] user Block on the finest level, with `Ucat` and `P` current.
+ * @brief Compute the force and torque of the fluid on each body, over the grid's faces and over the surface.
+ * @details The first sum runs over the faces between fluid cells and the body's boundary cells: each
+ *          takes the pressure of its fluid cell and the viscous stress of its boundary cell, whose
+ *          velocity gradient leaves out solid cells. The momentum carried through the same faces is
+ *          kept apart as `momentum_inflow`. The second sum runs over the wetted surface: every piece
+ *          takes the pressure of its boundary cell, and the friction of the straight line that sets
+ *          that cell's velocity: the change of the velocity along the surface over the wall distance,
+ *          plus `surface_shear` where the surface moves. The viscosity is the molecular one in both.
+ *          Results are in solver units. Collective.
+ * @param[in] user Block on the finest level, with `Ucat`, `Ucont`, `P` and their local copies current.
  * @return PetscErrorCode 0 on success.
  */
 PetscErrorCode ComputeImmersedBodyForces(UserCtx *user);
