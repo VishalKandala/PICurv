@@ -1372,15 +1372,48 @@ bodies differ, has the velocity inside the bodies set to zero.
 
 **Accuracy.** The straight line assumes the donors lie where the velocity is linear in wall distance: in
 laminar flow a grid that resolves the wall layer, in turbulent flow the viscous sublayer. No wall
-model or LES treatment applies at a body. The order of accuracy and the drag have not been measured.
+model or LES treatment applies at a body.
+
+Steady laminar flow between two cylinders, the inner one turning, was compared with its exact solution on 32,
+64, 128 and 256 uniform cells a side, on the local debug build. The rms velocity error in the fluid
+cells fell with order 1.8, 2.0 and 2.0, and the pressure error with order 1.9, 1.8 and 1.6. The
+error of the torque fell with order 0.7 to 1.3, to 2.3 percent on the inner cylinder, of 102 cells
+across, and 1.1 percent on the outer. In that flow nothing moves toward a surface, so it does not
+test that part of the velocity.
+
+A steady state is reached slowly where \f$ \nu \, \Delta t / h^2 \f$ is large: the pressure update then
+takes many steps to settle the small scales. Between those cylinders on 64 cells a side, a time
+step of 0.005 s (a ratio of 1) settled within 1 s of flow time, and one of 0.05 s had not
+settled as far after 5 s, on the way to the same state.
 
 **Diagnostics.** The startup banner lists each body with its solid cells, the cells next to it, those in
 pockets and those with fewer than three donors. A body that holds no cell centre, and lost donors,
 are warnings. `LOG_IMMERSED_BOUNDARY_CELLS` in `logging.enabled_functions` with `verbosity: VERBOSE`
 prints every cell next to a body with its wall point and donors. `CellType` is in every checkpoint.
-`<run.analysis.metrics>/immersed_bodies.csv` records, per step and body, the area of its faces, the net
-flow removed before the pressure solve [m^3/s], and that flow over the area [m/s], positive into the body.
 `Continuity_Metrics.csv` counts every fluid cell, those beside a body included.
+
+`<run.analysis.metrics>/immersed_bodies.csv` (`picurv summarize --table immersed-bodies`) has one row per step and body:
+
+| Column | Meaning |
+|---|---|
+| `area` [m^2] | Area of the grid faces between fluid cells and the cells next to the body |
+| `net_flow_removed` [m^3/s] | Net flow into the body that was removed before the pressure solve |
+| `correction_speed` [m/s] | That flow over `area` |
+| `wetted_area` [m^2] | Area of the surface inside the domain and outside the other bodies |
+| `pressure_force_{x,y,z}` [N] | Force of the fluid's pressure on the body |
+| `friction_force_{x,y,z}` [N] | Force of the viscous stress on the body |
+| `torque_{x,y,z}` [N m] | Torque of both forces about the origin of the coordinates |
+
+**Force and torque.** Setup cuts the surface into pieces no longer than the thinnest side of the cells
+beside it, clips them at the domain faces and leaves out what another body covers. A cylinder that
+extends past a periodic span therefore counts one span. Each piece takes the pressure of the nearest
+cell of type 1, and the friction \f$ \mu \, \partial \mathbf{u} / \partial n \f$ of the straight line that
+sets that cell's velocity, without its part along the normal; a `surface_velocity` adds
+\f$ \mu \nabla_s (\mathbf{u}_{surface} \cdot \mathbf{n}) \f$, which cancels the friction of fluid that turns with a
+body. The viscosity is the molecular one. The slope is first-order accurate in the cell size. The torque about another
+point \f$ \mathbf{c} \f$ is the recorded one less \f$ \mathbf{c} \times \mathbf{F} \f$. A surface with needle-thin
+triangles, or one that extends far past the domain, is cut into many more pieces than its wetted part
+needs, which lengthens setup.
 
 **Refused.**
 - A surface that is open, branches, or changes winding, with a place in metres.

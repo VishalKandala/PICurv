@@ -1320,14 +1320,14 @@ static PetscErrorCode TestPressureOnSphere(void)
     PetscCall(PicurvAssertRealNear(area, f.simCtx->immersedBodies[0].wetted_area, 1.0e-12, "wetted area of a sphere in the fluid"));
     PetscCall(SetSurfacePressure(f.user, 5.0, zero));
     PetscCall(ComputeImmersedBodyForces(f.user));
-    PetscCall(AssertVector(zero, f.simCtx->immersedBodies[0].pressure_force, 1.0e-12, "force of a uniform pressure"));
-    PetscCall(AssertVector(zero, f.simCtx->immersedBodies[0].torque, 1.0e-12, "torque of a uniform pressure"));
+    PetscCall(AssertVector(zero, f.simCtx->immersedBodies[0].surface_pressure_force, 1.0e-12, "force of a uniform pressure"));
+    PetscCall(AssertVector(zero, f.simCtx->immersedBodies[0].surface_torque, 1.0e-12, "torque of a uniform pressure"));
     PetscCall(SetSurfacePressure(f.user, 5.0, gradient));
     PetscCall(ComputeImmersedBodyForces(f.user));
-    PetscCall(AssertVector(force, f.simCtx->immersedBodies[0].pressure_force, 0.03 * 2.0 * volume, "force of a linear pressure"));
-    PetscCall(AssertVector(zero, f.simCtx->immersedBodies[0].friction_force, 0.0, "no friction in fluid at rest"));
+    PetscCall(AssertVector(force, f.simCtx->immersedBodies[0].surface_pressure_force, 0.03 * 2.0 * volume, "force of a linear pressure"));
+    PetscCall(AssertVector(zero, f.simCtx->immersedBodies[0].surface_friction_force, 0.0, "no friction in fluid at rest"));
     PetscCall(AssertVector(Point(centre.y * force.z - centre.z * force.y, centre.z * force.x - centre.x * force.z, centre.x * force.y - centre.y * force.x),
-                           f.simCtx->immersedBodies[0].torque, 0.03 * 2.0 * volume, "torque about the origin"));
+                           f.simCtx->immersedBodies[0].surface_torque, 0.03 * 2.0 * volume, "torque about the origin"));
     PetscCall(DestroyBodyFixture(&f));
     PetscFunctionReturn(0);
 }
@@ -1342,6 +1342,7 @@ static PetscErrorCode TestForceOnObliqueWall(void)
     const PetscReal   cosine = PetscCosReal(PETSC_PI / 6.0), sine = PetscSinReal(PETSC_PI / 6.0);
     const PetscReal   area = 0.45 / (cosine * sine), pressure = 2.0, viscosity = 1.0 / 40.0;
     const Cmpnts      zero = {0.0, 0.0, 0.0};
+    Cmpnts            before_flow_into_wall;
     ImmersedSurface   wall;
     BodyFixture       f;
 
@@ -1359,11 +1360,12 @@ static PetscErrorCode TestForceOnObliqueWall(void)
     f.simCtx->scaling.L_ref = 2.0;
     f.simCtx->scaling.P_ref = 3.0;
     PetscCall(LogImmersedBodyDiagnostics(f.user));
-    PetscCall(AssertVector(Point(-pressure * area * cosine, -pressure * area * sine, 0.0), f.simCtx->immersedBodies[0].pressure_force, 1.0e-11, "pressure on the wall"));
-    PetscCall(AssertVector(Point(-viscosity * area * sine, viscosity * area * cosine, viscosity * area * 0.7), f.simCtx->immersedBodies[0].friction_force, 1.0e-11, "friction on the wall"));
+    before_flow_into_wall = f.simCtx->immersedBodies[0].surface_friction_force;
+    PetscCall(AssertVector(Point(-pressure * area * cosine, -pressure * area * sine, 0.0), f.simCtx->immersedBodies[0].surface_pressure_force, 1.0e-11, "pressure on the wall"));
+    PetscCall(AssertVector(Point(-viscosity * area * sine, viscosity * area * cosine, viscosity * area * 0.7), f.simCtx->immersedBodies[0].surface_friction_force, 1.0e-11, "friction on the wall"));
     {
         /* Flow into the wall, which only an unconverged field has, is no friction. */
-        const Cmpnts before = f.simCtx->immersedBodies[0].friction_force;
+        const Cmpnts before = f.simCtx->immersedBodies[0].surface_friction_force;
         Cmpnts    ***ucat;
         PetscCall(DMDAVecGetArray(f.user->fda, f.user->Ucat, &ucat));
         for (PetscInt n = 0; n < f.user->immersed_boundary_cell_count; ++n) {
@@ -1373,23 +1375,35 @@ static PetscErrorCode TestForceOnObliqueWall(void)
         }
         PetscCall(DMDAVecRestoreArray(f.user->fda, f.user->Ucat, &ucat));
         PetscCall(ComputeImmersedBodyForces(f.user));
-        PetscCall(AssertVector(before, f.simCtx->immersedBodies[0].friction_force, 1.0e-11, "flow into the wall adds no friction"));
+        PetscCall(AssertVector(before, f.simCtx->immersedBodies[0].surface_friction_force, 1.0e-11, "flow into the wall adds no friction"));
     }
     if (f.simCtx->rank == 0) {
-        char   path[PETSC_MAX_PATH_LEN], line[2048] = "";
-        double column[13];
+        const struct ImmersedBody *body = &f.simCtx->immersedBodies[0];
+        const Cmpnts vectors[7] = {body->pressure_force, body->viscous_force, body->torque, body->momentum_inflow,
+                                   body->surface_pressure_force, before_flow_into_wall, body->surface_torque};
+        char   path[PETSC_MAX_PATH_LEN], line[4096] = "", *cursor = line;
+        double column[25];
         FILE  *file;
         PetscCall(PetscSNPrintf(path, sizeof(path), "%s/immersed_bodies.csv", f.simCtx->analysis_dir));
         file = fopen(path, "r");
         PetscCheck(file, PETSC_COMM_SELF, PETSC_ERR_FILE_OPEN, "Cannot read %s.", path);
         while (fgets(line, sizeof(line), file)) { }
         fclose(file);
-        PetscCall(PicurvAssertIntEqual(13, sscanf(line, "%*d,%*f,%*[^,],%lf,%lf,%lf,%lf,%lf,%lf,%lf,%lf,%lf,%lf,%lf,%lf,%lf", &column[0], &column[1], &column[2],
-                                                  &column[3], &column[4], &column[5], &column[6], &column[7], &column[8], &column[9], &column[10], &column[11], &column[12]), "columns of the record"));
-        PetscCall(PicurvAssertRealNear(4.0 * area, column[3], 1.0e-9, "recorded area [m^2]"));
-        PetscCall(PicurvAssertRealNear(-12.0 * pressure * area * cosine, column[4], 1.0e-8, "recorded pressure force [N]"));
-        PetscCall(PicurvAssertRealNear(12.0 * viscosity * area * 0.7, column[9], 1.0e-9, "recorded friction force [N]"));
-        PetscCall(PicurvAssertRealNear(24.0 * f.simCtx->immersedBodies[0].torque.z, column[12], 1.0e-8, "recorded torque [N m]"));
+        for (int skipped = 0; skipped < 3; ++skipped) cursor = strchr(cursor, ',') + 1;
+        for (int n = 0; n < 25; ++n) {
+            PetscCheck(cursor, PETSC_COMM_SELF, PETSC_ERR_FILE_UNEXPECTED, "The record ends after %d values.", n);
+            column[n] = strtod(cursor, &cursor);
+            cursor = (*cursor == ',') ? cursor + 1 : NULL;
+        }
+        PetscCall(PicurvAssertBool((PetscBool)(cursor == NULL), "no more columns"));
+        PetscCall(PicurvAssertRealNear(4.0 * area, column[15], 1.0e-9, "recorded wetted area [m^2]"));
+        PetscCall(PicurvAssertRealNear(-12.0 * pressure * area * cosine, column[16], 1.0e-8, "recorded pressure on the surface [N]"));
+        for (int entry = 0; entry < 7; ++entry) {
+            const PetscReal scale = (entry == 2 || entry == 6) ? 24.0 : 12.0;
+            const double   *found = &column[3 + 3 * entry + (entry > 3)];
+            PetscCall(AssertVector(Point(scale * vectors[entry].x, scale * vectors[entry].y, scale * vectors[entry].z),
+                                   Point(found[0], found[1], found[2]), 1.0e-7, "recorded force or torque in physical units"));
+        }
     }
     PetscCall(DestroyBodyFixture(&f));
     PetscFunctionReturn(0);
@@ -1434,18 +1448,233 @@ static PetscErrorCode TestTorqueOnTurningCylinder(void)
         }
         PetscCall(DMDAVecRestoreArray(f.user->fda, f.user->Ucat, &ucat));
         PetscCall(ComputeImmersedBodyForces(f.user));
-        PetscCall(AssertVector(zero, f.simCtx->immersedBodies[0].pressure_force, 1.0e-12, "uniform pressure on a closed ring"));
-        PetscCall(AssertVector(zero, f.simCtx->immersedBodies[0].friction_force, lagging ? 0.02 * area * 5.0 / 50.0 : 1.0e-11, "friction on the turning cylinder"));
+        PetscCall(AssertVector(zero, f.simCtx->immersedBodies[0].surface_pressure_force, 1.0e-12, "uniform pressure on a closed ring"));
+        PetscCall(AssertVector(zero, f.simCtx->immersedBodies[0].surface_friction_force, lagging ? 0.02 * area * 5.0 / 50.0 : 1.0e-11, "friction on the turning cylinder"));
         {
             const struct ImmersedBody *body = &f.simCtx->immersedBodies[0];
-            const PetscReal about_axis = body->torque.z - (0.5 * body->friction_force.y - 0.52 * body->friction_force.x);
+            const PetscReal about_axis = body->surface_torque.z - (0.5 * body->surface_friction_force.y - 0.52 * body->surface_friction_force.x);
             PetscCall(PicurvAssertRealNear(shear / 50.0 * area * radius, about_axis, lagging ? 0.01 * area * radius * 5.0 / 50.0 : 1.0e-11, "torque about the axis"));
         }
     }
     PetscCall(SetSurfacePressure(f.user, 7.0, Point(2.0, 0.0, 0.0)));
     PetscCall(ComputeImmersedBodyForces(f.user));
-    PetscCall(AssertVector(Point(2.0 * PETSC_PI * radius * radius * span, 0.0, 0.0), f.simCtx->immersedBodies[0].pressure_force,
+    PetscCall(AssertVector(Point(2.0 * PETSC_PI * radius * radius * span, 0.0, 0.0), f.simCtx->immersedBodies[0].surface_pressure_force,
                            0.03 * 2.0 * PETSC_PI * radius * radius, "pressure pushes a container outward"));
+    PetscCall(DestroyBodyFixture(&f));
+    PetscFunctionReturn(0);
+}
+
+/** @brief A field given at a point: the velocity and the pressure. */
+typedef struct LinearFlow {
+    Cmpnts    velocity, gradient[3]; /**< At the origin, and the gradient of its x, y and z component. */
+    PetscReal pressure;              /**< At the origin. */
+    Cmpnts    pressure_gradient;
+} LinearFlow;
+
+/**
+ * @brief Set the flow in every cell that is not solid, a wrong pressure in the boundary cells and a wrong
+ *        velocity in the solid ones, neither of which the force through the faces may use.
+ */
+static PetscErrorCode SetLinearFlow(UserCtx *user, const LinearFlow *flow)
+{
+    const Cmpnts    ***cent;
+    const PetscReal ***cell_type;
+    PetscReal       ***pressure;
+    Cmpnts          ***ucat;
+    PetscInt           lo[3], hi[3];
+
+    PetscFunctionBeginUser;
+    GetOwnedInteriorCellBounds(&user->info, lo, hi);
+    PetscCall(VecSet(user->Ucat, 1.0e3)); /* The layers beyond the domain too. */
+    PetscCall(VecSet(user->P, 1.0e3));
+    PetscCall(DMDAVecGetArrayRead(user->fda, user->lCent, (void *)&cent));
+    PetscCall(DMDAVecGetArrayRead(user->da, user->lCellType, (void *)&cell_type));
+    PetscCall(DMDAVecGetArray(user->fda, user->Ucat, &ucat));
+    PetscCall(DMDAVecGetArray(user->da, user->P, &pressure));
+    for (PetscInt k = lo[2]; k < hi[2]; ++k)
+        for (PetscInt j = lo[1]; j < hi[1]; ++j)
+            for (PetscInt i = lo[0]; i < hi[0]; ++i) {
+                const Cmpnts at = cent[k][j][i], *g = flow->gradient, q = flow->pressure_gradient;
+                if (CellIsFluid(cell_type[k][j][i])) pressure[k][j][i] = flow->pressure + q.x * at.x + q.y * at.y + q.z * at.z;
+                if (CellIsSolid(cell_type[k][j][i])) continue;
+                ucat[k][j][i] = Point(flow->velocity.x + g[0].x * at.x + g[0].y * at.y + g[0].z * at.z,
+                                      flow->velocity.y + g[1].x * at.x + g[1].y * at.y + g[1].z * at.z,
+                                      flow->velocity.z + g[2].x * at.x + g[2].y * at.y + g[2].z * at.z);
+            }
+    PetscCall(DMDAVecRestoreArray(user->da, user->P, &pressure));
+    PetscCall(DMDAVecRestoreArray(user->fda, user->Ucat, &ucat));
+    PetscCall(DMDAVecRestoreArrayRead(user->da, user->lCellType, (void *)&cell_type));
+    PetscCall(DMDAVecRestoreArrayRead(user->fda, user->lCent, (void *)&cent));
+    {
+        const FieldId cell_fields[] = {FIELD_ID_UCAT, FIELD_ID_P};
+        PetscCall(SynchronizePeriodicCellFields(user, 2, cell_fields));
+    }
+    PetscCall(UpdateLocalGhosts(user, FIELD_ID_UCAT));
+    PetscCall(UpdateLocalGhosts(user, FIELD_ID_P));
+    PetscFunctionReturn(0);
+}
+
+/** @brief The cross product of two vectors. */
+static Cmpnts Cross(Cmpnts a, Cmpnts b)
+{
+    return Point(a.y * b.z - a.z * b.y, a.z * b.x - a.x * b.z, a.x * b.y - a.y * b.x);
+}
+
+/** @brief A uniform velocity. */
+static Cmpnts UniformStream(Cmpnts point)
+{
+    (void)point;
+    return Point(0.3, -0.7, 1.1);
+}
+
+/**
+ * @brief A slab against each of the six domain faces in turn, on a grid stretched towards it: the force,
+ *        torque and momentum through its unit area are exact for a linear velocity, a pressure that
+ *        varies away from the slab, and a uniform stream.
+ */
+static PetscErrorCode TestForceThroughFacesOfSlab(void)
+{
+    static const char *const options[3] = {"-im 13\n-jm 11\n-km 9\n-ren 40\n-rxs 1.1\n", "-im 13\n-jm 11\n-km 9\n-ren 40\n-rys 1.1\n",
+                                           "-im 13\n-jm 11\n-km 9\n-ren 40\n-rzs 1.1\n"};
+    const char *const sides[] = {"outside"};
+    const PetscReal   viscosity = 1.0 / 40.0;
+    const Cmpnts      zero = {0.0, 0.0, 0.0};
+
+    PetscFunctionBeginUser;
+    for (int face = 0; face < 6; ++face) {
+        const int          axis = face / 2, high = face % 2;
+        const PetscReal    outward = high ? -1.0 : 1.0; /* The slab's normal into the fluid, along the axis. */
+        const Cmpnts       normal = Point((axis == 0) * outward, (axis == 1) * outward, (axis == 2) * outward);
+        const LinearFlow   flow = {{0.2, 0.1, -0.3}, {{1.0, 2.0, 3.0}, {-4.0, 5.0, 6.0}, {7.0, -8.0, 9.0}}, 2.0,
+                                   {3.0 * (axis == 0), 3.0 * (axis == 1), 3.0 * (axis == 2)}};
+        const Cmpnts      *g = flow.gradient;
+        const PetscReal    low_edge = -4.0, high_edge = 5.0;
+        const PetscReal ***cell_type;
+        const Cmpnts    ***cent, ***cent_face;
+        ImmersedSurface    slab;
+        BodyFixture        f;
+        Cmpnts             force, stress, at = {0.5, 0.5, 0.5};
+        PetscReal          first_fluid[2] = {PETSC_MAX_REAL, PETSC_MAX_REAL}; /* Outward place of the fluid's first centre and of its face. */
+        PetscInt           lo[3], hi[3];
+
+        PetscCall(BoxSurface(&slab, Point(axis == 0 && high ? 0.68 : low_edge, axis == 1 && high ? 0.68 : low_edge, axis == 2 && high ? 0.68 : low_edge),
+                             Point(axis == 0 && !high ? 0.32 : high_edge, axis == 1 && !high ? 0.32 : high_edge, axis == 2 && !high ? 0.32 : high_edge)));
+        PetscCall(BuildBodyFixture(&f, NULL, options[axis], 1, &slab, sides));
+        PetscCall(SetupImmersedBodies(f.simCtx));
+        GetOwnedInteriorCellBounds(&f.user->info, lo, hi);
+        PetscCall(DMDAVecGetArrayRead(f.user->da, f.user->lCellType, (void *)&cell_type));
+        PetscCall(DMDAVecGetArrayRead(f.user->fda, f.user->lCent, (void *)&cent));
+        PetscCall(DMDAVecGetArrayRead(f.user->fda, axis == 0 ? f.user->lCentx : (axis == 1 ? f.user->lCenty : f.user->lCentz), (void *)&cent_face));
+        for (PetscInt k = lo[2]; k < hi[2]; ++k)
+            for (PetscInt j = lo[1]; j < hi[1]; ++j)
+                for (PetscInt i = lo[0]; i < hi[0]; ++i) {
+                    const Cmpnts centre = cent[k][j][i];
+                    const Cmpnts wall_side = high ? cent_face[k][j][i] : cent_face[k - (axis == 2)][j - (axis == 1)][i - (axis == 0)];
+                    if (!CellIsFluid(cell_type[k][j][i])) continue;
+                    first_fluid[0] = PetscMin(first_fluid[0], centre.x * normal.x + centre.y * normal.y + centre.z * normal.z);
+                    first_fluid[1] = PetscMin(first_fluid[1], wall_side.x * normal.x + wall_side.y * normal.y + wall_side.z * normal.z);
+                }
+        PetscCall(DMDAVecRestoreArrayRead(f.user->fda, axis == 0 ? f.user->lCentx : (axis == 1 ? f.user->lCenty : f.user->lCentz), (void *)&cent_face));
+        PetscCall(DMDAVecRestoreArrayRead(f.user->fda, f.user->lCent, (void *)&cent));
+        PetscCall(DMDAVecRestoreArrayRead(f.user->da, f.user->lCellType, (void *)&cell_type));
+        PetscCallMPI(MPI_Allreduce(MPI_IN_PLACE, first_fluid, 2, MPIU_REAL, MPI_MIN, PETSC_COMM_WORLD));
+
+        PetscCall(SetLinearFlow(f.user, &flow));
+        PetscCall(VecSet(f.user->lUcont, 0.0));
+        PetscCall(ComputeImmersedBodyForces(f.user));
+        force = Point(-(2.0 + 3.0 * first_fluid[0] * outward) * normal.x, -(2.0 + 3.0 * first_fluid[0] * outward) * normal.y, -(2.0 + 3.0 * first_fluid[0] * outward) * normal.z);
+        stress = Point(viscosity * (2.0 * g[0].x * normal.x + (g[0].y + g[1].x) * normal.y + (g[0].z + g[2].x) * normal.z),
+                       viscosity * ((g[0].y + g[1].x) * normal.x + 2.0 * g[1].y * normal.y + (g[1].z + g[2].y) * normal.z),
+                       viscosity * ((g[0].z + g[2].x) * normal.x + (g[1].z + g[2].y) * normal.y + 2.0 * g[2].z * normal.z));
+        if (axis == 0) at.x = first_fluid[1] * outward;
+        if (axis == 1) at.y = first_fluid[1] * outward;
+        if (axis == 2) at.z = first_fluid[1] * outward;
+        PetscCall(AssertVector(force, f.simCtx->immersedBodies[0].pressure_force, 1.0e-11, "pressure through the faces of a slab"));
+        PetscCall(AssertVector(stress, f.simCtx->immersedBodies[0].viscous_force, 1.0e-11, "viscous force through the faces of a slab"));
+        PetscCall(AssertVector(Cross(at, Point(force.x + stress.x, force.y + stress.y, force.z + stress.z)), f.simCtx->immersedBodies[0].torque, 1.0e-11,
+                               "torque through the faces of a slab"));
+        PetscCall(AssertVector(zero, f.simCtx->immersedBodies[0].momentum_inflow, 0.0, "no momentum without a flux"));
+        {
+            const Cmpnts     stream = UniformStream(zero);
+            const LinearFlow uniform = {stream, {zero, zero, zero}, 0.0, zero};
+            const PetscReal  into_body = -(stream.x * normal.x + stream.y * normal.y + stream.z * normal.z);
+            PetscCall(SetLinearFlow(f.user, &uniform));
+            PetscCall(SetFluxesFromVelocity(f.user, UniformStream));
+            PetscCall(ComputeImmersedBodyForces(f.user));
+            PetscCall(AssertVector(Point(into_body * stream.x, into_body * stream.y, into_body * stream.z), f.simCtx->immersedBodies[0].momentum_inflow, 1.0e-12,
+                                   "momentum a stream carries into a slab"));
+            PetscCall(AssertVector(zero, f.simCtx->immersedBodies[0].viscous_force, 1.0e-12, "no viscous force in a uniform stream"));
+        }
+        PetscCall(DestroyBodyFixture(&f));
+    }
+    PetscFunctionReturn(0);
+}
+
+/**
+ * @brief Around a block in the middle of the grid, the stepped faces close: a linear pressure
+ *        pushes by its gradient times the blocked volume and half a cell more on every face, a uniform
+ *        stress not at all.
+ */
+static PetscErrorCode TestForceThroughFacesOfBlock(void)
+{
+    const char *const sides[] = {"outside"};
+    const LinearFlow  flow = {{0.2, 0.1, -0.3}, {{1.0, 2.0, 3.0}, {-4.0, 5.0, 6.0}, {7.0, -8.0, 9.0}}, 5.0, {2.0, -1.0, 0.5}};
+    const Cmpnts      zero = {0.0, 0.0, 0.0};
+    const PetscReal   spacing = 1.0 / 16.0;
+    ImmersedSurface   block;
+    BodyFixture       f;
+    PetscReal         volume;
+    Cmpnts            force;
+
+    PetscFunctionBeginUser;
+    PetscCall(BoxSurface(&block, Point(0.33, 0.33, 0.33), Point(0.67, 0.67, 0.67)));
+    PetscCall(BuildBodyFixture(&f, NULL, "-im 17\n-jm 17\n-km 17\n-ren 40\n", 1, &block, sides));
+    PetscCall(SetupImmersedBodies(f.simCtx));
+    PetscCall(SetLinearFlow(f.user, &flow));
+    PetscCall(ComputeImmersedBodyForces(f.user));
+    volume = (f.simCtx->immersedBodies[0].solid_cells + f.simCtx->immersedBodies[0].boundary_cells) * spacing * spacing * spacing +
+             0.5 * spacing * f.simCtx->immersedBodies[0].flux_area / 3.0;
+    force = Point(-2.0 * volume, 1.0 * volume, -0.5 * volume);
+    PetscCall(AssertVector(force, f.simCtx->immersedBodies[0].pressure_force, 1.0e-12, "a linear pressure around a closed body"));
+    PetscCall(AssertVector(zero, f.simCtx->immersedBodies[0].viscous_force, 1.0e-12, "a uniform stress around a closed body"));
+    PetscCall(AssertVector(Cross(Point(0.5, 0.5, 0.5), force), f.simCtx->immersedBodies[0].torque, 1.0e-12, "its torque passes through the centre"));
+    PetscCall(DestroyBodyFixture(&f));
+    PetscFunctionReturn(0);
+}
+
+/**
+ * @brief Two cylinders across a periodic span, one in the other: each body gets its own force, and
+ *        the span's seam adds none.
+ */
+static PetscErrorCode TestForceThroughFacesAcrossPeriodicSpan(void)
+{
+    const char *const sides[] = {"inside", "outside"};
+    const LinearFlow  flow = {{0.2, 0.1, -0.3}, {{1.0, 2.0, 0.0}, {-4.0, 5.0, 0.0}, {0.0, 0.0, 0.0}}, 5.0, {2.0, -1.0, 0.0}};
+    const Cmpnts      zero = {0.0, 0.0, 0.0};
+    const PetscReal   radius[2] = {0.42, 0.13};
+    ImmersedSurface   cylinders[2];
+    BodyFixture       f;
+
+    PetscFunctionBeginUser;
+    for (int n = 0; n < 2; ++n) PetscCall(CylinderSurface(&cylinders[n], Point(0.5, 0.5, 0.5), radius[n], -0.9, 0.9));
+    PetscCall(BuildBodyFixture(&f, PERIODIC_SPAN_BCS, "-im 33\n-jm 33\n-km 9\n-ren 40\n", 2, cylinders, sides));
+    PetscCall(SetupImmersedBodies(f.simCtx));
+    PetscCall(SetLinearFlow(f.user, &flow));
+    PetscCall(ComputeImmersedBodyForces(f.user));
+    for (int n = 0; n < 2; ++n) {
+        const struct ImmersedBody *body = &f.simCtx->immersedBodies[n];
+        const Cmpnts               force = body->pressure_force;
+        /* Its cells, and for the container the region they leave; the pressure is read half a cell into the fluid. */
+        const PetscReal            blocked = (body->solid_cells + body->boundary_cells) / (32.0 * 32.0 * 8.0);
+        const PetscReal            push = (n == 0 ? 1.0 - blocked : -blocked) - 0.5 / 32.0 * body->flux_area / 2.0;
+
+        PetscCall(AssertVector(zero, body->viscous_force, 1.0e-11, "a uniform stress on a closed ring"));
+        PetscCall(PicurvAssertRealNear(2.0 * push, force.x, 1.0e-11, "the pressure pushes a rod back and its container on"));
+        PetscCall(PicurvAssertRealNear(-0.5 * force.x, force.y, 1.0e-11, "along the pressure's gradient"));
+        PetscCall(PicurvAssertRealNear(0.0, force.z, 1.0e-12, "and not along the span"));
+        PetscCall(PicurvAssertRealNear(0.5 * (force.y - force.x), body->torque.z, 1.0e-11, "with a torque through the axis"));
+        PetscCall(PicurvAssertRealNear(-0.5 * force.y, body->torque.x, 1.0e-11, "and through the middle of the span"));
+    }
     PetscCall(DestroyBodyFixture(&f));
     PetscFunctionReturn(0);
 }
@@ -1496,6 +1725,9 @@ int main(int argc, char **argv)
         {"pressure-on-sphere", TestPressureOnSphere},
         {"force-on-oblique-wall", TestForceOnObliqueWall},
         {"torque-on-turning-cylinder", TestTorqueOnTurningCylinder},
+        {"force-through-faces-of-slab", TestForceThroughFacesOfSlab},
+        {"force-through-faces-of-block", TestForceThroughFacesOfBlock},
+        {"force-through-faces-across-periodic-span", TestForceThroughFacesAcrossPeriodicSpan},
         {"overlapping-bodies-share-no-area", TestOverlappingBodiesShareNoArea},
         {"separated-fluid-is-refused", TestSeparatedFluidIsRefused},
     };

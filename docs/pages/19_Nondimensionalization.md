@@ -242,7 +242,8 @@ Runtime diagnostics written during a solve (`les_coefficient.csv`, `wall_model.c
 are in solver units, with a `physical_time` column beside `time` for plotting in seconds. The
 boundary records `inlet_flow.csv`, `boundary_pressure.csv` and `immersed_bodies.csv` are dimensional instead: their
 flow rates are the solver values times `velocity_ref * length_ref^2`, their areas times
-`length_ref^2`, and `mean_pressure` times `rho_ref * velocity_ref^2`. Checkpoints
+`length_ref^2`, `mean_pressure` times `rho_ref * velocity_ref^2`, and the forces and torques on a body times
+`rho_ref * velocity_ref^2 * length_ref^2` and `* length_ref^3`. Checkpoints
 are never dimensionalized: they are restart state, and a restart must reproduce the
 solver's own units exactly.
 
